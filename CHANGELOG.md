@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-## 0.4.3 - December 4, 2026
+## 0.4.4 - December 4, 2026
 
-Release notes: [docs/releases/v0.4.3.md](docs/releases/v0.4.3.md).
+Release notes: [docs/releases/v0.4.4.md](docs/releases/v0.4.4.md).
+
+v0.4.3 was tagged but never published: its release verification could not read the v0.4.2
+deploy files, because the verification job checked out the repository without its tags. No
+0.4.3 images or GitHub Release exist. 0.4.4 carries every change below; upgrade from 0.4.2
+straight to 0.4.4.
 
 ### Added
 
@@ -32,10 +37,12 @@ Release notes: [docs/releases/v0.4.3.md](docs/releases/v0.4.3.md).
   own journal, and the API is ready without an operator wallet, so a new installation starts
   without `identity bind-wallet`. No wallet takes over the configured owner. There are no
   per-user quotas yet, and `check-config` warns when `Open` is set. See `deploy/README.md`,
-  "Registration policies".
+  "Registration policies". (#172)
 
 ### Fixed
 
+- Release verification checks out the full history, so the upgrade check can read the
+  previous release's deploy files from its tag. This stopped v0.4.3 before publication.
 - After an API outage, open pages kept their load error until the next event. The shell now
   reloads once when the event stream returns. (#84)
 - The instrument selector keeps the keyboard highlight in view in long lists. (#84)
@@ -242,7 +249,7 @@ pass `LISTEN/NOTIFY` (delivery then falls back to the catch-up); see `deploy/REA
 RabbitMQ: the broker is gone. Keep a copy of the 0.4.2 deploy files and the broker lines of
 the operator's environment file for a rollback, then use this release's deploy files and
 `./vessel upgrade`. The leftover broker container, its volume and the Wolverine schemas are
-removed by hand later, as `deploy/README.md` ("From v0.4.2 to v0.4.3") describes. The
+removed by hand later, as `deploy/README.md` ("From v0.4.2 to v0.4.4") describes. The
 `RabbitMqUri`, `Prefix`, `DeliveryLimit` and `StorageSchemas` messaging settings are ignored
 if left in place.
 
