@@ -87,15 +87,16 @@ public sealed class ConfigurationCheckCommandTests
     }
 
     [Theory]
-    [InlineData("AllowList", true)]
-    [InlineData("Open", true)]
-    [InlineData("Invitation", false)]
-    [InlineData("Closed", false)]
-    public void Registration_without_quotas_is_valid_but_warned(string registration, bool warned)
+    [InlineData("AllowList", "AllowList is unsupported until per-user quotas exist")]
+    [InlineData("Open", "Open admits any wallet that signs in, with no per-user quotas; use it only on a trusted network")]
+    [InlineData("Invitation", null)]
+    [InlineData("Closed", null)]
+    public void Registration_without_quotas_is_valid_but_warned(string registration, string? warning)
     {
         var (code, output) = Check(Wallet(new() { ["Vessel:Identity:Registration"] = registration }));
         Assert.Equal(0, code);
-        Assert.Equal(warned, output.Contains("unsupported until per-user quotas exist", StringComparison.Ordinal));
+        if (warning is null) Assert.DoesNotContain("Warning:", output);
+        else Assert.Contains(warning, output);
     }
 
     [Fact]

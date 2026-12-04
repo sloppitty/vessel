@@ -23,6 +23,12 @@
 - `activity-rebuild [--apply]` and `activity-verify` commands, and the optional
   `Vessel:Activity:ReadModel` setting (`Projection` by default, or `Memory` for the previous
   in-memory path).
+- `Open` registration (`Vessel:Identity:Registration=Open`) is supported for an installation
+  reachable only from a trusted private network: any wallet that signs in registers with its
+  own journal, and the API is ready without an operator wallet, so a new installation starts
+  without `identity bind-wallet`. No wallet takes over the configured owner. There are no
+  per-user quotas yet, and `check-config` warns when `Open` is set. See `deploy/README.md`,
+  "Registration policies".
 
 ### Fixed
 

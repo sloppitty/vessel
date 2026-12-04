@@ -19,7 +19,10 @@ bind the owner's wallet before upgrading.
 check remains owner-pending;
 Firefox **146.0.1 Wallet writes PASS** through the official Playwright 1.58.2
 container ([exact command](architecture/multi-user-state.md#manual-wallet-pre-release-step-not-a-ci-gate)).
-Keep registration `Closed` until both pass and are recorded there.
+Keep registration `Closed` until both pass and are recorded there. The exception
+is `Open`, which the owner allows without per-user quotas for an installation
+reachable only from a trusted private network (D62): any wallet then registers
+with its own journal, and readiness needs no operator wallet.
 
 The manual diary, retrospective workflows and background monitor are present.
 Older discovery documents retain historical limits, not the current inventory.
@@ -237,7 +240,8 @@ original [analysis](architecture/multi-user-wallet-auth.md) and
 defaults remain owner-overridable. Wallet sign-in is the only sign-in since
 October 25, 2026, but §10 is not signed off: Firefox 146.0.1 Wallet writes
 passed, and the real-wallet/non-mainnet EOA check is still owner-pending. Both must pass and be recorded
-in `multi-user-state.md` before registration leaves `Closed`.
+in `multi-user-state.md` before registration leaves `Closed`, except for `Open`
+on a trusted private network (D62).
 
 The [backend review](architecture/backend-review.md) and
 [strategy plan](architecture/strategies-plan.md) describe further work, not

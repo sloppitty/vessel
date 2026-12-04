@@ -44,9 +44,12 @@ public static class ConfigurationCheckCommand
             Vessel.Persistence.DatabaseLimits.Read(configuration);
             if (settings.LegacyOwnerOverride && settings.OwnerId == Vessel.Application.Ownership.JournalOwner.Default)
                 output.WriteLine("Warning: Vessel:Identity:AllowLegacyDefaultOwner permits the legacy default owner.");
-            // Accepted by the code, but the delivery contract (§13) leaves them undocumented until per-user quotas exist.
-            if (settings.Registration is "AllowList" or "Open")
-                output.WriteLine($"Warning: Vessel:Identity:Registration={settings.Registration} is unsupported until per-user quotas exist; use Closed or Invitation.");
+            // AllowList stays unsupported until per-user quotas exist (delivery contract §13). Open is supported without
+            // them for a trusted network only (owner decision, December 4, 2026), so it is valid but always warned.
+            if (settings.Registration == "AllowList")
+                output.WriteLine("Warning: Vessel:Identity:Registration=AllowList is unsupported until per-user quotas exist; use Closed, Invitation or Open.");
+            if (settings.Registration == "Open")
+                output.WriteLine("Warning: Vessel:Identity:Registration=Open admits any wallet that signs in, with no per-user quotas; use it only on a trusted network.");
             output.WriteLine("Configuration is valid for wallet sign-in.");
             return 0;
         }

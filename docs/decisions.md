@@ -15,6 +15,20 @@ Add a new decision at the top with the next number. Do not edit an old entry: ad
 "Superseded by" line to it instead. `python3 scripts/check_decision_log.py` checks that every
 paragraph of the former `AGENTS.md` is still here.
 
+## D62 · 2026-12-04 · Open registration on a trusted network, without quotas
+
+A new installation stayed unready (`no-operator-wallet`) until the operator ran
+`identity bind-wallet` on the host, and the owner asked for any wallet to be able to register
+instead. The operator role grants no access to anyone's journal, so the owner sees no reason to
+hold sign-in back for it. `Vessel:Identity:Registration=Open` is now supported, without the
+per-user account and evidence quotas the multi-user contract (§13) required first, for an
+installation reachable only from a trusted private network (a LAN or a tailnet). Under `Open`,
+`/health/ready` no longer requires an active operator with a wallet. Every new wallet registers
+as a `member` with its own journal; none takes over the configured owner or its journal, which a
+wallet reaches only through `identity bind-wallet`. `check-config` warns whenever `Open` is set.
+`Closed` and `Invitation` keep the readiness gate, and `AllowList` stays unsupported until the
+quotas exist. Follow `deploy/README.md` ("Registration policies").
+
 ## D61 · 2026-11-20 · No message broker: PostgreSQL LISTEN/NOTIFY
 
 Issue #99. The owner chose the recommended option: remove RabbitMQ and Wolverine now, and add a
