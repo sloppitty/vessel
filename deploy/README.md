@@ -3,8 +3,8 @@
 Vessel is a self-hosted trading diary. These examples use the
 API and web images in one Docker Hub repository:
 
-- `skorcius/vessel:api-0.4.2` and `skorcius/vessel:api-latest`
-- `skorcius/vessel:web-0.4.2` and `skorcius/vessel:web-latest`
+- `skorcius/vessel:api-0.4.3` and `skorcius/vessel:api-latest`
+- `skorcius/vessel:web-0.4.3` and `skorcius/vessel:web-latest`
 
 Use versioned tags for deployments. The `latest` tags move with each release.
 This release targets Linux amd64.
@@ -47,7 +47,9 @@ The implementation and automated acceptance evidence are in
 [`multi-user-state.md`](../docs/architecture/multi-user-state.md). Complete its
 §10 checklist before enabling registration for real users: the real-wallet,
 non-mainnet EOA check is **owner-pending**; unavailable browser checks must not
-be treated as passed. Start with `Closed` until that acceptance is complete.
+be treated as passed. Start with `Closed` until that acceptance is complete,
+unless the installation is on a trusted private network and you choose `Open`
+(see [Registration policies](#registration-policies)).
 The D1–D12 defaults are adopted, not additional owner answers; the owner can
 change them deliberately through settings or a small reviewed code change.
 
@@ -78,7 +80,7 @@ does not pass it into a container.
 | `Vessel:Auth:OwnerId` | GUID | Required outside Development; used by `ensure-owner` and legacy-preference adoption. The well-known default GUID is refused outside Development unless `Vessel:Identity:AllowLegacyDefaultOwner=true` (logged at startup as a warning) |
 | `Vessel:Auth:OwnerName` | `Owner` | Display name given by `ensure-owner` |
 | `Vessel:Identity:Origins` | list | Required, at least one entry. Each entry is normalized to `scheme://host[:port]` (lower-case host, no path, no default port, no trailing slash). **Outside Development every origin must be `https://`.** In Development `http://` origins are allowed |
-| `Vessel:Identity:Registration` | `Invitation` | Supported in this delivery: `Closed` and `Invitation`. B2 enabled registration; operator opt-in and the §10 acceptance checklist still apply. `AllowList` and `Open` are parsed but **unsupported** until per-user account/evidence quotas exist (delivery contract §13); `check-config` warns if either is set |
+| `Vessel:Identity:Registration` | `Invitation` (Compose: `Closed`) | Supported: `Closed`, `Invitation`, and `Open` on a trusted private network only (no per-user quotas; see [Registration policies](#registration-policies)). `AllowList` is parsed but **unsupported** until per-user account/evidence quotas exist (delivery contract §13). `check-config` warns on `Open` and `AllowList` |
 | `Vessel:Identity:AllowList` | empty | `0x` addresses, normalized to lower case. Used only by the unsupported `AllowList` policy |
 | `Vessel:Identity:Session:IdleHours` / `AbsoluteHours` | 12 / 24 | 1–720; idle ≤ absolute |
 | `Vessel:Identity:Session:RememberIdleDays` / `RememberAbsoluteDays` | 10 / 30 | 1–365; idle ≤ absolute |
@@ -120,7 +122,8 @@ COMPOSE_FILE=compose.yaml:compose.tls.yaml
 VESSEL_IDENTITY_ORIGIN=https://diary.example.com
 VESSEL_IDENTITY_REGISTRATION=Closed
 # After completing the acceptance checklist, you may switch to Invitation (the
-# API default). AllowList and Open are unsupported until per-user quotas exist.
+# API default). On a trusted private network only, Open admits any wallet and
+# needs no bind-wallet step below. AllowList is unsupported.
 # VESSEL_ALLOW_LEGACY_DEFAULT_OWNER=true
 ```
 
@@ -141,19 +144,40 @@ docker compose config --quiet
 docker compose up -d --wait postgres
 docker compose run --rm migrate
 # migrate runs check-config → identity bundle → journal bundle → identity ensure-owner → provision-messaging.
-# Readiness is 503, reason no-operator-wallet, until this explicit binding:
+# With Closed or Invitation, readiness is 503, reason no-operator-wallet, until this
+# explicit binding. With Open, skip it:
 docker compose run --rm --no-deps \
   --entrypoint dotnet migrate /app/Vessel.Api.dll identity bind-wallet \
   --user <owner-guid> --address <0x-public-address> --label Operator
 docker compose up -d
 ```
 
-`Invitation` admits a new address only with a usable invite; `Closed` admits
-linked wallets only. These are the only supported policies in this delivery:
-`AllowList` (listed addresses) and `Open` (any supported EOA) admit users without
-an invite, which requires per-user account and evidence quotas that do not exist
-yet, so do not configure them. `ensure-owner` is idempotent and seeds no journal
-facts. `migrate` never binds a wallet automatically.
+`ensure-owner` is idempotent and seeds no journal facts. `migrate` never binds
+a wallet automatically.
+
+### Registration policies
+
+| Policy | Who can sign in | Operator wallet needed before the API is ready |
+| --- | --- | --- |
+| `Closed` | Wallets already linked to a user | Yes (`identity bind-wallet`) |
+| `Invitation` | Linked wallets, and a new wallet with a usable invite | Yes |
+| `Open` | Any supported EOA: a new wallet signs, chooses a display name and gets its own empty journal | No |
+| `AllowList` | Linked wallets, and listed new addresses | Yes. **Unsupported**: do not configure it |
+
+Every user has a separate journal, and the operator role grants no access to
+anyone else's: it only matters to the offline `identity` commands. Under
+`Open` every new wallet becomes a `member` user with a new ID. **No wallet takes
+over the configured owner (`Vessel:Auth:OwnerId`)** or the journal stored under
+it. On a new installation that owner's journal is empty and can stay unused; if
+the installation already holds data under that owner, bind the owner's wallet
+with `identity bind-wallet` as above to reach it.
+
+**`Open` has no per-user quotas** (delivery contract §13): anyone who can reach
+the origin can create users, add venue accounts and upload evidence until the
+disk fills. Use it only where the origin is reachable from a trusted private
+network (a LAN or a tailnet), never from the internet. `check-config` prints a
+warning whenever it is set. The owner chose this on December 4, 2026
+([D62](../docs/decisions.md)).
 
 ### Configuration check
 
@@ -170,8 +194,8 @@ stops `migrate` before either bundle. Run it alone with the same overlay set:
 docker compose run --rm --no-deps --entrypoint dotnet migrate /app/Vessel.Api.dll check-config
 ```
 
-Exit codes: **0** valid (warnings, such as an unsupported registration policy or
-`AllowLegacyDefaultOwner`, are printed but do not fail), **1** invalid
+Exit codes: **0** valid (warnings, such as `Open` or the unsupported `AllowList`
+registration policy, or `AllowLegacyDefaultOwner`, are printed but do not fail), **1** invalid
 configuration, **2** usage error. Messages name the setting, never its value.
 
 ### Offline identity commands
@@ -685,9 +709,10 @@ venue itself.
 ## Start and connect
 
 With `COMPOSE_FILE` and `VESSEL_IDENTITY_ORIGIN` set as in [Sign-in](#sign-in),
-migrate first, bind the operator's wallet once, then start everything. Substitute
-the owner GUID from `.env` and the public address of a wallet you control;
-**never supply a private key or seed phrase**:
+migrate first, bind the operator's wallet once (not needed with `Open`
+registration), then start everything. Substitute the owner GUID from `.env` and
+the public address of a wallet you control; **never supply a private key or seed
+phrase**:
 
 ```sh
 docker compose config --quiet
@@ -704,8 +729,10 @@ docker compose ps -a
 PostgreSQL. The wrapper validates the configuration, runs the
 identity and journal EF bundles, ensures the operator user, then runs messaging
 provisioning (insert-only subscription registrations). It then starts API and both workers and waits for API readiness
-before starting web. Readiness stays 503 (`no-operator-wallet`) until an active
-operator has a bound wallet, so a first `up` without the binding never finishes.
+before starting web. With `Closed` or `Invitation`, readiness stays 503
+(`no-operator-wallet`) until an active operator has a bound wallet, so a first
+`up` without the binding never finishes. With `Open` it does not wait for a
+wallet: the first person to sign in registers.
 The EF bundle reads `ConnectionStrings__Vessel` from its environment through the
 design-time factory. The password is not an argument and the bundle does not
 print it. Neither API nor worker migrates or provisions at startup. A missing
@@ -1130,9 +1157,9 @@ what the script cannot do for earlier releases. Stopping every writer, the
 backup, `VESSEL_VERSION`, `migrate` and the restart are what `upgrade` does.
 Each section's requirements also apply to every later upgrade that crosses it.
 
-### Upgrade to 0.4.3
+### From v0.4.2 to v0.4.3
 
-0.4.3 removes RabbitMQ (issue #99): events and Checks wake the workers through
+Read the [release notes](../docs/releases/v0.4.3.md). 0.4.3 removes RabbitMQ (issue #99): events and Checks wake the workers through
 PostgreSQL notifications, and the API and workers need only PostgreSQL. The
 manifest `docs/releases/v0.4.3.upgrade.json` lists the release's migrations and
 post-step; none of them concerns messaging, and no migration drops anything of
@@ -1150,6 +1177,13 @@ the broker's.
    scheduler finds pending Checks in `monitor_accounts`.
 4. Check the upgraded hosts (`./vessel status`, `docker compose ps -a`). The API
    reports the workers online and a test notification arrives within seconds.
+
+0.4.3 also supports `Open` registration on a trusted private network (see
+[Registration policies](#registration-policies)). A 0.4.2 installation whose
+first start never finished because readiness waited for `no-operator-wallet`
+can set `VESSEL_IDENTITY_REGISTRATION=Open` instead of running
+`identity bind-wallet`; the first person to sign in then registers. Nothing
+else in the configuration changes for it.
 
 Once no rollback to 0.4.2 is needed, remove what the broker left. These steps
 change nothing Vessel reads; take a `./vessel backup --yes` first:
@@ -1881,11 +1915,11 @@ From the repository root, with no populated secret files in the build context:
 ```sh
 REVISION=$(git rev-parse HEAD)
 docker build --platform linux/amd64 -f backend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:api-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:api-0.4.3 .
 docker build --platform linux/amd64 -f frontend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:web-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:web-0.4.3 .
 ```
 
 The API build pins SDK `10.0.302` to match the repository's `global.json`. The

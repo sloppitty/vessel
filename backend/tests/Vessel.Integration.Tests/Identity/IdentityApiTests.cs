@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nethereum.Signer;
+using Vessel.Application.Events;
 using Vessel.Identity;
 
 namespace Vessel.Tests.Identity;
@@ -325,6 +326,48 @@ public sealed class IdentityApiTests
         await using var db = database.CreateDbContext();
         await db.Users.ExecuteUpdateAsync(update => update.SetProperty(x => x.Status, "suspended"));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Open_registration_is_ready_without_an_operator_wallet_and_admits_any_wallet_to_its_own_journal()
+    {
+        await using var journal = await CoreDatabase.CreateAsync();
+        await using var database = await IdentityDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        var settings = database.ConfigurationValues(owner);
+        settings["ConnectionStrings:Vessel"] = journal.ConnectionString;
+        settings["Vessel:Identity:Registration"] = "Open";
+        await using var factory = new CoreApiFactory(owner, connection: journal.ConnectionString, settings: settings, testAuthentication: false,
+            configure: services => services.AddSingleton<TimeProvider>(database.Clock));
+        using var client = IdentityHttpTest.Client(factory);
+        // No operator exists at all, as on a new installation before anyone signs in.
+        var ready = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.Equal("""{"status":"ready"}""", await ready.Content.ReadAsStringAsync());
+        Assert.Equal("open", (await client.GetFromJsonAsync<JsonElement>("/api/auth/config")).GetProperty("registration").GetString());
+
+        var key = EthECKey.GenerateKey();
+        var challenge = (await (await client.PostAsJsonAsync("/api/auth/challenge", new { address = key.GetPublicAddress() }))
+            .Content.ReadFromJsonAsync<ChallengeDto>())!;
+        var verified = await (await client.PostAsJsonAsync("/api/auth/verify", new { challengeId = challenge.ChallengeId,
+            signature = IdentityDatabase.Sign(key, challenge.Message), remember = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("registration-required", verified.GetProperty("status").GetString());
+        Assert.False(verified.GetProperty("requiresInvitation").GetBoolean());
+        var registered = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            registration = verified.GetProperty("registration").GetString(), displayName = "Synthetic trader", remember = false
+        });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var user = (await registered.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("session").GetProperty("user");
+        var userId = user.GetProperty("id").GetGuid();
+        Assert.NotEqual(owner, userId);
+        Assert.Equal("member", user.GetProperty("role").GetString());
+
+        // The new user's own journal answers, scoped to that user rather than the configured owner.
+        client.DefaultRequestHeaders.Add("X-Vessel-User", userId.ToString());
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync("/api/notifications/test", null)).StatusCode);
+        var written = Assert.Single((await client.GetFromJsonAsync<VesselEventPage>("/api/events?after=0"))!.Events);
+        Assert.Equal(userId, written.OwnerId);
     }
 
     [PostgresFact]

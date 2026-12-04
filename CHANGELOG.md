@@ -2,182 +2,202 @@
 
 ## Unreleased
 
+## 0.4.3 - December 4, 2026
+
+Release notes: [docs/releases/v0.4.3.md](docs/releases/v0.4.3.md).
+
 ### Added
 
 - An opt-in pre-push hook (`git config core.hooksPath scripts/hooks`) runs the quick checks
   the pushed files need and refuses a `v*` tag that fails `scripts/release.py check --tag`.
-  See `docs/development.md`.
+  See `docs/development.md`. (#138)
 - `deploy/vessel` operator command: `status`, `preflight`, `backup`, `upgrade --to X`,
   `restore --from DIR` and `rollback`. Changing commands print their plan and need `--yes`,
   stop every writer (paper and notification workers included) and restart what was running;
-  a backup is timestamped, never overwritten and always taken before a migration.
+  a backup is timestamped, never overwritten and always taken before a migration. (#163)
 - `deploy/vessel upgrade` runs the post-steps in each release's upgrade manifest
   (`docs/releases/vX.Y.Z.upgrade.json`, carried in the API image) for every release it
   crosses. From 0.4.3 on, it stops before changing anything when the target's manifest is
-  missing or cannot be read.
+  missing or cannot be read. (#165)
 - `scripts/release.py check` requires the upgrade manifest from 0.4.3, and release
   verification upgrades the previous published release, with data, through `./vessel
-  upgrade`.
+  upgrade`. (#165)
 - A `vessel-upgrade` agent skill runs the operator command, and only when the owner asks for
-  a deployment.
+  a deployment. (#165)
 - `activity-rebuild [--apply]` and `activity-verify` commands, and the optional
   `Vessel:Activity:ReadModel` setting (`Projection` by default, or `Memory` for the previous
-  in-memory path).
+  in-memory path). (#170)
+- `Open` registration (`Vessel:Identity:Registration=Open`) is supported for an installation
+  reachable only from a trusted private network: any wallet that signs in registers with its
+  own journal, and the API is ready without an operator wallet, so a new installation starts
+  without `identity bind-wallet`. No wallet takes over the configured owner. There are no
+  per-user quotas yet, and `check-config` warns when `Open` is set. See `deploy/README.md`,
+  "Registration policies".
 
 ### Fixed
 
 - After an API outage, open pages kept their load error until the next event. The shell now
-  reloads once when the event stream returns.
-- The instrument selector keeps the keyboard highlight in view in long lists.
-- A file download on iOS Safari could be cancelled because its link was released at once.
+  reloads once when the event stream returns. (#84)
+- The instrument selector keeps the keyboard highlight in view in long lists. (#84)
+- A file download on iOS Safari could be cancelled because its link was released at once. (#84)
 - Docker stopped the API and the workers after 10 seconds although they drain for up to 30.
-  Compose now allows 40 seconds, so a stopping worker no longer leaves a check "running".
+  Compose now allows 40 seconds, so a stopping worker no longer leaves a check "running". (#84)
 - Identity records that carry a session token or pairing secret no longer print it when
-  turned into text.
+  turned into text. (#84)
 - A live stream that stopped sending data, for example after a Wi-Fi or network change, kept
   showing "Live" with frozen prices. Both streams now reconnect within a minute and resume
-  where they left off, and the chart shows "Reconnecting" while it is down.
+  where they left off, and the chart shows "Reconnecting" while it is down. (#135)
 - Activity marks an operation whose net result is unknown, or whose coverage is incomplete,
-  with a coverage badge on the row.
+  with a coverage badge on the row. (#136)
 - Review no longer prints a signed zero or a coloured "$0" for a tiny amount, prints R as
   "R" like the Play receipt, gives average loss its sign, and colours every figure by its
-  exact value with exact zero neutral.
+  exact value with exact zero neutral. (#136)
 - With imported positions counted, Review labels the weighted figures as weighted and counts
-  "results" where positions are included.
+  "results" where positions are included. (#136)
 - Monitor: a history gap or an omitted execution no longer switches off the "no stop at all"
   check. A gap now affects only Plays that started before it ended, and an omission only its
   own contract; quantity comparisons stay unknown where the gap applies. Accounts that
-  already hold a gap can raise a missing-stop critical after the upgrade.
+  already hold a gap can raise a missing-stop critical after the upgrade. (#139)
 - A tab left open across an upgrade now shows a "New version" notice with a Reload button,
   and a read that fails because the versions differ says to reload where it used to report
-  incompatible data. Reload asks first while Play work is unsaved.
+  incompatible data. Reload asks first while Play work is unsaved. (#141)
 - A refresh with an incomplete position read (for example an unreadable Hyperliquid builder
   DEX) no longer shows 0 positions and $0 unrealized P&L. They read as unknown with a reason
   until the next complete read, and Activity draws no snapshot conclusions from an
-  incomplete read.
+  incomplete read. (#142)
 - Activity's unrealized P&L uses the average cost of the quantity still open, where it used
   the average of every entry. After buying 10 at 100, selling 5 at 110 and buying 5 at 120,
-  a mark of 130 now reads +200, matching the venue, where it read +233.33.
+  a mark of 130 now reads +200, matching the venue, where it read +233.33. (#143)
 - Unrealized P&L uses only the mark of the operation's own market. A retired RISEx market
-  shows unknown where it could take its successor's mark.
+  shows unknown where it could take its successor's mark. (#143)
 - Monitor: a stop cancelled without filling now raises its critical after two checks a
   minute apart even while the entry keeps filling. Each new fill used to restart the
-  confirmation, so the no-stop warning stayed hidden while the position grew.
+  confirmation, so the no-stop warning stayed hidden while the position grew. (#144)
 - One unrecognized venue row (a new Lighter trade type, an unknown Hyperliquid or RISEx
   side, a RISEx negative fee) no longer stops an account's whole import. It leaves an
   omission marker and its operation counts as incomplete everywhere. A malformed row or
-  response still fails the read.
+  response still fails the read. (#145)
 - Open risk counts a part-filled stop for the quantity it still rests for, read from the
   linked order as the venue reported it (45 where it reported 9 in a two-stop example). A
   fully filled stop still adds nothing, and stop order facts that do not add up make the
-  Play's open risk unknown.
+  Play's open risk unknown. (#146)
 - The Plays list kept a Play's result and R after a later refresh found that one of its
   orders had left an execution out, although Review had already withdrawn it. The list now
-  follows Review.
+  follows Review. (#147)
 - Overview leaves out operations with known missing executions from its realized total and
-  count, as Review and Sizing do, and says how many it left out.
+  count, as Review and Sizing do, and says how many it left out. (#148)
 - "Limited history" no longer appears on Overview just because an account has funding
-  coverage.
-- Overview's unrealized P&L is labelled "at last refresh" with its time.
+  coverage. (#148)
+- Overview's unrealized P&L is labelled "at last refresh" with its time. (#148)
 - Review and the Overview summary keep the last loaded figures on screen while a background
-  reload runs, where they went back to "Loading…".
+  reload runs, where they went back to "Loading…". (#149)
 - Balances no longer combine the perpetuals of one refresh with the wallet or positions of
-  another: a snapshot and its rows are read in one statement.
+  another: a snapshot and its rows are read in one statement. (#151)
 - A separate-ledger Hyperliquid account whose stablecoin wallet was never read shows an
   unknown balance with a reason, where it showed the perpetuals alone. An observed empty
-  wallet stays a known zero.
+  wallet stays a known zero. (#151)
 - Monitor: an open order Vessel cannot read now leaves only its own market's stop coverage
   unknown, where it left every Play on the account unknown: a Hyperliquid order with
   attached TP/SL on its own market, and a Lighter TWAP or unsized order. The reason names
   the order kind. Anything that cannot be attributed safely, including a Lighter order with
-  flags, still leaves the whole book unknown.
+  flags, still leaves the whole book unknown. (#152)
 - Review loads much faster (about 1.8 s to 0.2 s on the benchmark journal): unassigned fills
   are counted by order key, and only the closed Plays in the selected scope are read. An
-  excluded Play now lists its reasons in a stable order, by fill time.
+  excluded Play now lists its reasons in a stable order, by fill time. (#153)
 - An API or worker image older than the database schema now refuses to become ready or to
-  start, and logs the unknown migration IDs.
+  start, and logs the unknown migration IDs. (#157)
 - A worker whose loop makes no progress for `Vessel:Worker:StaleExitAfter` (default 10
-  minutes) exits with code 3, so Compose restarts it.
+  minutes) exits with code 3, so Compose restarts it. (#157)
 - Requests and workers no longer hang on a blocked database: lock waits time out after 10
   seconds and statements after 25, and the API answers 503 "The database is busy. Try again
-  in a moment." with `Retry-After: 1`.
+  in a moment." with `Retry-After: 1`. (#159)
 - A busy database no longer leaves a monitor lease held, fails same-owner monitor admission
   or live event delivery, loses a failed event attempt, or blocks sign-in during the
-  identity cleanup, which now deletes in batches.
+  identity cleanup, which now deletes in batches. (#159)
 - Saving a Play request larger than 2 MiB is refused before it is parsed ("Play request is
-  too large.").
+  too large."). (#160)
 - Notification settings no longer keep an old load error on screen while Retry reads, and a
-  save is no longer undone by a background reread that started before it.
+  save is no longer undone by a background reread that started before it. (#161)
 - The web app rejects Review, Overview summary, account and portfolio responses without
   `tradingMode`, Overview summaries without `paperExecutionCount`, and venues missing a
-  capability flag.
+  capability flag. (#164)
+- Warnings about real accounts were not delivered while the app was in Paper mode. They are
+  again, a popup link cancelled with Keep editing no longer marks the warning read, and the
+  sidebar and header Notifications links return to the top-level page. (#134)
+- Refresh was refused for good when a worker stopped in the middle of a Check. A check whose
+  lease has expired now releases the account at admission. (#133)
+- Prices are shown exactly, with the instrument's tick precision, on pages, chart controls and
+  protection warnings, where some were rounded. (#132)
+- Hyperliquid: while builder-market metadata cannot be read, Refresh and Check no longer prove
+  fill continuity and fill imports wait, so a missing builder-market fill can no longer hide
+  behind newer fills. History backfill retries without storing a partial page. (#131)
 
 ### Changed
 
-- One shared rule decides that a venue read failed (`VenueFailures.IsReadFailure`).
-- Number formatters are created once and reused.
+- One shared rule decides that a venue read failed (`VenueFailures.IsReadFailure`). (#84)
+- Number formatters are created once and reused. (#84)
 - Backups, dumps and key-ring files are git-ignored, and `docs` and `spikes` are left out of
-  the image build context.
-- Claude Code can see the repository skills through `.claude/skills`.
-- Added the November 2026 codebase health review under `docs/architecture`.
+  the image build context. (#84)
+- Claude Code can see the repository skills through `.claude/skills`. (#84)
+- Added the November 2026 codebase health review under `docs/architecture`. (#84)
 - Tests: a hand-checked golden journal (`docs/architecture/golden-journal.md`) is asserted
   through Activity, Overview, Review, Sizing, Open risk and the Plays list, with identities
-  that tie the screens to each other.
+  that tie the screens to each other. (#137)
 - The web app no longer accepts monitor, account, portfolio, history-coverage and review
   responses with fields missing. Those fallbacks existed for older API versions, which the
-  version notice now covers.
+  version notice now covers. (#141)
 - Eighteen page reads share one hook (`useApiRead`) for cancelling, discarding stale answers
-  and error text.
+  and error text. (#149)
 - Activity's per-account fill reads and the Plays search use new indexes (about 3.9 ms to
-  0.06 ms and 5.8 ms to 0.4 ms on the benchmark journal).
+  0.06 ms and 5.8 ms to 0.4 ms on the benchmark journal). (#154)
 - The web app also requires every field the API always sends in Play execution, Play list
   and history, sizing, risk settings, manual ledger and account snapshot reads, where it
-  filled in defaults for older API versions.
+  filled in defaults for older API versions. (#155)
 - Store ports no longer have default members: every production store implements each member
-  explicitly, and an architecture test rejects new defaults.
+  explicitly, and an architecture test rejects new defaults. (#156)
 - Every Compose service has capped logs, `no-new-privileges`, no capabilities beyond those
   listed and a read-only root, and every long-running service has a health check (new for
-  web and the TLS proxy).
+  web and the TLS proxy). (#157)
 - Releases build both images once and publish exactly the images that were verified;
   rerunning the same release run reuses the originally built pair, and the GitHub Release
-  lists both image digests.
+  lists both image digests. (#158)
 - Base images are pinned by digest and workflow actions by commit SHA with token-free
-  checkouts; Dependabot proposes the updates.
+  checkouts; Dependabot proposes the updates. (#158)
 - Each API and worker process uses one connection pool for journal reads and one for
   identity and server-wide reads, so a nested borrow can never wait for a pool it holds; the
-  paper worker's lock session has its own connection.
+  paper worker's lock session has its own connection. (#159)
 - Chart drawings are stored in their own table, so the Plays list, Review, Sizing and
-  exports no longer load them.
+  exports no longer load them. (#160)
 - The shared read hook also covers Activity, the Plays list rows, the settings forms,
-  history coverage, account snapshots and the paper, ledger and open-risk reads.
+  history coverage, account snapshots and the paper, ledger and open-risk reads. (#161)
 - Activity's cache survives monitor checks that only refresh observations, cached pages are
   not sorted again, account reads reuse the owner-wide aggregate, repeated strings are
   stored once, and an aggregate too large to cache logs a warning. The benchmark also times
-  a Play's execution view.
+  a Play's execution view. (#162)
 - Trading mode is a required type in the backend: no call reads the real journal because the
   mode was left out, real-only endpoints are declared with `.RealOnly()` metadata, and every
-  API endpoint must be classified as real-only or mode-aware.
+  API endpoint must be classified as real-only or mode-aware. (#164)
 - `deploy/README.md` keeps only what the operator command does not cover; the manual upgrade
-  and backup command blocks point to `./vessel`.
+  and backup command blocks point to `./vessel`. (#165)
 - `AGENTS.md` now holds only current rules. Dated history moved verbatim to
   `docs/decisions.md`, area rules to `backend/`, `frontend/` and `deploy/AGENTS.md`, checked
-  by `scripts/check_decision_log.py`.
+  by `scripts/check_decision_log.py`. (#166)
 - Agent sessions (Claude Code through `.claude/settings.json`, Codex through `.codex/`) run
   `scripts/agent_guard.py` before each command and refuse reading or printing `.env` files
   and secrets, force pushes and tag pushes or moves, image publishing, migrating or querying
   the development database, and destructive commands against the owner's Compose project,
-  including through wrappers, shells, here-documents and pipes.
+  including through wrappers, shells, here-documents and pipes. (#168)
 - `scripts/release.py check` compares the current-release examples in the docs, and with
   `--tag` refuses a changelog section that does not name, as `#N`, every pull request merged
   since the previous tag; the release pull request (the one that adds the release notes) is
-  exempt.
+  exempt. (#168)
 - Activity pages, filters and counts are served in SQL from a per-account read model: at
-  four times today's history a filtered page takes about 10 ms instead of 2.6 s.
+  four times today's history a filtered page takes about 10 ms instead of 2.6 s. (#170)
 - RabbitMQ and Wolverine are removed. Events and Checks wake the workers through PostgreSQL
   `LISTEN/NOTIFY`, with the 30-second catch-up as the safety net; the API and every worker
   start with only PostgreSQL, and live delivery typically takes under 0.1 s. A broker outage
-  can no longer stop protection checks.
-- Newtonsoft.Json is pinned to 13.0.3, the version the images already shipped.
+  can no longer stop protection checks. (#171)
+- Newtonsoft.Json is pinned to 13.0.3, the version the images already shipped. (#171)
 
 Migrations: stop the API and every worker, back up, then apply the journal migrations with
 the explicit migration service before starting the updated images. The updated API and
@@ -222,9 +242,16 @@ pass `LISTEN/NOTIFY` (delivery then falls back to the catch-up); see `deploy/REA
 RabbitMQ: the broker is gone. Keep a copy of the 0.4.2 deploy files and the broker lines of
 the operator's environment file for a rollback, then use this release's deploy files and
 `./vessel upgrade`. The leftover broker container, its volume and the Wolverine schemas are
-removed by hand later, as `deploy/README.md` ("Upgrade to 0.4.3") describes. The
+removed by hand later, as `deploy/README.md` ("From v0.4.2 to v0.4.3") describes. The
 `RabbitMqUri`, `Prefix`, `DeliveryLimit` and `StorageSchemas` messaging settings are ignored
 if left in place.
+
+Registration: `Vessel:Identity:Registration=Open` (in Compose, `VESSEL_IDENTITY_REGISTRATION=Open`)
+lets a new installation start without `identity bind-wallet`. Use it only where the origin is
+reachable from a trusted private network: there are no per-user quotas yet. `Closed` and
+`Invitation` behave as before.
+
+Pull requests without an owner-facing change: #130, #150, #169.
 
 ## 0.4.2 - November 7, 2026
 

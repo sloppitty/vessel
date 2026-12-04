@@ -394,6 +394,38 @@ findings (stale Token settings ignored instead of refused; an empty
 §10 is unchanged: still **not signed off**; the real-wallet/non-mainnet EOA
 check remains owner-pending and registration stays `Closed` by default.
 
+## Open registration on a trusted network — December 4, 2026
+
+The owner allowed `Vessel:Identity:Registration=Open` without the §13 per-user
+quotas, for an installation reachable only from a trusted private network
+(D62). Branch `t3/open-registration`.
+
+- **API.** `/health/ready` skips the `no-operator-wallet` condition when the
+  registration policy is `Open`; `Closed` and `Invitation` keep it. Sign-in and
+  registration are unchanged: under `Open` an unknown wallet gets
+  `registration-required` with `requiresInvitation: false` and registers as a
+  `member` with a new user ID and its own journal. No wallet is bound to the
+  configured owner automatically.
+- **check-config.** `Open` is valid and always warned ("admits any wallet that
+  signs in, with no per-user quotas; use it only on a trusted network");
+  `AllowList` keeps its "unsupported until per-user quotas exist" warning.
+- **Docs.** `deploy/README.md` gains "Registration policies" and qualifies the
+  bind-wallet step and the readiness text; `deploy/AGENTS.md`,
+  `docs/app-status.md`, the delivery contract (readiness, §13, §16 row),
+  `docs/development.md` and the backend guide name the `Open` exception.
+
+Verification (throwaway PostgreSQL 18 from `scripts/test-db.sh`, never the
+owner's database): new `Open_registration_is_ready_without_an_operator_wallet_and_admits_any_wallet_to_its_own_journal`
+(readiness 200 with no operator at all, `/api/auth/config` reports `open`,
+register without an invitation, member role, the new user's own events) fails
+with 503 when the readiness change is reverted and passes with it; the
+`ConfigurationCheckCommandTests` warning theory covers all four policies. The
+full backend suite with the database passed (4,728 passed, 0 failed, 8 skips:
+5 live-venue, 2 S3/RustFS, 1 golden-journal case) with 0 build warnings;
+frontend typecheck, lint, 4,564 tests and build, the prototype tests and 288
+script tests passed. One adversarial Codex (`gpt-6-luna`; `gpt-6.1-sol` was not
+offered) review found one minor stale-readiness doc statement, fixed.
+
 ## Deliberate limits and remaining work
 
 - The timing-sensitive frontend comparison in

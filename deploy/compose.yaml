@@ -108,7 +108,7 @@ services:
 
   migrate:
     <<: *hardening
-    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.2}
+    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.3}
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -127,7 +127,7 @@ services:
 
   api:
     <<: *hardening
-    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.2}
+    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.3}
     read_only: true
     volumes:
       # On disk, not in memory: a Play export (up to 50 images) and an upload are staged here.
@@ -161,7 +161,7 @@ services:
   # image with the notifications module (deploy/README.md).
   worker:
     <<: *hardening
-    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.2}
+    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.3}
     entrypoint: ["/app/worker"]
     read_only: true
     tmpfs:
@@ -193,7 +193,7 @@ services:
   # It never opens venue tokens, so it needs no credential key ring.
   worker-notifications:
     <<: *hardening
-    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.2}
+    image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.3}
     entrypoint: ["/app/worker"]
     read_only: true
     tmpfs:
@@ -220,7 +220,7 @@ services:
 
   web:
     <<: *hardening
-    image: skorcius/vessel:web-${VESSEL_VERSION:-0.4.2}
+    image: skorcius/vessel:web-${VESSEL_VERSION:-0.4.3}
     read_only: true
     tmpfs:
       # nginx's pid, request body and proxy buffers, and the trusted-proxy file written at start.

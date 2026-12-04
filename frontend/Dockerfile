@@ -8,7 +8,7 @@ COPY frontend/ frontend/
 RUN pnpm --filter vessel-frontend build
 
 FROM nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
-ARG VERSION=0.4.2
+ARG VERSION=0.4.3
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/sloppitty/vessel" \
       org.opencontainers.image.version="${VERSION}" \

@@ -41,7 +41,10 @@ The top-level [`AGENTS.md`](../AGENTS.md) applies first. The operator guide is
 - A reverse proxy in front of Vessel must not replace its
   `Permissions-Policy: camera=(self)` header.
 - Registration stays `Closed` until the wallet acceptance checks pass and are
-  recorded in [`multi-user-state.md`](../docs/architecture/multi-user-state.md).
+  recorded in [`multi-user-state.md`](../docs/architecture/multi-user-state.md),
+  except that the owner may choose `Open` for an installation reachable only from
+  a trusted private network (D62). `Open` has no per-user quotas; `AllowList`
+  stays unsupported until they exist.
 - The paper worker is standalone and optional; never add it to the monitor or
   notifications module sets.
 
