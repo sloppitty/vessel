@@ -3,8 +3,8 @@
 Vessel is a self-hosted trading diary. These examples use the
 API and web images in one Docker Hub repository:
 
-- `skorcius/vessel:api-0.4.3` and `skorcius/vessel:api-latest`
-- `skorcius/vessel:web-0.4.3` and `skorcius/vessel:web-latest`
+- `skorcius/vessel:api-0.4.4` and `skorcius/vessel:api-latest`
+- `skorcius/vessel:web-0.4.4` and `skorcius/vessel:web-latest`
 
 Use versioned tags for deployments. The `latest` tags move with each release.
 This release targets Linux amd64.
@@ -428,7 +428,7 @@ Keep both service IPs inside the subnet and distinct from its gateway.
 
 ## Event delivery: PostgreSQL notifications
 
-Vessel needs no message broker (issue #99; RabbitMQ was removed in 0.4.3).
+Vessel needs no message broker (issue #99; RabbitMQ was removed in 0.4.4).
 PostgreSQL is the record: each event is written once in the transaction of the
 change it describes, together with a `pg_notify` on the channel
 `vessel.events:<schema>`, which PostgreSQL delivers only if that transaction
@@ -1157,20 +1157,23 @@ what the script cannot do for earlier releases. Stopping every writer, the
 backup, `VESSEL_VERSION`, `migrate` and the restart are what `upgrade` does.
 Each section's requirements also apply to every later upgrade that crosses it.
 
-### From v0.4.2 to v0.4.3
+### From v0.4.2 to v0.4.4
 
-Read the [release notes](../docs/releases/v0.4.3.md). 0.4.3 removes RabbitMQ (issue #99): events and Checks wake the workers through
+Read the [release notes](../docs/releases/v0.4.4.md). 0.4.4 removes RabbitMQ (issue #99): events and Checks wake the workers through
 PostgreSQL notifications, and the API and workers need only PostgreSQL. The
-manifest `docs/releases/v0.4.3.upgrade.json` lists the release's migrations and
+manifest `docs/releases/v0.4.4.upgrade.json` lists the release's migrations and
 post-step; none of them concerns messaging, and no migration drops anything of
 the broker's.
 
+v0.4.3 was tagged but never published (no images, no GitHub Release): upgrade
+from 0.4.2 straight to 0.4.4.
+
 1. **Keep a copy of the 0.4.2 deploy files** (`compose.yaml` and its overlays)
    and of the `.env` lines `RABBITMQ_*`: a rollback to 0.4.2 needs them.
-2. Replace the deploy files with 0.4.3's, `vessel` included. Leave `.env` as it
+2. Replace the deploy files with 0.4.4's, `vessel` included. Leave `.env` as it
    is; Compose ignores the old `RABBITMQ_*` lines.
-3. `./vessel upgrade --to 0.4.3 --yes`. It stops every writer as usual and
-   leaves the running `rabbitmq` container alone: no 0.4.3 host uses it, it is
+3. `./vessel upgrade --to 0.4.4 --yes`. It stops every writer as usual and
+   leaves the running `rabbitmq` container alone: no 0.4.4 host uses it, it is
    not a writer and it is not started again. `preflight` and `upgrade` print a
    `warn` line about it. Undelivered Wolverine envelopes need no drain: catch-up
    delivers every event without a settled receipt from PostgreSQL, and the
@@ -1178,7 +1181,7 @@ the broker's.
 4. Check the upgraded hosts (`./vessel status`, `docker compose ps -a`). The API
    reports the workers online and a test notification arrives within seconds.
 
-0.4.3 also supports `Open` registration on a trusted private network (see
+0.4.4 also supports `Open` registration on a trusted private network (see
 [Registration policies](#registration-policies)). A 0.4.2 installation whose
 first start never finished because readiness waited for `no-operator-wallet`
 can set `VESSEL_IDENTITY_REGISTRATION=Open` instead of running
@@ -1231,7 +1234,7 @@ journal migrations, from `20261021144248_RiskSettings` to
 `20261102123723_MarketSources`; there is no new identity migration and no
 required setting. After `migrate`, run `play-search-rebuild --apply` once (see
 [Journal search index](#journal-search-index)) so existing Plays are
-searchable; an upgrade to v0.4.3 or later rebuilds every Play through its
+searchable; an upgrade to v0.4.4 or later rebuilds every Play through its
 manifest. Every new limit and history-retention setting starts off or blank;
 the monitor's funding read runs about every 6 hours by default
 (`Vessel:Funding:Interval`). Roll back only from the pre-upgrade backup with the
@@ -1499,7 +1502,7 @@ change nothing and print no `.env` values:
 
 ```sh
 ./vessel status                 # versions, every service incl. paper/notifications workers, migrations, disk, last backup
-./vessel preflight --to 0.4.3   # checks for a backup and an upgrade; exits non-zero when one fails
+./vessel preflight --to 0.4.4   # checks for a backup and an upgrade; exits non-zero when one fails
 ```
 
 Its changing commands print their plan and change nothing without `--yes`.
@@ -1509,7 +1512,7 @@ except PostgreSQL and RustFS (and a RabbitMQ left by 0.4.2): API, `worker`, `wor
 other Docker hosts; stop those yourself. This is never a rolling upgrade.
 
 ```sh
-./vessel upgrade --to 0.4.3 --yes   # backup, VESSEL_VERSION in .env, explicit migrate, post-steps, start what ran
+./vessel upgrade --to 0.4.4 --yes   # backup, VESSEL_VERSION in .env, explicit migrate, post-steps, start what ran
 ./vessel rollback --yes --keep-active <operator-guid>   # pre-upgrade backup and previous version, in place
 ```
 
@@ -1915,11 +1918,11 @@ From the repository root, with no populated secret files in the build context:
 ```sh
 REVISION=$(git rev-parse HEAD)
 docker build --platform linux/amd64 -f backend/Dockerfile \
-  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:api-0.4.3 .
+  --build-arg VERSION=0.4.4 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:api-0.4.4 .
 docker build --platform linux/amd64 -f frontend/Dockerfile \
-  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:web-0.4.3 .
+  --build-arg VERSION=0.4.4 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:web-0.4.4 .
 ```
 
 The API build pins SDK `10.0.302` to match the repository's `global.json`. The

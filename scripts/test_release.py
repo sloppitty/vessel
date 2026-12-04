@@ -144,8 +144,8 @@ class ReleaseCheckTests(unittest.TestCase):
 
     def test_the_repository_manifests_are_valid(self):
         manifests = release.upgrade_manifests(release.ROOT)
-        self.assertIn('0.4.3', manifests)
-        self.assertEqual(['play-search-rebuild', '--apply', '--all'], manifests['0.4.3']['postSteps'][0])
+        self.assertIn('0.4.4', manifests)
+        self.assertEqual(['play-search-rebuild', '--apply', '--all'], manifests['0.4.4']['postSteps'][0])
     def test_current_release_examples_in_the_docs_must_match(self):
         stale = {
             'README.md': 'Read the [v1.2.2 release notes](docs/releases/v1.2.2.md).\n',
@@ -290,6 +290,16 @@ class UpgradeCheckTests(unittest.TestCase):
         self.assertEqual(('1.2.10', '1.2.3'), self.versions(**{
             'docs/releases/v1.2.10.upgrade.json': upgrade_manifest('1.2.10'),
             'docs/releases/v1.2.9.upgrade.json': upgrade_manifest('1.2.9')}))
+
+    def test_the_verify_job_checks_out_the_previous_releases_tag(self):
+        # v0.4.3: the upgrade check reads the previous release's deploy files with `git show vX.Y.Z:deploy/...`,
+        # which a shallow checkout without tags cannot do.
+        workflow = (Path(__file__).resolve().parents[1] / '.github' / 'workflows' / 'release.yml').read_text()
+        job = re.search(r'^  verify:\n(.*?)(?=^  [\w-]+:\n)', workflow, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(job)
+        checkout = re.search(r'uses: useblacksmith/checkout@.*\n        with:\n((?:          .*\n)+)', job[1])
+        self.assertIsNotNone(checkout)
+        self.assertIn('fetch-depth: 0', checkout[1])
 
     def test_post_steps_run_once_in_release_order(self):
         manifests = [{'postSteps': [['a'], ['b', '--x']]}, {'postSteps': [['b', '--x'], ['c']]}]

@@ -17,7 +17,7 @@ WORKDIR /src/backend
 # PublishReadyToRun here downloads the crossgen and runtime packs the publish needs.
 RUN dotnet restore Vessel.slnx --locked-mode -p:PublishReadyToRun=true && dotnet tool restore
 COPY backend/ ./
-ARG VERSION=0.4.3
+ARG VERSION=0.4.4
 # ReadyToRun precompiles the application and package assemblies to cut first-request JIT after a start.
 # Still framework-dependent, with the default tiered compilation and dynamic PGO; no trimming or AOT.
 RUN dotnet publish src/Vessel.Api/Vessel.Api.csproj -c Release --no-restore \
@@ -33,7 +33,7 @@ RUN ConnectionStrings__Vessel='Host=localhost;Database=vessel;Username=vessel' \
     --target-runtime linux-x64 --output /out/migrate-identity-ef
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:bfd912c83295ce66d4b706ebb8541b9f14259b0e76fbb88b2751f58ce2399d2e
-ARG VERSION=0.4.3
+ARG VERSION=0.4.4
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/sloppitty/vessel" \
       org.opencontainers.image.version="${VERSION}" \

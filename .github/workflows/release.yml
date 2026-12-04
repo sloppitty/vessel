@@ -106,8 +106,10 @@ jobs:
       matrix:
         storage: [s3, local]
     steps:
+      # The upgrade check reads the previous release's deploy files from its tag (git show vX.Y.Z:deploy/...).
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
