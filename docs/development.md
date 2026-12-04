@@ -47,14 +47,14 @@ the upgrade manifest `docs/releases/vX.Y.Z.upgrade.json` that `deploy/vessel
 upgrade` reads from the API image), then push an annotated tag on `main`:
 
 ```sh
-git tag -a v0.4.2 -m "Vessel v0.4.2" origin/main
-git push origin v0.4.2
+git tag -a v0.4.3 -m "Vessel v0.4.3" origin/main
+git push origin v0.4.3
 ```
 
 The workflow checks that the tag, packaged versions, the current-release
 examples in `README.md`, `deploy/README.md` and this file, and the notes agree,
 that the upgrade manifest's migrations exist (`python3 scripts/release.py check
---tag v0.4.2`), and that the version's changelog section names as `#N` every
+--tag v0.4.3`), and that the version's changelog section names as `#N` every
 pull request merged on `main` since the previous tag, so a pull request merged
 after release preparation stops the release. It then runs the foundation checks.
 It builds both images once (`release.py build`) and passes them, saved with
@@ -62,7 +62,7 @@ It builds both images once (`release.py build`) and passes them, saved with
 digest travels separately as a job output. Both `scripts/verify-release.py`
 runs (S3 and local storage) and publication load that artifact
 (`release.py load`), refusing an archive whose config digest differs. Publish
-pushes `skorcius/vessel:api-0.4.2` and `web-0.4.2`, fails when a pushed config
+pushes `skorcius/vessel:api-0.4.3` and `web-0.4.3`, fails when a pushed config
 digest is not the verified one, moves `api-latest` and `web-latest` only after
 both are verified (a registry-side copy of each verified versioned manifest), and creates the GitHub Release from the notes plus both
 published digests (`release.py notes`). Nothing run-scoped is pushed to Docker
@@ -121,11 +121,11 @@ Linux amd64 images can still be built locally from the repository root:
 ```sh
 REVISION=$(git rev-parse HEAD)
 docker build --platform linux/amd64 -f backend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:api-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:api-0.4.3 .
 docker build --platform linux/amd64 -f frontend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:web-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:web-0.4.3 .
 ```
 
 The `api-latest` and `web-latest` tags move with releases; deploy fixed versions

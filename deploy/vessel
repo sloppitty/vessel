@@ -11,7 +11,7 @@ Read-only; they never start, stop or migrate anything:
 Changing; each prints its plan and does nothing without --yes. Each first stops every writer: every running container
 of the project except PostgreSQL and RustFS (API, all workers including notifications and paper, web, TLS and
 one-off runs), with no exceptions by name. A RabbitMQ container left by 0.4.2 or earlier is not a writer either: it is
-left running, never started again, and removed by hand (deploy/README.md "Upgrade to 0.4.3"):
+left running, never started again, and removed by hand (deploy/README.md "From v0.4.2 to v0.4.3"):
   backup      A new timestamped directory under backups/, never overwritten: both schemas (one pg_dump) and the
               evidence store (the whole stopped RustFS volume, or the local evidence volume). An external S3 bucket,
               the credential key ring and .env are not included. Restarts what was running.
@@ -466,7 +466,7 @@ def preflight_checks(stack, target, report):
     retired = sorted({c.service for c in containers if c.running and c.service in RETIRED_SERVICES} - set(services))
     if retired:
         report.warn(f'{", ".join(retired)} still runs but this configuration no longer uses it; it is left alone. Remove '
-                    'it once no rollback to 0.4.2 or earlier is needed (deploy/README.md "Upgrade to 0.4.3")')
+                    'it once no rollback to 0.4.2 or earlier is needed (deploy/README.md "From v0.4.2 to v0.4.3")')
     if not stack.postgres_running():
         report.fail(f'PostgreSQL is not running; start it with `{stack.compose_command("up", "-d", "--wait", "postgres")}`')
     image = stack.image('migrate')
@@ -1157,7 +1157,7 @@ def rollback(stack, args):
     check_services_configured(stack, containers, previous)
     if release_key(previous) <= LAST_BROKER_RELEASE and 'rabbitmq' not in stack.services(previous):
         raise Failure(f'{previous} needs RabbitMQ, which this configuration no longer defines. Put back that release\'s '
-                      'Compose files and the RABBITMQ_* lines of .env first (deploy/README.md "Upgrade to 0.4.3").')
+                      'Compose files and the RABBITMQ_* lines of .env first (deploy/README.md "From v0.4.2 to v0.4.3").')
     storage = stack.storage()[0]
     if storage != manifest['storage']['kind']:
         raise Failure(f'The backup holds {manifest["storage"]["kind"]} evidence but this configuration uses {storage}.')

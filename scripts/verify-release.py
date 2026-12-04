@@ -1260,7 +1260,7 @@ VESSEL_IDENTITY_ORIGIN=https://localhost:{self.https_port}
         self.expect(item['note'] == 'Synthetic restore evidence' and item['markup'] == self.markup, 'evidence note and markup survive the upgrade', group)
         self.expect(self.play in json.dumps(self.json('/api/plays/search?q=Synthetic')), 'the rebuilt search index finds the Play', group)
         if previous_broker:
-            # deploy/README.md "Upgrade to 0.4.3": the operator removes the retired broker; nothing depends on it.
+            # deploy/README.md "From v0.4.2 to v0.4.3": the operator removes the retired broker; nothing depends on it.
             run('docker', 'rm', '-f', self.broker_container()[0], stdout=subprocess.DEVNULL)
             run('docker', 'volume', 'rm', self.name + '_rabbitmq', stdout=subprocess.DEVNULL)
             self.expect(self.broker_container() == [], 'the retired broker and its volume are removed', group)

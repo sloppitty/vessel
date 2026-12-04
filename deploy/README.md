@@ -3,8 +3,8 @@
 Vessel is a self-hosted trading diary. These examples use the
 API and web images in one Docker Hub repository:
 
-- `skorcius/vessel:api-0.4.2` and `skorcius/vessel:api-latest`
-- `skorcius/vessel:web-0.4.2` and `skorcius/vessel:web-latest`
+- `skorcius/vessel:api-0.4.3` and `skorcius/vessel:api-latest`
+- `skorcius/vessel:web-0.4.3` and `skorcius/vessel:web-latest`
 
 Use versioned tags for deployments. The `latest` tags move with each release.
 This release targets Linux amd64.
@@ -1157,9 +1157,9 @@ what the script cannot do for earlier releases. Stopping every writer, the
 backup, `VESSEL_VERSION`, `migrate` and the restart are what `upgrade` does.
 Each section's requirements also apply to every later upgrade that crosses it.
 
-### Upgrade to 0.4.3
+### From v0.4.2 to v0.4.3
 
-0.4.3 removes RabbitMQ (issue #99): events and Checks wake the workers through
+Read the [release notes](../docs/releases/v0.4.3.md). 0.4.3 removes RabbitMQ (issue #99): events and Checks wake the workers through
 PostgreSQL notifications, and the API and workers need only PostgreSQL. The
 manifest `docs/releases/v0.4.3.upgrade.json` lists the release's migrations and
 post-step; none of them concerns messaging, and no migration drops anything of
@@ -1915,11 +1915,11 @@ From the repository root, with no populated secret files in the build context:
 ```sh
 REVISION=$(git rev-parse HEAD)
 docker build --platform linux/amd64 -f backend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:api-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:api-0.4.3 .
 docker build --platform linux/amd64 -f frontend/Dockerfile \
-  --build-arg VERSION=0.4.2 --build-arg REVISION="$REVISION" \
-  -t skorcius/vessel:web-0.4.2 .
+  --build-arg VERSION=0.4.3 --build-arg REVISION="$REVISION" \
+  -t skorcius/vessel:web-0.4.3 .
 ```
 
 The API build pins SDK `10.0.302` to match the repository's `global.json`. The
