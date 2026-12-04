@@ -107,7 +107,8 @@ The first two replace the unshipped October 17 IDs; recreate disposable database
 that applied them, never rewrite migration history. Rollback restores the
 pre-upgrade backup. Main's separate OrderIdentity migration still refuses retained
 orders/fills/links; identity does not add a backfill. Wallet readiness
-also requires an active operator with a linked wallet. After any restore, run
+also requires an active operator with a linked wallet, except under `Open`
+registration (D62). After any restore, run
 `identity reset-after-restore`, reconcile against trusted later records and
 rotate the event epoch before provisioning/starting hosts. See the
 [delivery contract](multi-user-delivery-contract.md), [state/evidence](multi-user-state.md)
