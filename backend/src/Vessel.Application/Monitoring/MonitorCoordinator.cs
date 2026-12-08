@@ -13,7 +13,7 @@ namespace Vessel.Application.Monitoring;
 
 public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore workspace, IMonitorImporter executions,
     IVenueRegistry venues, IAccountCredentialReader credentials, IUnitOfWork unitOfWork,
-    IVesselEventSink events, IMonitorCommandSink commands, IJournalOwnerContext owner, MonitorOptions options,
+    IVesselEventSink events, IMonitorWakeSignal wake, IJournalOwnerContext owner, MonitorOptions options,
     TimeProvider time, IMonitorEvaluator? evaluator = null, IMonitorRunLog? log = null, FundingOptions? funding = null)
 {
     public async Task<MonitorSummaryDto> SummaryAsync(CancellationToken ct)
@@ -167,7 +167,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 throw new ProblemException(503, MonitorOffline);
             await CompleteExpiredAsync(accountId, expired, row, now, ct);
             row.Admit(request, "manual", now);
-            await commands.EnqueueAsync(new(request, accountId, owner.OwnerId, "manual"), ct);
+            await wake.WakeOnCommitAsync(ct);
             return true;
         }, ct), ct);
         return new(request, await AccountAsync(accountId, ct));

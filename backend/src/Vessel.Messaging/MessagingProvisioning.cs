@@ -89,9 +89,7 @@ public static class MessagingProvisioning
     {
         public Task StageAsync(Vessel.Application.Events.VesselEvent message, CancellationToken ct) =>
             throw new InvalidOperationException("Provisioning never publishes events.");
-        public Task StageAsync(Vessel.Application.Events.MonitorAccountCommand command, CancellationToken ct) =>
-            throw new InvalidOperationException("Provisioning never sends commands.");
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) =>
+            throw new InvalidOperationException("Provisioning never wakes the monitor.");
     }
 }

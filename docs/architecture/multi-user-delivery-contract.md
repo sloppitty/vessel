@@ -542,7 +542,7 @@ Monitor commands for a suspended owner are dropped and logged by ID; for an unkn
   3. Drop `monitor_venue_budgets` and `monitor_heartbeats`.
 
   **Stop all API and worker processes before applying it.** Rolling back to a pre-B2 image afterwards means restoring the pre-upgrade backup.
-- **Heartbeat.** Deployment IDs come from the existing `Vessel:Messaging:Deployments` module mapping. Only a productive `MonitorScheduler` pass writes its deployment's heartbeat, so unrelated worker deployments cannot make monitor health green.
+- **Heartbeat.** The deployment ID is the worker's `Vessel:Worker:Deployment`. Only a productive `MonitorScheduler` pass writes its deployment's heartbeat, so unrelated worker deployments cannot make monitor health green. (The `Vessel:Messaging:Deployments` map that once filtered it was removed: any deployment that runs the monitor records health.)
 - **Venue concurrency.**
   - `VenueReadConcurrency` caps leased monitor runs and account Refresh across owners and processes. It is counted by raw SQL on the claiming transaction's connection, after the venue lock, and listed in the inventory.
   - It is not a cap on every HTTP request an adapter makes.

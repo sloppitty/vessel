@@ -222,7 +222,7 @@ public sealed class UnresolvedEventTests
         var capture = new VesselEventMutationCapture();
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
-        var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+        var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()));
         var work = new UnitOfWork(db, [store]);
         await work.ExecuteAsync(async () =>
         {
@@ -301,8 +301,6 @@ public sealed class UnresolvedEventTests
     private sealed class NoOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

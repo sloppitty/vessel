@@ -100,8 +100,8 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/Notifications/NotificationStore.cs|d30491db273f29ecb15d7b278b9db3d849a3e75af4d2d5cbad9aef0e1a5807c8",
             // Advisory key is prefixed with the scope's owner GUID; it accesses no owner rows.
             "Vessel.Persistence/Notifications/NotificationStore.cs|24e428e35918edb014abb289e0a62af4270d36e3b2494a023e892e5068fb1ed2",
-            // System-only notification health: configured deployment IDs, no owner rows or owner transaction.
-            "Vessel.Persistence/Notifications/NotificationWorkerState.cs|5f9192e9e09f282f927f5e2cc48e654e01ee119cf0a935c10218dff4fc629238",
+            // System-only notification health: the newest deployment heartbeat, no owner rows or owner transaction.
+            "Vessel.Persistence/Notifications/NotificationWorkerState.cs|1de4c20687c6f17e228a027102024d6cb522c0cff2fe392a9120a36590538e07",
             "Vessel.Persistence/Notifications/NotificationWorkerState.cs|f75cf6a3ee0394344375a8242df94a8756058aa8f107353fef28663d45c69553",
             // Retention discovery returns only notification cursor/source owner IDs in bounded index-keyset pages.
             // No journal facts, owner directory or status filter: suspended owners' derived alerts still expire.
@@ -130,7 +130,7 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/ServerStateStore.cs|40c74c937dd0eb512282090d98087bea4726000d71185d726dbbdd89e80b5b51",
             "Vessel.Persistence/ServerStateStore.cs|4de6036152e376cb02952ca7410a4db74f2a434f16091e168cf64995f90293f8",
             "Vessel.Persistence/ServerStateStore.cs|ee73f5478e13936ed833caed3737b495efb924b2d70cbf4c9d46ca0f8ff1593a",
-            "Vessel.Persistence/ServerStateStore.cs|6973e58fc649dacc48f32b3733651715ab8955080a0b79a97ecf85be116dc12c",
+            "Vessel.Persistence/ServerStateStore.cs|c477ef386b9f9cae29887d69c0d3e2337b17906460cae10fdc8d2e989fd4b5dd",
             "Vessel.Persistence/ServerStateStore.cs|e6dc41ee45eddfeaad9785f33c42534223f79ae4627170351a604402d4b9f9fb",
             // Reviewed outside the classifier's owner-safe subset (joins, subqueries, CTEs, OR inside AND-ed groups):
             // Run grouping: e.owner_id=@owner; cursor, subscription and sources join on e.owner_id.

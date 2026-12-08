@@ -268,7 +268,7 @@ The browser does not poll Check. It follows `/api/events/stream` (server-sent ev
 
 ### Events and the unit of work
 
-Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only transaction and commit; stores and their lock helpers participate and never commit. Before commit, the event store captures link, fill and status changes and appends their events (and any staged commands) under the owner's `event_cursors` row lock, so an event exists only if its change committed. After commit, the outbox publishes once to the `vessel.events` topic; subscribers settle each delivery through a receipt in PostgreSQL and recover by catch-up from the database. Object-storage I/O refuses to start inside a unit. Details: [`messaging-and-workers.md`](messaging-and-workers.md).
+Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only transaction and commit; stores and their lock helpers participate and never commit. Before commit, the event store captures link, fill and status changes and appends their events under the owner's `event_cursors` row lock, so an event exists only if its change committed. The same transaction stages a `pg_notify` on the `vessel.events` channel (and, for an accepted Check, a monitor wake-up), which PostgreSQL delivers only if it commits; subscribers settle each delivery through a receipt in PostgreSQL and recover by catch-up from the database. Object-storage I/O refuses to start inside a unit. Details: [`messaging-and-workers.md`](messaging-and-workers.md).
 
 ### Plays and plans
 
@@ -356,7 +356,7 @@ Journal-owned entities carry `OwnerId` and use owner-scoped relationships. The s
 | `notifications`, `notification_sources`, `notification_deliveries`, `notification_cursors`, `notification_preferences` | (SQL, `Persistence/Notifications`) | Owner-scoped Hub output, handled sources, delivery/claim state, feed/unread cursor and preferences. |
 | `play_discrepancies` | | Venue-versus-Play discrepancies and their lifecycle. |
 | `events`, `event_cursors`, `event_dedup`, `event_fills`, `event_baselines` | (SQL, `Persistence/Events`) | The event log, per-owner sequence and epoch, de-duplication and captured fill baselines. |
-| `event_subscriptions`, `event_receipts`, `messaging_deployments` | (SQL) | Subscription registrations, low-water marks and per-event receipts; provisioned deployments. |
+| `event_subscriptions`, `event_receipts`, `messaging_deployments` | (SQL) | Subscription registrations, low-water marks and per-event receipts. `messaging_deployments` is a broker-era table that nothing reads or writes any more. |
 
 Journal migrations live in `Vessel.Persistence/Migrations`; identity migrations live separately in `Vessel.Identity/Migrations`. Neither is applied at API startup. The development `pnpm db:migrate` helper applies journal migrations and provisions messaging; it is not a complete Wallet bootstrap. For the complete packaged stack, use `/app/migrate` (identity first, then journal, owner bootstrap and provisioning); see [`deploy/README.md`](../../deploy/README.md).
 
@@ -380,7 +380,7 @@ Journal migrations live in `Vessel.Persistence/Migrations`; identity migrations 
 | `Vessel__Evidence__…` | Upload limits and storage (`Local` root by default, or `Provider=S3`). |
 | `Vessel__Monitor__…` | Check interval, protection grace, manual cooldown, heartbeat timeout, watch and unobservable lifetimes. |
 | `Vessel__Events__…` | Event retention days, stream poll interval and `StreamMaxLifetime`. |
-| `Vessel__Messaging__…`, `Vessel__Worker__…` | Deployment map and the test-only verification subscription; the worker's modules and deployment name. |
+| `Vessel__Messaging__…`, `Vessel__Worker__…` | The test-only verification subscription; the worker's modules and deployment name. |
 | `Vessel__ForwardedHeaders__…` | Trusted proxies and networks. |
 
 Development setup is in [`docs/development.md`](../development.md); production in [`deploy/README.md`](../../deploy/README.md).

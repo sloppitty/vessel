@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -17,25 +16,20 @@ namespace Vessel.Worker;
 public sealed class NotificationHeartbeat(NotificationWorkerState state, WorkerSettings worker,
     NotificationOptions options, TimeProvider time, WorkerProgress? progress = null) : IMaintenanceHeartbeat
 {
-    private readonly string workerId = Guid.NewGuid().ToString("N");
-
     public async Task BeatAsync(CancellationToken cancellationToken)
     {
         var file = options.HeartbeatFile;
         try
         {
             var now = time.GetUtcNow();
-            var temporary = file + "." + workerId + ".new";
-            await File.WriteAllTextAsync(temporary, string.Create(CultureInfo.InvariantCulture,
-                $"{now.ToUnixTimeSeconds()} {(long)options.HeartbeatTimeout.TotalSeconds}"), cancellationToken);
-            File.Move(temporary, file, overwrite: true);
+            await HeartbeatFile.WriteAsync(file, now, options.HeartbeatTimeout, cancellationToken);
             await state.RecordAsync(worker.Deployment!, now, cancellationToken);
             progress?.Advance(Vessel.Messaging.Modules.Notifications.NotificationsModule.ModuleName);
         }
         catch
         {
             // Neither the container nor the API may report a worker healthy whose heartbeat cannot be recorded.
-            try { File.Delete(file); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            HeartbeatFile.Delete(file);
             throw;
         }
     }

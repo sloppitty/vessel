@@ -261,7 +261,7 @@ public sealed class VesselEventFillCaptureBatchingTests
             var capture = new VesselEventMutationCapture();
             Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                 .AddInterceptors(capture).Options, new CoreOwner(owner));
-            Store = new(Db, capture, new NullOutbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+            Store = new(Db, capture, new NullOutbox(), Options.Create(new VesselEventSettings()));
             var participants = new List<IUnitOfWorkParticipant>();
             if (before is not null) participants.Add(before);
             participants.Add(Store);
@@ -283,9 +283,7 @@ public sealed class VesselEventFillCaptureBatchingTests
     private sealed class NullOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class FailAfterCapture : IUnitOfWorkParticipant

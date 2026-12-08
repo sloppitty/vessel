@@ -25,7 +25,7 @@ public static class VesselEventRegistration
         services.TryAddScoped<IVesselEventOutbox, PostgresNotificationOutbox>();
         services.TryAddScoped<VesselEventStore>();
         services.TryAddScoped<IVesselEventSink>(sp => sp.GetRequiredService<VesselEventStore>());
-        services.TryAddScoped<IMonitorCommandSink>(sp => sp.GetRequiredService<VesselEventStore>());
+        services.TryAddScoped<Vessel.Application.Monitoring.IMonitorWakeSignal>(sp => sp.GetRequiredService<VesselEventStore>());
         services.TryAddScoped<IVesselEventReader, VesselEventHistory>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IUnitOfWorkParticipant, VesselEventUnitOfWorkParticipant>());
         services.TryAddScoped<EventDispatcher>();

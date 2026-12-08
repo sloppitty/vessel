@@ -225,9 +225,9 @@ public sealed partial class MonitorPostgresTests
             (after.RequestId!.Value, after.ManualState, after.Trigger, after.NextRunAtUtc, after.Generation));
     }
 
-    private sealed class CountingCommands : IMonitorCommandSink
+    private sealed class CountingCommands : Vessel.Application.Monitoring.IMonitorWakeSignal
     {
         public int Count;
-        public Task EnqueueAsync(MonitorAccountCommand command, CancellationToken ct) { Interlocked.Increment(ref Count); return Task.CompletedTask; }
+        public Task WakeOnCommitAsync(CancellationToken ct) { Interlocked.Increment(ref Count); return Task.CompletedTask; }
     }
 }

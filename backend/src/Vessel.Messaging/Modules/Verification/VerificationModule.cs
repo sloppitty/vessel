@@ -14,7 +14,6 @@ public sealed class VerificationModule : IVesselModule
     public const string ModuleName = "verification";
     public const string SubscriptionName = "verification";
     public string Name => ModuleName;
-    public IReadOnlyList<CommandQueue> Commands { get; } = [];
     public IReadOnlyList<EventSubscription> Subscriptions { get; } = [new(SubscriptionName, ModuleName, ["#"])];
 
     public void AddRunningServices(IServiceCollection services, IConfiguration configuration) =>

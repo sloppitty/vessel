@@ -69,105 +69,37 @@ public sealed class WorkerHostTests
     }
 
     [VesselEventPostgresFact]
-    public async Task Unknown_monitor_owner_is_dropped_while_active_owners_run_and_suspended_commands_are_ignored()
-    {
-        await using var scope = await DeliveryScope.CreateAsync();
-        var owners = new MutableOwnerDirectory();
-        owners.Set(scope.Owner, JournalOwnerStatus.Active);
-        var other = Guid.NewGuid(); var suspended = Guid.NewGuid();
-        owners.Set(other, JournalOwnerStatus.Active);
-        owners.Set(suspended, JournalOwnerStatus.Suspended);
-        var activeCommand = await PendingCommandAsync(scope.Database, other);
-        var suspendedCommand = await PendingCommandAsync(scope.Database, suspended);
-        var logs = new BackgroundWorkLogs();
-        var wakeups = new ConcurrentBag<Guid>();
-        using var worker = Worker(scope, MonitorModule.ModuleName, logs: logs, owners: owners, wakeups: wakeups);
-        await worker.StartAsync();
-        await scope.EventuallyAsync(() => Task.FromResult(DeliveryScope.Listener(worker)!.Connections == 1));
-        var unknown = new MonitorAccountCommand(Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), "manual");
-        await scope.NotifyAsync(VesselNotifications.MonitorCommands, VesselNotifications.CommandPayload(unknown));
-        await scope.NotifyAsync(VesselNotifications.MonitorCommands, "{\"requestId\":");
-        await scope.NotifyAsync(VesselNotifications.MonitorCommands,
-            VesselNotifications.CommandPayload(new(Guid.CreateVersion7(), Guid.NewGuid(), scope.Owner, "manual")));
-        await scope.NotifyAsync(VesselNotifications.MonitorCommands, VesselNotifications.CommandPayload(activeCommand));
-        await scope.NotifyAsync(VesselNotifications.MonitorCommands, VesselNotifications.CommandPayload(suspendedCommand));
-        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Contains(other) && logs.Messages.Any(m =>
-            m.Text.Contains(suspendedCommand.RequestId.ToString(), StringComparison.Ordinal) &&
-            m.Text.Contains("was dropped", StringComparison.Ordinal))));
-        await worker.StopAsync();
-        Assert.Equal([other], wakeups.ToArray());
-        await using (var db = scope.Database.Context(suspended))
-        {
-            var pending = await db.Set<MonitorAccount>().SingleAsync();
-            Assert.Equal(suspendedCommand.RequestId, pending.RequestId);
-            Assert.Equal("pending", pending.ManualState);
-        }
-        Assert.Contains(logs.Messages, m => m.Level == LogLevel.Warning &&
-            m.Text.Contains(unknown.RequestId.ToString(), StringComparison.Ordinal) && m.Text.Contains("unknown owner", StringComparison.Ordinal));
-        Assert.Contains(logs.Messages, m => m.Level == LogLevel.Warning && m.Text.Contains("could not be read", StringComparison.Ordinal));
-    }
-
-    [PostgresFact]
-    public async Task Monitor_command_directory_failure_is_acknowledged_and_pending_work_survives()
-    {
-        await using var database = await CoreDatabase.CreateAsync();
-        var owner = Guid.NewGuid();
-        var command = await PendingCommandAsync(database, owner);
-        var directory = new MutableOwnerDirectory
-        {
-            Checking = (_, _) => throw new InvalidOperationException("Synthetic private directory failure")
-        };
-        var services = new ServiceCollection();
-        var logs = new BackgroundWorkLogs();
-        services.AddLogging(logging => logging.AddProvider(logs));
-        services.AddVesselPersistence(Configuration(new() { ["ConnectionStrings:Vessel"] = database.ConnectionString }));
-        await using var provider = services.BuildServiceProvider();
-        await new MonitorCommandListener(provider.GetRequiredService<IOwnerScopeFactory>(), directory,
-            provider.GetRequiredService<ILogger<MonitorCommandListener>>()).HandleAsync(command, default);
-        await using var db = database.Context(owner);
-        var pending = await db.Set<MonitorAccount>().SingleAsync();
-        Assert.Equal((command.RequestId, "pending"), (pending.RequestId, pending.ManualState));
-        Assert.Contains(logs.Messages, m => m.Level == LogLevel.Warning &&
-            m.Text.Contains("dropped after InvalidOperationException", StringComparison.Ordinal) &&
-            m.Text.Contains(command.RequestId.ToString(), StringComparison.Ordinal));
-        Assert.DoesNotContain(logs.Messages, m => m.Text.Contains("Synthetic private", StringComparison.Ordinal));
-    }
-
-    [VesselEventPostgresFact]
-    public async Task A_monitor_request_notifies_the_worker_only_when_its_pending_row_commits()
+    public async Task A_monitor_wake_reaches_the_scheduler_only_when_its_pending_row_commits()
     {
         await using var scope = await DeliveryScope.CreateAsync();
         var api = await scope.StartAsync(MessagingHosting.ApiDeployment);
-        var wakeups = new ConcurrentBag<Guid>();
-        using var worker = Worker(scope, MonitorModule.ModuleName, owners: scope.Owners, wakeups: wakeups);
+        var wakeups = new RecordingWakeup();
+        using var worker = Worker(scope, MonitorModule.ModuleName, wakeups: wakeups);
         await worker.StartAsync();
         await scope.EventuallyAsync(() => Task.FromResult(DeliveryScope.Listener(worker)!.Connections == 1));
-        var command = await PendingCommandAsync(scope.Database, scope.Owner);
-        async Task EnqueueAsync(bool commit)
+        async Task WakeAsync(IHost host, bool commit)
         {
-            await using var owned = api.Services.GetRequiredService<IOwnerScopeFactory>().Create(scope.Owner);
-            var sink = owned.Services.GetRequiredService<IMonitorCommandSink>();
+            await using var owned = host.Services.GetRequiredService<IOwnerScopeFactory>().Create(scope.Owner);
+            var signal = owned.Services.GetRequiredService<IMonitorWakeSignal>();
             var error = await Record.ExceptionAsync(() => owned.Services.GetRequiredService<IUnitOfWork>().ExecuteAsync(async () =>
             {
-                await sink.EnqueueAsync(command, default);
+                await signal.WakeOnCommitAsync(default);
                 if (!commit) throw new InvalidOperationException("Synthetic rollback.");
                 return true;
             }, default));
             Assert.Equal(commit, error is null);
         }
-        await EnqueueAsync(commit: false);
+        await WakeAsync(api, commit: false);
         await Task.Delay(TimeSpan.FromSeconds(1));
-        Assert.Empty(wakeups);
-        await EnqueueAsync(commit: true);
-        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Contains(scope.Owner)));
+        Assert.Equal(0, wakeups.Count);
+        await WakeAsync(api, commit: true);
+        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count == 1));
         // The worker may request work too: there is no route that only the API may use.
-        await using (var owned = worker.Services.GetRequiredService<IOwnerScopeFactory>().Create(scope.Owner))
-            await owned.Services.GetRequiredService<IUnitOfWork>().ExecuteAsync(async () =>
-            {
-                await owned.Services.GetRequiredService<IMonitorCommandSink>().EnqueueAsync(command, default);
-                return true;
-            }, default);
-        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count(o => o == scope.Owner) == 2));
+        await WakeAsync(worker, commit: true);
+        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count == 2));
+        // A wake carries nothing to trust or parse: any payload only wakes the scheduler, whose pass rechecks owners.
+        await scope.NotifyAsync(VesselNotifications.MonitorWake, "{\"requestId\":");
+        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count == 3));
     }
 
     [PostgresFact]
@@ -226,7 +158,7 @@ public sealed class WorkerHostTests
     }
 
     private static IHost Worker(DeliveryScope broker, string module, string? deployment = null, ILoggerProvider? logs = null,
-        IJournalOwnerDirectory? owners = null, ConcurrentBag<Guid>? wakeups = null)
+        IJournalOwnerDirectory? owners = null, RecordingWakeup? wakeups = null)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Configuration.AddConfiguration(broker.Configuration);
@@ -243,29 +175,18 @@ public sealed class WorkerHostTests
         if (owners is not null) builder.Services.Replace(ServiceDescriptor.Singleton(owners));
         if (wakeups is not null)
         {
-            // Exercise the real command handler, but never start venue reads for these pending synthetic requests.
+            // Exercise the real listener, but never start a scheduler pass.
             builder.Services.Remove(builder.Services.Single(d => d.ImplementationType == typeof(MonitorScheduler)));
-            builder.Services.Replace(ServiceDescriptor.Scoped<IMonitorWakeup>(sp =>
-                new RecordingWakeup(sp.GetRequiredService<IJournalOwnerContext>(), wakeups)));
+            builder.Services.Replace(ServiceDescriptor.Singleton<IMonitorWakeup>(wakeups));
         }
         return builder.Build();
     }
 
-    private static async Task<MonitorAccountCommand> PendingCommandAsync(CoreDatabase database, Guid owner)
+    private sealed class RecordingWakeup : IMonitorWakeup
     {
-        await using var db = database.Context(owner);
-        var account = new Account(Guid.NewGuid(), owner, "manual", "Synthetic pending command", TradingMode.Real);
-        var command = new MonitorAccountCommand(Guid.CreateVersion7(), account.Id, owner, "manual");
-        var row = new MonitorAccount { OwnerId = owner, AccountId = account.Id };
-        row.Admit(command.RequestId, command.Trigger, DateTimeOffset.UtcNow);
-        db.AddRange(account, row);
-        await db.SaveChangesAsync();
-        return command;
-    }
-
-    private sealed class RecordingWakeup(IJournalOwnerContext owner, ConcurrentBag<Guid> wakeups) : IMonitorWakeup
-    {
-        public void Wake() => wakeups.Add(owner.OwnerId);
+        private int count;
+        public int Count => Volatile.Read(ref count);
+        public void Wake() => Interlocked.Increment(ref count);
     }
 
     private static IConfiguration Configuration(Dictionary<string, string?> values) =>

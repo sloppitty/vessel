@@ -403,7 +403,7 @@ public sealed class OrderIdentityAttributionTests
             var capture = new VesselEventMutationCapture();
             Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                 .AddInterceptors(capture).Options, new CoreOwner(owner));
-            Store = new(Db, capture, new NullOutbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+            Store = new(Db, capture, new NullOutbox(), Options.Create(new VesselEventSettings()));
             Unit = new(Db, [Store]);
         }
         public ValueTask DisposeAsync() => Db.DisposeAsync();
@@ -412,8 +412,6 @@ public sealed class OrderIdentityAttributionTests
     private sealed class NullOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

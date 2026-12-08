@@ -82,7 +82,7 @@ public sealed class MultiOwnerMonitorLimitsTests
         var throttled = await SeedAsync(database, owner, "hyperliquid", now.AddMinutes(-2), 2);
         var available = (await SeedAsync(database, owner, "risex", now.AddMinutes(-1), 1)).Single();
         await using var data = NpgsqlDataSource.Create(database.ConnectionString);
-        var state = new ServerStateStore(data, new(["monitor"]));
+        var state = new ServerStateStore(data);
         await state.DeferVenueAsync("hyperliquid", now.AddHours(1), now, default);
         var clock = new ManualTime(now);
         var system = new SystemMonitorStore(data, clock);
@@ -114,7 +114,7 @@ public sealed class MultiOwnerMonitorLimitsTests
                 candidates.Add((owner, (await SeedAsync(database, owner, venue, now, 1)).Single()));
         }
         await using var data = NpgsqlDataSource.Create(database.ConnectionString);
-        var state = new ServerStateStore(data, new(["monitor"]));
+        var state = new ServerStateStore(data);
         var leases = await Task.WhenAll(candidates.Select(async candidate =>
         {
             await using var db = database.Context(candidate.Owner);
@@ -146,7 +146,7 @@ public sealed class MultiOwnerMonitorLimitsTests
         await using var data = NpgsqlDataSource.Create(database.ConnectionString);
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var store = new MonitorStore(db, work, new ServerStateStore(data, new(["monitor"])), directory, new() { VenueReadConcurrency = 1 });
+        var store = new MonitorStore(db, work, new ServerStateStore(data), directory, new() { VenueReadConcurrency = 1 });
         MonitorLease? lease = null;
         Assert.False(await work.ExecuteAsync(() => store.LockedAsync(ids[0], async (_, row) =>
         {
@@ -201,17 +201,18 @@ public sealed class MultiOwnerMonitorLimitsTests
     }
 
     [PostgresFact]
-    public async Task Only_configured_monitor_deployments_contribute_to_health()
+    public async Task Any_deployment_name_records_monitor_health()
     {
+        // F4: a custom Vessel__Worker__Deployment needs no other setting; the newest monitor heartbeat counts.
         await using var database = await CoreDatabase.CreateAsync();
         await using var data = NpgsqlDataSource.Create(database.ConnectionString);
-        var state = new ServerStateStore(data, new(["checks"]));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => state.RecordHeartbeatAsync("verification", DateTimeOffset.UtcNow, default));
-        var other = new ServerStateStore(data, new(["verification"]));
-        await other.RecordHeartbeatAsync("verification", DateTimeOffset.UtcNow, default);
+        var state = new ServerStateStore(data);
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         Assert.Null(await state.HeartbeatAsync(default));
-        await state.RecordHeartbeatAsync("checks", DateTimeOffset.UtcNow, default);
-        Assert.Equal("checks", (await state.HeartbeatAsync(default))!.Deployment);
+        await state.RecordHeartbeatAsync("never-mapped-checks", now.AddMinutes(-1), default);
+        Assert.Equal(new ServerMonitorHeartbeat("never-mapped-checks", now.AddMinutes(-1)), await state.HeartbeatAsync(default));
+        await state.RecordHeartbeatAsync("checks-eu", now, default);
+        Assert.Equal(new ServerMonitorHeartbeat("checks-eu", now), await state.HeartbeatAsync(default));
     }
 
     [PostgresFact]
@@ -268,20 +269,6 @@ public sealed class MultiOwnerMonitorLimitsTests
         {
             Started.TrySetResult(); await Release.Task.WaitAsync(ct); return new FixtureReader().Result;
         }
-    }
-
-    [Fact]
-    public void Monitor_health_deployment_ids_come_from_the_messaging_module_map()
-    {
-        var services = new ServiceCollection();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Vessel:Messaging:Deployments:checks:0"] = "monitor",
-            ["Vessel:Messaging:Deployments:verifier:0"] = "verification"
-        }).Build();
-        services.AddVesselMonitoring(configuration);
-        using var provider = services.BuildServiceProvider();
-        Assert.Equal(["checks"], provider.GetRequiredService<MonitorDeployments>().Ids);
     }
 
     private static async Task<IReadOnlyList<Guid>> SeedAsync(CoreDatabase database, Guid owner, string venue, DateTimeOffset due, int count)

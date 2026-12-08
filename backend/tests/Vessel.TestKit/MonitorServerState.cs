@@ -21,7 +21,7 @@ internal sealed class MonitorServerState(string? connection = null) : IServerSta
     private async Task<T> Use<T>(Func<IServerStateStore, Task<T>> action)
     {
         await using var data = NpgsqlDataSource.Create(connection!);
-        return await action(new ServerStateStore(data, new(["monitor"])));
+        return await action(new ServerStateStore(data));
     }
 
     public Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct) => connection is not null

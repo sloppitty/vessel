@@ -114,7 +114,7 @@ public sealed class VesselEventTests : VesselEventTestsValues
     }
 
     [VesselEventPostgresFact]
-    public async Task Rollback_removes_event_dedup_cursor_and_buffered_sends_and_flush_errors_do_not_fail_commit()
+    public async Task Rollback_removes_event_dedup_cursor_and_buffered_drafts()
     {
         await using var database = await CoreDatabase.CreateAsync();
         var owner = Guid.NewGuid();
@@ -125,16 +125,17 @@ public sealed class VesselEventTests : VesselEventTestsValues
             await scope.Store.AppendAsync(Draft("rollback"), default);
             return true;
         }, default));
-        Assert.Equal(0, scope.Outbox.Flushes);
-        Assert.Empty(scope.Outbox.Staged);
+        Assert.Single(scope.Outbox.Staged);
         Assert.Empty((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events);
         scope.Outbox.FailStage = false;
-        scope.Outbox.FailFlush = true;
+        scope.Outbox.Staged.Clear();
         await scope.ExecuteAsync(async () => { await scope.Store.AppendAsync(Draft("rollback"), default); return true; }, default);
         var message = Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events);
         Assert.Equal("1", message.Sequence);
         await scope.ExecuteAsync(async () => { await scope.Store.AppendAsync(Draft("rollback"), default); return true; }, default);
         Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events);
+        // Rolled-back drafts are not carried into the next unit, and the de-duplicated repeat stages nothing.
+        Assert.Single(scope.Outbox.Staged);
     }
 
     [VesselEventPostgresFact]
@@ -566,8 +567,6 @@ public sealed class VesselEventTests : VesselEventTestsValues
     private sealed class FakeOutbox : IVesselEventOutbox
     {
         public List<VesselEvent> Staged { get; } = [];
-        public int Flushes { get; private set; }
-        public bool FailFlush { get; set; }
         public bool FailStage { get; set; }
         public Task StageAsync(VesselEvent message, CancellationToken ct)
         {
@@ -575,10 +574,7 @@ public sealed class VesselEventTests : VesselEventTestsValues
             if (FailStage) throw new InvalidOperationException("Synthetic staging failure.");
             return Task.CompletedTask;
         }
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct)
-        { Flushes++; if (FailFlush) throw new InvalidOperationException("Synthetic broker outage."); return Task.CompletedTask; }
-        public void Reset() => Staged.Clear();
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class EventScope : IUnitOfWorkDefaults, IAsyncDisposable
@@ -593,7 +589,7 @@ public sealed class VesselEventTests : VesselEventTestsValues
             var capture = new VesselEventMutationCapture();
             Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                 .AddInterceptors(capture).Options, new CoreOwner(owner));
-            Store = new(Db, capture, Outbox, Options.Create(settings ?? new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+            Store = new(Db, capture, Outbox, Options.Create(settings ?? new VesselEventSettings()));
             work = new(Db, afterStage is null ? [Store] : [Store, afterStage]);
         }
         public Task<T> ExecuteAsync<T>(Func<Task<T>> operation, CancellationToken ct) => work.ExecuteAsync(operation, ct);

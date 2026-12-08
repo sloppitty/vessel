@@ -12,14 +12,11 @@ public sealed record MessagingHost(string Deployment, IReadOnlyList<IVesselModul
 {
     public IReadOnlyList<EventSubscription> RunningSubscriptions { get; } = RunningModules.SelectMany(m => m.Subscriptions).ToArray();
 
-    /// <summary>Commands this host listens for.</summary>
-    public IReadOnlyList<CommandQueue> ConsumedCommands { get; } =
-        RunningModules.SelectMany(m => m.Commands).Where(c => c.Handler is not null).ToArray();
-
-    public bool Consumes(Type commandType) => ConsumedCommands.Any(c => c.MessageType == commandType);
+    /// <summary>Whether this host runs the monitor module and so listens for its wake-ups.</summary>
+    public bool RunsMonitor { get; } = RunningModules.Any(m => m.Name == Modules.Monitor.MonitorModule.ModuleName);
 
     /// <summary>Whether this host needs a listening connection.</summary>
-    public bool Listens => RunningSubscriptions.Count != 0 || ConsumedCommands.Count != 0;
+    public bool Listens => RunningSubscriptions.Count != 0 || RunsMonitor;
 }
 
 public static class MessagingHosting

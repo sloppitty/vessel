@@ -290,14 +290,8 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
 
     private async Task WriteHeartbeatAsync(CancellationToken ct)
     {
-        var value = $"{time.GetUtcNow().ToUnixTimeSeconds()} {(long)options.HeartbeatTimeout.TotalSeconds}";
-        var temporary = options.HeartbeatFile + "." + Environment.ProcessId + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temporary, value, ct);
-            File.Move(temporary, options.HeartbeatFile, true);
-            progress?.Advance("paper");
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        // Paper keeps its last heartbeat on a failed write; it goes stale on its own.
+        await HeartbeatFile.WriteAsync(options.HeartbeatFile, time.GetUtcNow(), options.HeartbeatTimeout, ct);
+        progress?.Advance("paper");
     }
 }
