@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -246,17 +245,13 @@ public sealed class MonitorScheduler(IOwnerScopeFactory scopes, IJournalOwnerDir
         var now = time.GetUtcNow();
         try
         {
-            // "<unix seconds> <timeout seconds>": health needs no configuration or journal information.
-            var temporary = file + "." + workerId + ".new";
-            await File.WriteAllTextAsync(temporary, string.Create(CultureInfo.InvariantCulture,
-                $"{now.ToUnixTimeSeconds()} {(long)options.HeartbeatTimeout.TotalSeconds}"), ct);
-            File.Move(temporary, file, overwrite: true);
+            await HeartbeatFile.WriteAsync(file, now, options.HeartbeatTimeout, ct);
             await server.RecordHeartbeatAsync(worker.Deployment!, now, ct);
             progress?.Advance(Vessel.Messaging.Modules.Monitor.MonitorModule.ModuleName);
         }
         catch
         {
-            try { File.Delete(file); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            HeartbeatFile.Delete(file);
             throw;
         }
     }

@@ -146,10 +146,8 @@ app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken 
         var ready = schema.State == SchemaState.Current;
         // Under Closed or Invitation the API is not ready until an active operator has a wallet (identity bind-wallet).
         // Open admits any wallet that signs in, so a new installation needs no binding first.
-        if (ready && services.GetRequiredService<IdentitySettings>().Registration != "Open" && !await (from user in identity.Users
-                    join wallet in identity.Wallets on user.Id equals wallet.UserId
-                    where user.Role == "operator" && user.Status == "active"
-                    select user.Id).AnyAsync(ct))
+        if (ready && services.GetRequiredService<IdentitySettings>().Registration != "Open" &&
+            !await IdentityCommands.HasActiveOperatorWithWalletAsync(identity, null, ct))
             return Results.Json(new { status = "unavailable", reason = "no-operator-wallet" }, statusCode: 503);
         return ready ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "unavailable" }, statusCode: 503);
     }
