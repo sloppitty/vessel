@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+### Added
+
+- `pnpm check:docker` runs the full local check in the pinned .NET SDK and Node images with
+  its own throwaway PostgreSQL, removed on exit.
+
+### Changed
+
+- Candle requests within the same candle interval (at most one hour) share one cached venue
+  read, and each user can start at most 30 candle venue reads per minute; further reads get
+  a wait notice.
+- Moving or resizing a chart drawing updates the Play once, when you release it; an
+  interrupted drag leaves the drawing where it was.
+- The execution totals' venue closed P&L, and the same field in the Play bundle export, is
+  null instead of a partial sum when a fill is allocated between Plays.
+- When the host .NET SDK does not match `global.json` and Docker is available, the pre-push
+  hook runs the backend build in the pinned SDK image instead of skipping it.
+
+### Fixed
+
+- A refused public Lighter read no longer marks a valid read-only token refused, and refused
+  Lighter catalogue or candle reads degrade instead of failing with a server error.
+- A Lighter execution omitted on two history pages counts once, so protection checks no
+  longer become unknown for every Play on the account.
+- A RISEx percentage TP/SL whose size the venue does not report shows no size instead of 0,
+  and once filled it is flagged as possibly missing executions.
+- A venue account that has not been read yet shows its positions as unknown on Accounts and
+  Overview instead of 0.
+- A closed Play's event and notification no longer list an unknown manual fee as a zero fee:
+  `play.closed` leaves it out and sets `feesComplete` to false, and the notification says
+  that some fees are unknown.
+- The `play.status-changed` event names a cancellation `changed-mind`, as the API does.
+- A paper candle read no longer makes Refresh, settings, link or Play edits on the account
+  wait or fail with 503.
+- A worker with a custom `Vessel__Worker__Deployment` no longer fails every heartbeat,
+  restarts with exit code 3 about every 10 minutes, or makes Check answer 503.
+
+### Removed
+
+- `Vessel__Messaging__Deployments` is no longer read: monitor and notification health come
+  from whichever deployment runs the module.
+- The standalone Review design mock (`review-proposal.html`) and the `spikes/wolverine/`
+  research spike (restore it from `a67acd55` to reproduce the Wolverine research).
+
 ## 0.4.4 - December 4, 2026
 
 Release notes: [docs/releases/v0.4.4.md](docs/releases/v0.4.4.md).
