@@ -285,7 +285,7 @@ public sealed class DraftMovePostgresTests
         }
     }
 
-    // Gate after account/execution locks, immediately before the Play row lock. No timing-dependent overlap.
+    // Gate after the account lock, immediately before the Play row lock. No timing-dependent overlap.
     private sealed class BeforePlayLock : DbCommandInterceptor
     {
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

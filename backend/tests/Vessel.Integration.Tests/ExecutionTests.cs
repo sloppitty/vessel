@@ -495,7 +495,7 @@ public sealed partial class ExecutionPostgresTests
         // The owner's link request reads the play, then another request changes it before the link takes the account lock.
         async Task<int> ChangedBeforeLock(Guid play, LinkOrderRequest request, Func<Harness, PlayDto, Task> change)
         {
-            // Pause before the first lock, now the account row ahead of the execution advisory.
+            // Pause before the first lock, the account row.
             var gate = new Gate("FROM accounts");
             var (owner, _) = await Request(database, h, gate);
             await using var ownerDb = owner.Db;

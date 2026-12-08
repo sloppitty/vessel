@@ -12,7 +12,7 @@ a terminal Play. Retrospective Plays are created Closed after the owner
 confirms eligible imported facts; they do not manufacture a Planned transition.
 Structured review and all later review amendments preserve frozen plans.
 
-Execution/link/plan mutations now serialize through account, execution advisory
+Execution/link/plan mutations now serialize through the account row
 and Play locks. Fresh plan/fill checks happen under those locks. This protects
 terminal links and filled or linked plan references from stale concurrent
 changes. The existing sync operation still holds its account transaction while

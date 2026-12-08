@@ -293,7 +293,7 @@ Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only
 
 ### Market data
 
-- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones).
+- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones). Requested end times share one cached window per bucket of the candle interval (at most one hour), trimmed to the requested range. Each venue read a user starts (a cache miss or `refresh=true`) counts against that user's 30 reads per minute; joining a read already in flight is free.
 - **Market context**: one cached snapshot per venue (10 s).
 - **Market stream** (`GET /api/accounts/{id}/market-stream`): server-sent events. All checks run before headers are written; at most 8 streams per process, one hour each, keepalive every 15 s. `HyperliquidMarketStream` keeps one shared WebSocket with reference-counted subscriptions and reconnects with backoff.
 
@@ -308,15 +308,23 @@ Several requests, API processes and workers can touch the same account at once: 
 | Order | Lock | Taken by |
 | --- | --- | --- |
 | 0 | Advisory `vessel-diary-request:{owner}:{requestId}` | Idempotent diary writes (`DiaryStore.WithRequestLockAsync`) |
+| 0 | Advisory `vessel-play-note-request:{owner}:{requestId}` | Idempotent Play notes, before the Play lock (`PlayStore.WithNoteRequestLockAsync`) |
 | 1 | Advisory `vessel-management:{owner}` | Portfolio/account grouping changes, Play moves between accounts (`WorkspaceStore.WithManagementLockAsync`, `PlayStore.WithPlayLockAsync`) |
-| 2 | Account row `FOR UPDATE` | Refresh and Check admission and apply, settings, delete, credential save (`MonitorStore.LockedAsync`, `WorkspaceStore.WithAccountLockAsync`, `ExecutionStore.WithAccountLockAsync`, `MonitorDiscrepancyStore`) |
+| 2 | Account row `FOR UPDATE` | Refresh and Check admission and apply, settings, delete, credential save, order linking and reconciliation (`MonitorStore.LockedAsync`, `WorkspaceStore.WithAccountLockAsync`, `ExecutionStore.WithAccountLockAsync`, `MonitorDiscrepancyStore`) |
 | 3 | `monitor_accounts` row `FOR UPDATE` | Monitor admission, claims, renewals and apply (`MonitorStore.LockedAsync`) |
 | 4 | Advisory `vessel-monitor-budget:{owner}` | The two-concurrent-reads budget (`MonitorStore.ReadCapacityAsync`) |
-| 5 | Advisory `vessel-execution:{account}` | Order linking and reconciliation (`ExecutionStore.WithAccountLockAsync`) |
-| 6 | Play row `FOR NO KEY UPDATE` | Play edits and status changes (`PlayStore.WithPlayLockAsync`, `ExecutionStore.ActivePlaysAsync`) |
+| 5 | Advisory `vessel-venue-budget:{venue}` | Counting live runs against `VenueReadConcurrency` (`MonitorStore.ReadCapacityAsync`). The paper worker try-locks it on its session only while it counts, never over a read (`PaperScheduler`) |
+| 6 | Advisory `vessel-venue-paper-read:{venue}` | Held exclusively by the paper worker's session over one public candle read; admission try-locks it shared and counts a held key as one used slot, so it never waits (`PaperScheduler`, `MonitorStore.ReadCapacityAsync`) |
+| 7 | Play row `FOR NO KEY UPDATE` | Play edits and status changes (`PlayStore.WithPlayLockAsync`, `ExecutionStore.ActivePlaysAsync`) |
+| 8 | Advisory `vessel-paper-settings:{owner}` | Paper settings and simulations: alone for settings writes, after the account row for paper evaluation and visibility changes, after the Play row when a paper Play is armed or revised (`PaperStore.WithSettingsLockAsync`) |
+| before commit | Advisory `vessel-play-search:{owner}:{play}`, in Play ID order | Search projection of the Plays a unit touched (`PlaySearchProjector`), ahead of the event participant |
 | last | `event_cursors` row `FOR UPDATE` | Event sequence allocation just before commit (`VesselEventStore.BeforeCommitAsync`), held until commit |
 | — | Advisory `vessel-evidence:{play}` | Evidence count limit (`EvidenceStore.AddAsync`) |
 | — | Owner retention advisory key (`VesselEventSql.RetentionLock`) | Exclusive for retention floor publication; shared for subscription dispatch and admin receipt retries, before the receipt row lock |
+| — | Advisory `{owner}:notification-run:…`, `notification-subject:…`, `notification-test:…` | The notification hub's own units, before the owner's notification cursor (`NotificationStore.LockAsync`) |
+| — | Advisory `vessel.activity-projection:{account}` | Its own short transaction that writes one account's Activity read model and takes no other lock (`ActivityReadModel`) |
+| — | Advisory `vessel-paper-scheduler` (session) | One paper scheduler pass at a time, on the worker's unpooled connection, which also takes keys 5 and 6 above; its account units run on other connections (`PaperScheduler`) |
+| — | Advisory `{schema}:identity-write` | Directory (identity) writes, in their own directory-pool transaction (`IdentityTransaction`) |
 
 The worker's `ClaimDueAsync` locks accounts with `SKIP LOCKED` in the same account-then-monitor order. The lock helpers require an active unit of work and join its transaction, so nested calls within a request share it. After acquiring a row lock, the store reloads the entity because the scoped `DbContext` may already track an older copy. Plays also use `Version` as an optimistic concurrency token, and account settings use `SettingsRevision`.
 

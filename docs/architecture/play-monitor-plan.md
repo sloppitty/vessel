@@ -57,7 +57,7 @@ Unchanged rules:
 
 This section describes `main` before the monitor stack. The stack (#43 unit of work, #44 events and outbox, #45 worker, #46 discrepancies, #47 monitor UI) implements the plan but is not merged, deployed or published; it is being amended to the October 15 design.
 
-- **Transitions are browser-driven.** `PlayExecutionService.CheckAsync` runs only when the browser calls it: when a Play is opened, and every 60 s while a tracked Play is visible. It syncs the account (snapshot and fills), reads orders, links them and applies transitions under the `vessel-execution:{account}` advisory lock. `LinkAsync` (owner confirmation) also applies transitions. With no tab open, nothing is detected.
+- **Transitions are browser-driven.** `PlayExecutionService.CheckAsync` runs only when the browser calls it: when a Play is opened, and every 60 s while a tracked Play is visible. It syncs the account (snapshot and fills), reads orders, links them and applies transitions under the account row lock. `LinkAsync` (owner confirmation) also applies transitions. With no tab open, nothing is detected.
 - **Venue reads hold a database lock.** `WorkspaceService.SyncAsync` makes its venue calls inside the account row lock (`SELECT … FOR UPDATE`).
 - **Coverage is not machine-readable enough yet.** `VenueOrderReadResult` has orders, one observation time and a notice, but no complete-open-orders flag. Add explicit adapter coverage before interpreting an absent order as missing protection. A human-readable notice is not a safe completeness contract.
 - **No background jobs exist** apart from the Hyperliquid market stream relay. There is no scheduler, job runner or broker.
