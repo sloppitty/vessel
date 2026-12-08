@@ -75,7 +75,8 @@ Test projects: `Vessel.Unit.Tests`, `Vessel.UseCases.Tests`,
 `Vessel_TEST_POSTGRES`: `bash scripts/test-db.sh` starts a throwaway PostgreSQL
 and prints the export and its cleanup command. Without it they skip. Frontend
 checks: `pnpm --filter vessel-frontend typecheck`, `lint`, `test`, `build`.
-Everything at once: `pnpm check`.
+Everything at once: `pnpm check`, or `pnpm check:docker` to run it in the pinned
+SDK and Node images with its own throwaway database.
 
 Without the pinned SDK or a full-ICU Node, run the same commands in the official
 images from the repository root (add `--security-opt label=disable` on SELinux):
