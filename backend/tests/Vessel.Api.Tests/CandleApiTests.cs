@@ -146,9 +146,8 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
         Assert.Empty(json.RootElement.GetProperty("candles").EnumerateArray());
         Assert.Equal(End - 500 * 31 * 86_400_000L, json.RootElement.GetProperty("requestedFrom").GetInt64());
         Assert.Equal(End, json.RootElement.GetProperty("requestedTo").GetInt64());
-        // Monthly candles open on whole hours, so the venue read runs to the end of the requested end time's hour.
-        var windowTo = End / 3_600_000 * 3_600_000 + 3_599_999;
-        Assert.Equal(("ETH", "1M", windowTo - 500 * 31 * 86_400_000L, windowTo), reader.Last);
+        // Monthly candles open on calendar boundaries, so their venue read is exactly the requested window.
+        Assert.Equal(("ETH", "1M", End - 500 * 31 * 86_400_000L, End), reader.Last);
     }
 
     [Theory]

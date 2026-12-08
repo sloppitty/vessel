@@ -44,6 +44,7 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
     private const long CacheBucketMs = 10_000;
     /// <summary>Requested end times share a cached window per candle interval, at most one hour.</summary>
     private const long MaxEndBucketMs = 3_600_000;
+    private const long DayMs = 86_400_000;
 
     public async Task<CandleResponseDto> CandlesAsync(Guid accountId, string? instrument, string? interval, long? endTime,
         CancellationToken ct, string? refresh = null)
@@ -77,12 +78,17 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
         var nowMs = now.ToUnixTimeMilliseconds();
         var to = endTime ?? nowMs / CacheBucketMs * CacheBucketMs;
         var from = Math.Max(0, to - MaxCandles * step);
-        // Every candle opens on a multiple of min(interval, 1 h), so reading to the end of that bucket returns the
-        // same candles at or before `to`; requests within one bucket share one cached window. Open candles still
-        // expire with the live lifetime, and refresh=true still forces a new read.
+        // Up to one day, every candle opens on a multiple of its interval from the epoch, so of min(interval, 1 h) too:
+        // reading to the end of that bucket returns the same candles at or before `to`, and requests within one bucket
+        // share one cached window. 3d, 1w and 1M candles open on calendar boundaries instead, so a shifted window could
+        // drop the oldest candle of the request; their windows stay exact. Open candles still expire with the live
+        // lifetime, and refresh=true still forces a new read.
+        var aligned = step <= DayMs && DayMs % step == 0;
         var bucket = Math.Min(step, MaxEndBucketMs);
-        var windowTo = Math.Max(to, Math.Min(to / bucket * bucket + bucket - 1, nowMs + (long)MaxFuture.TotalMilliseconds));
-        var windowFrom = Math.Max(0, windowTo - MaxCandles * step);
+        var windowTo = aligned
+            ? Math.Max(to, Math.Min(to / bucket * bucket + bucket - 1, nowMs + (long)MaxFuture.TotalMilliseconds))
+            : to;
+        var windowFrom = aligned ? Math.Max(0, windowTo - MaxCandles * step) : from;
         var historical = endTime is { } end && end <= nowMs - 3 * step;
         // A historical window keeps its candles for a day, so it never shares an entry with a recent one.
         var key = $"{account.VenueId}|{market.VenueContractId ?? market.ContractId}|{interval}|{windowFrom}|{windowTo}|{historical}";

@@ -293,7 +293,7 @@ Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only
 
 ### Market data
 
-- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones). Requested end times share one cached window per bucket of the candle interval (at most one hour), trimmed to the requested range. Each venue read a user starts (a cache miss or `refresh=true`) counts against that user's 30 reads per minute; joining a read already in flight is free.
+- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones). For intervals up to one day, requested end times share one cached window per bucket of the candle interval (at most one hour), trimmed to the requested range; 3d, 1w and 1M candles open on calendar boundaries, so their window is exactly the requested one. Each venue read a user starts (a cache miss or `refresh=true`) counts against that user's 30 reads per minute; joining a read already in flight is free.
 - **Market context**: one cached snapshot per venue (10 s).
 - **Market stream** (`GET /api/accounts/{id}/market-stream`): server-sent events. All checks run before headers are written; at most 8 streams per process, one hour each, keepalive every 15 s. `HyperliquidMarketStream` keeps one shared WebSocket with reference-counted subscriptions and reconnects with backoff.
 

@@ -63,6 +63,34 @@ public sealed class CandleReadBudgetTests
         Assert.Equal(2, reader.Reads);
     }
 
+    [Theory]
+    [InlineData("3d", 3 * 86_400_000L)]
+    [InlineData("1w", 7 * 86_400_000L)]
+    [InlineData("1M", 31 * 86_400_000L)]
+    public async Task Calendar_interval_windows_stay_exact_so_the_oldest_requested_candle_is_kept(string interval, long step)
+    {
+        // 3d, 1w and 1M candles open on calendar boundaries, not on multiples of their length from the epoch: a window
+        // shifted to the end of the hour would start after this request's oldest candle and drop it.
+        var clock = new ManualTime(SecurityFixture.Now);
+        var end = SecurityFixture.Now.ToUnixTimeMilliseconds() - 30 * 86_400_000L;
+        end = end / Hour * Hour + 30 * Minute;
+        var from = end - 500 * step;
+        var reads = new List<(long From, long To)>();
+        var reader = new Reader
+        {
+            Rows = (fromMs, toMs) =>
+            {
+                reads.Add((fromMs, toMs));
+                return [new(from + 10 * Minute, from + step - 1, "1", "2", "0.5", "1.5", "10", 3),
+                    new(end - Hour, end + step, "1", "2", "0.5", "1.5", "10", 3)];
+            }
+        };
+        var (service, id) = Service(reader, new CandleCache(clock), clock);
+        var response = await service.CandlesAsync(id, "BTC", interval, end, default);
+        Assert.Equal([(from, end)], reads);
+        Assert.Equal([from + 10 * Minute, end - Hour], response.Candles.Select(c => c.OpenTime).ToList());
+    }
+
     [Fact]
     public async Task Live_minute_windows_still_expire_after_the_live_lifetime()
     {

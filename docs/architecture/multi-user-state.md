@@ -430,11 +430,13 @@ offered) review found one minor stale-readiness doc statement, fixed.
 
 Branch `review-2026-12/budget-locks`.
 
-- **Candle reads per user.** A requested end time selects a cached window that
-  runs to the end of its bucket: the candle interval, at most one hour. Every
-  candle opens on a multiple of that bucket, so the response (trimmed to the
-  requested range) holds the same candles as a read ending exactly at the
-  requested time. Historical and recent windows never share an entry; open
+- **Candle reads per user.** For intervals up to one day, a requested end time
+  selects a cached window that runs to the end of its bucket: the candle
+  interval, at most one hour. Those candles open on a multiple of that bucket, so
+  the response (trimmed to the requested range) holds the same candles as a read
+  ending exactly at the requested time. 3d, 1w and 1M candles open on calendar
+  boundaries, so their window stays exactly the requested one (verified by
+  `Calendar_interval_windows_stay_exact_so_the_oldest_requested_candle_is_kept`). Historical and recent windows never share an entry; open
   candles still expire after 10 s, and `refresh=true` still forces a read. Each
   venue read a user starts (a cache miss or a refresh) counts against 30 per
   user per minute (`CandleCache.MaxUserReadsPerMinute`), refused as 429
