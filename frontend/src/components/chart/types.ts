@@ -70,7 +70,7 @@ export interface ChartCallbacks {
   onNeedOlder(): void
   onDrawingCreate(drawing: ChartDrawing): void
   /** Called continuously while moving or resizing, then once with phase "end". */
-  onDrawingChange(drawing: ChartDrawing, phase: 'move' | 'end'): void
+  onDrawingChange(drawing: ChartDrawing): void
   onDrawingSelect(id: string | null): void
   /** Ends a gesture cut short by a reset or unmount; changes already published become one undo step. */
   onDrawingCancel?(): void

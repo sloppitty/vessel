@@ -298,7 +298,7 @@ export function ChartPanel({ entries, selectedId, onSelect, instrument, instrume
     drawings, selectedDrawingId: editor.selectedId, tool: editor.tool, magnet: preferences.magnet,
     pricePicker: planTool !== null, onPricePick: pickPrice,
     onDrawingCreate: (drawing: ChartDrawing) => { setPlanTool(null); editor.create(drawing) },
-    onDrawingChange: editor.change, onDrawingSelect: editor.select, onDrawingCancel: editor.cancelGesture, onKeyDown: onChartKeyDown,
+    onDrawingChange: editor.change, onDrawingSelect: editor.select, onKeyDown: onChartKeyDown,
     indicators: preferences.indicators, onIndicatorsChange: (indicators: typeof preferences.indicators) => setPreferences({ indicators }),
     ...levelProps,
   }

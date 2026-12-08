@@ -118,13 +118,13 @@ describe('drawing controller', () => {
     expect(callbacks.onDrawingSelect).toHaveBeenCalledWith('t')
     drawings.pointerMove(160, 440)
     drawings.pointerUp(160, 440)
-    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...line, points: [{ time: 6_600_000, price: 510 }, { time: 12_600_000, price: 610 }] }, 'end')
+    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...line, points: [{ time: 6_600_000, price: 510 }, { time: 12_600_000, price: 610 }] })
 
     drawings.selectedId = 't'
     drawings.pointerDown(200, 400)
     drawings.pointerMove(250, 380)
     drawings.pointerUp(250, 380)
-    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...line, points: [line.points[0], { time: 15_000_000, price: 620 }] }, 'end')
+    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...line, points: [line.points[0], { time: 15_000_000, price: 620 }] })
 
     expect(drawings.pointerDown(700, 50)).toBe(false)
     expect(callbacks.onDrawingSelect).toHaveBeenLastCalledWith(null)
@@ -143,7 +143,7 @@ describe('drawing controller', () => {
     drawings.pointerDown(300, 100)
     drawings.pointerMove(340, 160)
     drawings.pointerUp(340, 160)
-    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...created, points: [{ time: 20_400_000, price: 580 }] }, 'end')
+    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...created, points: [{ time: 20_400_000, price: 580 }] })
   })
 
   it('draws date and price ranges as two-point boxes with handles', () => {
@@ -195,7 +195,7 @@ describe('drawing controller', () => {
     drawings.pointerUp(260, 560)
     expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...position, points: [
       { time: 6_000_000, price: 500 }, { time: 15_600_000, price: 550 }, { time: 15_600_000, price: 440 },
-    ] }, 'end')
+    ] })
   })
 
   it('moves horizontal lines by price only and cancels creation', () => {
@@ -205,7 +205,7 @@ describe('drawing controller', () => {
     drawings.pointerDown(400, 500)
     drawings.pointerMove(450, 480)
     drawings.pointerUp(450, 480)
-    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...level, points: [{ time: 6_000_000, price: 520 }] }, 'end')
+    expect(callbacks.onDrawingChange).toHaveBeenLastCalledWith({ ...level, points: [{ time: 6_000_000, price: 520 }] })
     drawings.setTool('zone')
     drawings.pointerDown(10, 10)
     drawings.cancel()

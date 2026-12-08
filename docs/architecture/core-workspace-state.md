@@ -271,3 +271,23 @@ removed afterwards.
   explanations unchanged, covered by `AccountDetail.paper-source.test.tsx`.
   Not covered: Wallet-only flows, populated paper Activity rows, the paper
   worker and the arrival animation (reduced motion was on).
+
+## December 8, 2026: unknown position counts without a snapshot (review F6c)
+
+An enabled venue account with no snapshot reported 0 positions, while account
+detail already said no snapshot is not proof of zero exposure.
+`WorkspaceService` now returns `positionCount: null` for such an account (manual
+accounts, which have no venue snapshot, and disabled accounts still report 0),
+so `/api/overview` `totals.openPositionCount` is null too. The Overview summary
+returns a null `openPositionCount` for any total or row that includes an enabled
+venue account without a snapshot. Account rows show "Positions unknown: no
+complete snapshot", and the Overview tile and summary rows say positions are
+unknown, each with the note that no snapshot (or an incomplete read) is not
+proof of zero exposure. No migration and no configuration change.
+
+Verified: `Vessel.UseCases.Tests` (731 passed, 1 skipped), including new tests
+for the account DTO, the workspace overview total and the summary total and
+rows; `Vessel.Unit.Tests` (934 passed); filtered `Vessel.Api.Tests` (77 passed)
+and `Vessel.Integration.Tests` (23 passed: partial reads, account management,
+paper accounts) on a throwaway PostgreSQL; frontend tests for the account row,
+the Overview tile and summary rows. Release build: 0 warnings.

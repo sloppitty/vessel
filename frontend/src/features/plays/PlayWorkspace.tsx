@@ -12,8 +12,7 @@ import { Input } from '@/components/ui/input'
 import { InfoTip } from '@/components/ui/info-tip'
 import { OpenRiskLine } from './OpenRiskLine'
 import { LossLimitLine } from './LossLimitLine'
-import { lossLimitBreach, lossLimitCheck, lossLimitsReadable, useLossLimits } from './loss-limits'
-import { openRiskReadable } from './open-risk'
+import { lossLimitBreach, lossLimitCheck, useLossLimits } from './loss-limits'
 import type { DraftEvidence, PlayDraft } from './draft'
 import { captureFileName, createEvidence, evidenceLimits } from './evidence'
 import { DirectionToggle } from './DirectionToggle'
@@ -219,7 +218,7 @@ export function PlayWorkspace({ accounts, portfolios, api, draft, onChange, onRe
   const showExecution = () => { setExecutionRequest(current => current + 1); showEvidence() }
 
   // Phase 2, item 10b: today's and this week's loss against the soft limits, for real Plays still to be traded.
-  const lossReadable = !paper && !retrospective && ['draft', 'planned', 'paused', 'open'].includes(status) && lossLimitsReadable(api)
+  const lossReadable = !paper && !retrospective && ['draft', 'planned', 'paused', 'open'].includes(status)
   const loss = useLossLimits(api, lossReadable, openRiskKey)
   const fills = useMemo<EntryFills | 'unknown'>(() => entryFills ?? { ...noEntryFills, filled: filledEntries instanceof Set ? filledEntries : noFilledEntries },
     [entryFills, filledEntries])
@@ -330,7 +329,7 @@ export function PlayWorkspace({ accounts, portfolios, api, draft, onChange, onRe
     {!retrospective && <PlanNotices draft={draft} onChange={onChange} readOnly={readOnly} lockDirection={lockDirection} maxLeverage={maxLeverage} maintenanceMargin={maintenanceMargin}
       filledEntries={filled} />}
     <CapitalContext accounts={enabledAccounts} portfolios={portfolios} draft={{ ...draft, accountId }} retrospective={retrospective}
-      {...(!paper && !retrospective && ['draft', 'planned', 'paused', 'open'].includes(status) && openRiskReadable(api) ? { openRisk: (scope: string, reference: string) =>
+      {...(!paper && !retrospective && ['draft', 'planned', 'paused', 'open'].includes(status) ? { openRisk: (scope: string, reference: string) =>
         <><OpenRiskLine api={api} scope={scope} reference={reference} playId={playId} accountId={accountId} draft={draft} reloadKey={openRiskKey} />
           <LossLimitLine load={loss} /></> } : {})} />
     {!readOnly && (onRiskChange || paper) && (suggestions || sizingStatus === 'failed') && <SuggestionsPanel plan={suggestions} sizing={sizing}

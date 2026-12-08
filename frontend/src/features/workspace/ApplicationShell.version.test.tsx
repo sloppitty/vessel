@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MonitorStreamEvent } from '@/api/monitor'
 import type { WorkspaceApi } from '@/api/workspace'
+import { fakeWorkspaceApi } from '@/test/fake-workspace-api'
 import { createPlaysSession, type PlaysSession } from '@/features/plays/saved'
 import { emptyOverview, playApiStubs } from '@/test/workspace-fixture'
 import { eventCursor } from '@/test/monitor-fixture'
@@ -22,7 +23,7 @@ vi.mock('./reload-page', () => ({ reloadPage: vi.fn() }))
 
 const streams: { emit: (frame: MonitorStreamEvent) => void; finish: () => void }[] = []
 function client(overrides: Partial<WorkspaceApi> = {}): WorkspaceApi {
-  return {
+  return fakeWorkspaceApi({
     ...playApiStubs(), overview: vi.fn().mockResolvedValue(emptyOverview),
     monitorStream: vi.fn((_after: string, signal: AbortSignal, emit: (frame: MonitorStreamEvent) => void) => new Promise<void>(resolve => {
       streams.push({ emit, finish: resolve })
@@ -30,7 +31,7 @@ function client(overrides: Partial<WorkspaceApi> = {}): WorkspaceApi {
     })),
     apiVersion: vi.fn().mockResolvedValue(systemFixture.version),
     ...overrides,
-  } as WorkspaceApi
+  })
 }
 async function mount(api: WorkspaceApi, version = systemFixture.version) {
   render(<ApplicationShell identity={shellIdentityFixture()} system={{ ...systemFixture, version }} api={api} disconnect={vi.fn()} />)

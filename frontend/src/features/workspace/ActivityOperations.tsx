@@ -2,7 +2,6 @@ import { emptyFilters, filterQuery, initialActivityState, type ActivityListState
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ActivityPage, ActivityQuery } from '@/api/activity'
 import type { BrokerAccount, Portfolio, WorkspaceApi } from '@/api/workspace'
-import { errorMessage } from '@/api/errors'
 import { useApiRead } from '@/lib/use-api-read'
 import { AccountPicker } from '@/components/accounts/AccountPicker'
 import { Button } from '@/components/ui/button'
@@ -32,7 +31,7 @@ export function ActivityOperations({ api, accounts, portfolios = [], accountId, 
   scope?: string | undefined
   compact?: boolean; filters?: boolean; reloadGeneration?: number
   state?: ActivityListState; onStateChange?: (state: ActivityListState) => void
-  onOpenPlay?: (id: string, signal: AbortSignal) => Promise<void>; onCreated?: () => void
+  onOpenPlay?: (id: string) => void; onCreated?: () => void
 }) {
   const [localState, setLocalState] = useState(initialActivityState)
   const list = state ?? localState
@@ -44,20 +43,6 @@ export function ActivityOperations({ api, accounts, portfolios = [], accountId, 
   // The version of the first page read for these filters; a later page with another version means Activity changed.
   const [baseline, setBaseline] = useState<{ api: WorkspaceApi; key: string; version: string; changed: boolean } | null>(null)
   const [selection, setSelection] = useState<{ accountId: string; operationId: string } | null>(null)
-  const [opening, setOpening] = useState<string | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
-  const openingRequest = useRef<AbortController | null>(null)
-  useEffect(() => () => openingRequest.current?.abort(), [api])
-  async function openPlay(id: string) {
-    if (!onOpenPlay) return
-    openingRequest.current?.abort()
-    const controller = new AbortController()
-    openingRequest.current = controller
-    setOpening(id); setOpenError(null)
-    try { await onOpenPlay(id, controller.signal) }
-    catch (cause) { if (!controller.signal.aborted) setOpenError(errorMessage(cause, 'The Play could not be opened.')) }
-    finally { if (!controller.signal.aborted) setOpening(null) }
-  }
   const trigger = useRef<HTMLElement | null>(null)
   const top = useRef<HTMLDivElement | null>(null)
   const enabled = accounts.filter(a => a.isEnabled)
@@ -143,9 +128,8 @@ export function ActivityOperations({ api, accounts, portfolios = [], accountId, 
         ? `Showing ${count.format(shown.operations.length)} of ${count.format(shown.totalCount)} operations.`
         : `${count.format(shown.totalCount)} of ${count.format(shown.scopeCount)} operations match the filters.`}</p>}
       <div className={pending ? 'operations-results list-refetching' : 'operations-results'} aria-busy={pending || undefined}>
-        {openError && <p className="workspace-alert" role="alert">{openError}</p>}
         <OperationsTable api={api} operations={shown.operations} accounts={accounts} compact={compact} refreshGeneration={seen?.generation ?? 0} onReload={reloadActivity}
-          {...(onOpenPlay ? { onOpenPlay: (id: string) => { void openPlay(id) } } : {})} opening={opening} onPreview={operation => {
+          {...(onOpenPlay ? { onOpenPlay } : {})} onPreview={operation => {
           trigger.current = window.document.activeElement instanceof HTMLElement ? window.document.activeElement : null
           setSelection({ accountId: operation.accountId, operationId: operation.id })
         }} />

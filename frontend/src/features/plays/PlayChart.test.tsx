@@ -393,7 +393,7 @@ describe('Chart panel drawing tools', () => {
     }
     render(<Switching />)
     await screen.findByText(/Updated/)
-    act(() => state.callbacks!.onDrawingChange({ ...line('a'), points: [{ time: 1, price: 120 }, { time: 2, price: 121 }] }, 'move'))
+    // Mid-drag the chart has published nothing: the drag lives on its canvas until the release.
     await userEvent.click(screen.getByRole('button', { name: 'switch' }))
     await screen.findByText(/Updated/)
     expect(state.drawings).toEqual([line('b')])
@@ -434,14 +434,12 @@ describe('Chart panel drawing tools', () => {
     expect(state.drawings.map(d => d.id)).toEqual(['a', 'b'])
   })
 
-  it('records a whole move as one undo step', async () => {
+  it('records a released move as one undo step', async () => {
     const { state, factory } = fakeAdapter()
     render(<DrawingHarness factory={factory} initial={[line('a')]} />)
     await screen.findByText(/Updated/)
     const moved = (price: number) => ({ ...line('a'), points: [{ time: 1, price }, { time: 2, price: price + 1 }] })
-    act(() => state.callbacks!.onDrawingChange(moved(110), 'move'))
-    act(() => state.callbacks!.onDrawingChange(moved(120), 'move'))
-    act(() => state.callbacks!.onDrawingChange(moved(130), 'end'))
+    act(() => state.callbacks!.onDrawingChange(moved(130)))
     expect(state.drawings).toEqual([moved(130)])
     await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
     expect(state.drawings).toEqual([line('a')])

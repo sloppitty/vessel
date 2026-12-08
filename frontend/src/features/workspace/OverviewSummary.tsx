@@ -8,7 +8,7 @@ import { decimalSign } from '@/lib/decimal'
 import { PortfolioIcon } from './PortfolioIcon'
 import { VenueLogo } from '@/components/venues/VenueBadge'
 import { balanceShare } from './overview-share'
-import { money } from '@/lib/format'
+import { money, unknownPositionsNote } from '@/lib/format'
 import './overview-summary.css'
 import { NativeSelect } from '@/components/ui/native-select'
 import { CoverageBadge, NominalUsdTag, SummaryCoverageBadge } from './CoverageBadge'
@@ -50,6 +50,7 @@ export function OverviewSummary({ api, query, onQuery, reloadGeneration, fallbac
           covered={fallback.totals.availableBalanceAccountCount} total={accountCount} status={fallback.totals.availableBalanceCoverage} />}</div>
       <div className="shell-panel metric"><span className="metric-label">Enabled accounts</span><strong>{totals?.accountCount ?? accountCount}</strong></div>
       <div className="shell-panel metric"><span className="metric-label">Perpetual positions</span><strong>{totals?.openPositionCount ?? (loadingAll ? fallback.totals.openPositionCount ?? '—' : '—')}</strong>
+        {(totals ? totals.openPositionCount === null : loadingAll && fallback.totals.openPositionCount === null) && <small title={unknownPositionsNote}>Positions unknown: no complete snapshot</small>}
         <small className={signClass(totals?.unrealizedPnl.amountUsd ?? null)}>{money(totals?.unrealizedPnl.amountUsd ?? null)} unrealized</small>
         {totals?.unrealizedPnlAsOfUtc && <small>at last refresh <Time at={totals.unrealizedPnlAsOfUtc} /><InfoTip label="About unrealized at last refresh">
           Venue-reported figures from each account's latest refresh, not live prices; the time is the oldest refresh included. Activity marks open positions at current prices.</InfoTip></small>}
@@ -76,7 +77,7 @@ export function OverviewSummary({ api, query, onQuery, reloadGeneration, fallbac
               <td><span>{money(row.totals.balance.amountUsd)}</span><SummaryCoverageBadge value={row.totals.balance} label={`${row.name} balance`} /></td>
               <td><span>{money(row.totals.available.amountUsd)}</span><SummaryCoverageBadge value={row.totals.available} label={`${row.name} availability`} /></td>
               <td><span title={row.shareOfBalance ? `${row.shareOfBalance.numerator} / ${row.shareOfBalance.denominator} · rounded for display` : 'Share unavailable'}>{share.label}</span><span className="overview-share-track" aria-hidden="true"><span style={{ width: share.width }} /></span></td>
-              <td><span>{row.totals.openPositionCount ?? '—'}</span><span className={signClass(row.totals.unrealizedPnl.amountUsd)}>{money(row.totals.unrealizedPnl.amountUsd)} unrealized</span><SummaryCoverageBadge value={row.totals.unrealizedPnl} label={`${row.name} unrealized`} /></td>
+              <td>{row.totals.openPositionCount === null ? <span title={unknownPositionsNote}>Positions unknown</span> : <span>{row.totals.openPositionCount}</span>}<span className={signClass(row.totals.unrealizedPnl.amountUsd)}>{money(row.totals.unrealizedPnl.amountUsd)} unrealized</span><SummaryCoverageBadge value={row.totals.unrealizedPnl} label={`${row.name} unrealized`} /></td>
               <td><span className={signClass(row.totals.realizedResult.amountUsd)}>{money(row.totals.realizedResult.amountUsd)}</span><SummaryCoverageBadge value={row.totals.realizedResult} operations label={`${row.name} realized`} /></td>
             </tr>
           })}

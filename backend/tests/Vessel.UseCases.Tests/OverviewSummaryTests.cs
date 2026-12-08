@@ -246,6 +246,19 @@ public sealed class OverviewSummaryTests : OverviewSummaryTestsSupport
         Assert.Equal("148", result.Totals.Available.AmountUsd); Assert.Equal(2, result.Totals.Available.Coverage.ContributingAccountCount);
     }
 
+    /// <summary>F6c: no snapshot is not proof of zero exposure, so an unread venue account leaves the count unknown.</summary>
+    [Fact]
+    public async Task Venue_account_without_snapshot_leaves_the_position_count_unknown()
+    {
+        var read = Account(venue: "hyperliquid"); Snapshot(read, 100, quantity: 1);
+        var unread = Account(venue: "hyperliquid"); Account(balance: 10); Account(venue: "hyperliquid", enabled: false);
+        var result = await service.GetAsync("account", "30", "all", TradingMode.Real, default);
+        Assert.Null(result.Totals.OpenPositionCount);
+        Assert.Null(result.Rows.Single(r => r.Id == $"account:{unread.Id}").Totals.OpenPositionCount);
+        Assert.Equal(1, result.Rows.Single(r => r.Id == $"account:{read.Id}").Totals.OpenPositionCount);
+        Assert.Equal(1, (await service.GetAsync("account", "30", $"account:{read.Id}", TradingMode.Real, default)).Totals.OpenPositionCount);
+    }
+
     [Fact]
     public async Task Exact_sums_and_ratio_support_amounts_beyond_decimal_range()
     {

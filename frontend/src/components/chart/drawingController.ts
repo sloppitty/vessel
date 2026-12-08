@@ -3,7 +3,6 @@ import {
   sidedPositionPoints,
   priceRangeStats, type ChartDrawing, type DrawingKind, type DrawingPoint,
 } from './drawings'
-import { FrameEdit } from './frameEdit'
 
 /** Pane coordinate conversions supplied by the renderer adapter. */
 export interface DrawingSpace {
@@ -21,8 +20,10 @@ export interface DrawingSpace {
 
 export interface DrawingCallbacks {
   onDrawingCreate(drawing: ChartDrawing): void
-  onDrawingChange(drawing: ChartDrawing, phase: 'move' | 'end'): void
+  /** A finished move or resize, once, on release; the controller shows the drag itself until then. */
+  onDrawingChange(drawing: ChartDrawing): void
   onDrawingSelect(id: string | null): void
+  /** A move or resize was interrupted; nothing was published for it. */
   onDrawingCancel?(): void
 }
 
@@ -75,13 +76,10 @@ export class DrawingController {
   magnet = false
   private gesture: Gesture | null = null
   private preview: ChartDrawing | null = null
-  private readonly edit: FrameEdit<ChartDrawing>
   /** Pane x of the free vertical guide shown while a tool is active, or null. */
   private guide: number | null = null
 
-  constructor(private readonly space: DrawingSpace, private readonly callbacks: DrawingCallbacks, private readonly requestUpdate: () => void) {
-    this.edit = new FrameEdit((drawing, phase) => this.callbacks.onDrawingChange(drawing, phase))
-  }
+  constructor(private readonly space: DrawingSpace, private readonly callbacks: DrawingCallbacks, private readonly requestUpdate: () => void) {}
 
   get busy() { return this.gesture !== null }
   get measuring() { return this.gesture?.type === 'measure' }
@@ -99,7 +97,6 @@ export class DrawingController {
 
   cancel() {
     if (this.gesture?.type === 'move' || this.gesture?.type === 'handle') this.callbacks.onDrawingCancel?.()
-    this.edit.cancel()
     this.gesture = null
     this.preview = null
     this.requestUpdate()
@@ -211,21 +208,19 @@ export class DrawingController {
     const finished = gesture.type === 'handle'
       ? (() => { const point = this.space.point(x, y, this.magnet); return point ? this.resize(gesture.drawing, gesture.index, point) : null })()
       : this.translate(gesture.drawing, x - gesture.x, y - gesture.y)
-    if (finished) this.edit.end(finished)
-    else {
-      // A release off the price scale ends the gesture with whatever was already published.
-      this.edit.cancel()
-      this.callbacks.onDrawingCancel?.()
-    }
+    // A release off the price scale ends the gesture where it was last shown.
+    const result = finished ?? this.preview
+    if (result) this.callbacks.onDrawingChange(result)
+    else this.callbacks.onDrawingCancel?.()
     this.preview = null
     this.requestUpdate()
     return true
   }
 
+  /** The drag stays on the canvas only; the draft changes once, on release, as level drags do. */
   private move(drawing: ChartDrawing) {
     this.preview = drawing
     this.requestUpdate()
-    this.edit.move(drawing)
   }
 
   cursor(x: number, y: number) {

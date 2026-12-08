@@ -458,7 +458,7 @@ public sealed class WorkspaceService(IWorkspaceStore store, IJournalOwnerContext
                 AvailableBalanceSource: "paper", TradingMode: a.TradingMode, StartingCapitalUsd: ExactDecimal.Format(a.StartingCapitalUsd));
         return new(a.Id, a.PortfolioId, a.Name, a.VenueId, a.Address,
         ExactDecimal.Format(a.VenueId == VenueDescriptor.ManualId ? a.ManualAccountValueUsd : s?.AccountValueUsd), a.LastSyncedAtUtc,
-        a.SyncStatus, a.LastSyncError, !a.IsEnabled ? 0 : s is { PositionsComplete: false } ? null : s?.Positions.Count ?? 0, a.HistoryNotice, a.IsEnabled, a.SettingsRevision,
+        a.SyncStatus, a.LastSyncError, PositionCount(a, s), a.HistoryNotice, a.IsEnabled, a.SettingsRevision,
         s?.StablecoinsObservedAtUtc is null ? null : ExactDecimal.Sum(s.Stablecoins.Select(balance => balance.Available)),
         s?.StablecoinScope, s?.AccountMode,
         s?.StablecoinsObservedAtUtc is null ? null : ExactDecimal.Sum(s.Stablecoins.Select(balance => balance.Total)),
@@ -466,6 +466,15 @@ public sealed class WorkspaceService(IWorkspaceStore store, IJournalOwnerContext
         AvailableBalance(a, s) is { } available ? ExactDecimal.Sum(available) : null, AvailableSource(a, s), a.TradingMode,
         KeepExecutionHistory: a.KeepExecutionHistory);
     }
+
+    /// <summary>
+    /// Reported positions, unknown (null) while a venue account has no snapshot yet or its latest read was incomplete: no
+    /// snapshot is not proof of zero exposure. Manual accounts have no venue snapshot and disabled ones are not counted.
+    /// </summary>
+    private static int? PositionCount(Account a, AccountSnapshot? s) =>
+        !a.IsEnabled ? 0
+        : s is null ? a.VenueId == VenueDescriptor.ManualId ? 0 : null
+        : s.PositionsComplete ? s.Positions.Count : null;
 
     /// <summary>
     /// What the account holds in nominal USD. Unified and portfolio-margin accounts keep every balance in the spot

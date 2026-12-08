@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react'
 import { isEndedStatus, isReviewed, statusLabels, type PlayCounts, type PlaySummary, type PlayView } from '@/api/plays'
 import type { BrokerAccount, WorkspaceApi } from '@/api/workspace'
@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton, SkeletonStatus } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PlayIdentity } from '@/features/plays/PlayIdentity'
-import { errorMessage } from '@/api/errors'
 import { useDelayedFlag } from '@/lib/use-delayed-flag'
 import { useApiRead } from '@/lib/use-api-read'
 import { Time } from '@/components/ui/time'
@@ -30,17 +29,9 @@ export function OverviewPlays({ api, accounts, reloadGeneration, onBrowse, onOpe
   reloadGeneration: number
   /** Opens the Plays page on this view. */
   onBrowse: (view: PlayView) => void
-  onOpen: (id: string, signal: AbortSignal) => Promise<void>
+  onOpen: (id: string) => void
 }) {
   const [filter, setFilter] = useState<Filter>('progress')
-  const [opening, setOpening] = useState<string | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
-  const openRequest = useRef<AbortController | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    openRequest.current = controller
-    return () => controller.abort()
-  }, [])
   // Rows of any earlier tab or scope stay, marked as refetching, while the next read runs.
   const rows = useApiRead(api, JSON.stringify([filter, scope]), (client, signal) => client.plays({ view: filter, scope, pageSize: recentRows }, signal)
     // Drafts and In progress may come back in full; Overview shows the latest few.
@@ -52,14 +43,6 @@ export function OverviewPlays({ api, accounts, reloadGeneration, onBrowse, onOpe
   const skeleton = useDelayedFlag(!loaded && previous === null)
   const plays = rows.data ?? []
   const tabCounts: PlayCounts | null = counts.data
-
-  async function open(id: string) {
-    const signal = openRequest.current!.signal
-    setOpening(id); setOpenError(null)
-    try { await onOpen(id, signal) }
-    catch (cause) { if (!signal.aborted) setOpenError(errorMessage(cause, 'The change could not be completed. Try again.')) }
-    finally { if (!signal.aborted) setOpening(null) }
-  }
 
   return <section className="shell-panel overview-plays" aria-label="Plays overview">
     <header className="shell-panel-heading"><h2>Plays</h2>
@@ -73,7 +56,6 @@ export function OverviewPlays({ api, accounts, reloadGeneration, onBrowse, onOpe
       </TabsList>
       {rows.error && <div className="workspace-alert" role="alert"><span>{rows.error}</span>
         <Button variant="ghost" size="sm" onClick={() => { rows.reload(); counts.reload() }}>Try again</Button></div>}
-      {openError && <div className="workspace-alert" role="alert">{openError}</div>}
       {filters.filter(item => item.id === filter).map(item => <TabsContent key={item.id} value={item.id}>
         {!loaded && previous === null && (skeleton ? <SkeletonStatus label="Loading plays…"><ul className="overview-play-list">
           {[0, 1, 2].map(row => <li key={row}><span className="overview-play-row overview-play-skeleton">
@@ -83,8 +65,8 @@ export function OverviewPlays({ api, accounts, reloadGeneration, onBrowse, onOpe
         </ul></SkeletonStatus> : <div className="overview-play-pending" aria-busy="true" />)}
         {(loaded ? !rows.error : previous !== null) && (plays.length ? <ul className={loaded ? 'overview-play-list' : 'overview-play-list list-refetching'} aria-busy={!loaded || undefined}>
           {plays.map(play => <li key={play.id}>
-            <button className="overview-play-row" disabled={opening !== null} aria-busy={opening === play.id}
-              aria-label={`Open ${play.title || 'Untitled play'}`} aria-describedby={`overview-play-identity-${play.id}`} onClick={() => { void open(play.id) }}>
+            <button className="overview-play-row"
+              aria-label={`Open ${play.title || 'Untitled play'}`} aria-describedby={`overview-play-identity-${play.id}`} onClick={() => onOpen(play.id)}>
               <span className="overview-play-copy"><strong>{play.title || 'Untitled play'}</strong>
                 <PlayIdentity id={`overview-play-identity-${play.id}`} instrument={play.instrument} source={play.instrumentSource} venueId={play.venueId}
                   accountName={accounts.find(account => account.id === play.accountId)?.name ?? 'Unknown account'} />
@@ -92,7 +74,7 @@ export function OverviewPlays({ api, accounts, reloadGeneration, onBrowse, onOpe
               </span>
               <span className="overview-play-state">
                 <span className={`workspace-badge ${play.status === 'open' ? 'positive-badge' : ended(play) && !isReviewed(play) ? 'warning-badge' : ''}`}>{statusLabels[play.status]}</span>
-                <small>{opening === play.id ? 'Opening…' : <Time at={play.updatedAtUtc} />}</small>
+                <small><Time at={play.updatedAtUtc} /></small>
               </span>
             </button>
           </li>)}

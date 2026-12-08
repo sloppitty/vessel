@@ -59,7 +59,7 @@ describe('history coverage (Phase 2, item 6)', () => {
 
   it('shows the opt-in, the open gaps with unknown ends, and what each import covered', async () => {
     const historyCoverage = vi.fn().mockResolvedValue(coverage)
-    render(<HistoryCoverage api={{ historyCoverage }} accountId="a" reloadKey="1" />)
+    render(<HistoryCoverage api={{ historyCoverage, startBackfill: vi.fn() }} accountId="a" reloadKey="1" />)
     const panel = await screen.findByRole('region', { name: 'History coverage' })
     expect(panel).toHaveTextContent('Keeping execution history')
     const gaps = within(panel).getByRole('group', { name: 'Possible gaps' })
@@ -74,7 +74,7 @@ describe('history coverage (Phase 2, item 6)', () => {
   it('shows nothing for a venue whose history cannot be kept and that recorded nothing', async () => {
     const historyCoverage = vi.fn().mockResolvedValue({ ...coverage, keepExecutionHistory: false, available: false, openGapCount: 0,
       openGaps: [], recordCount: 0, recent: [] })
-    render(<HistoryCoverage api={{ historyCoverage }} accountId="a" reloadKey="1" />)
+    render(<HistoryCoverage api={{ historyCoverage, startBackfill: vi.fn() }} accountId="a" reloadKey="1" />)
     await waitFor(() => expect(historyCoverage).toHaveBeenCalled())
     expect(screen.queryByRole('region', { name: 'History coverage' })).toBeNull()
   })
@@ -129,7 +129,7 @@ describe('history coverage (Phase 2, item 6)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const historyCoverage = vi.fn().mockResolvedValueOnce(reading).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(reading)
-      render(<HistoryCoverage api={{ historyCoverage }} accountId="a" reloadKey="1" />)
+      render(<HistoryCoverage api={{ historyCoverage, startBackfill: vi.fn() }} accountId="a" reloadKey="1" />)
       const panel = await screen.findByRole('region', { name: 'History coverage' })
       expect(panel).toHaveTextContent('Backfill · from')
       await vi.advanceTimersByTimeAsync(backfillPollMs)

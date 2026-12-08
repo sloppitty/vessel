@@ -42,7 +42,6 @@ const roleLabels: Record<PaperPlayState['executions'][number]['role'], string> =
 export function PaperExecutionPanel({ api, playId, onState, reloadGeneration = 0, tick }: PaperExecutionPanelProps) {
   const id = useId()
   const read = useApiRead(api, playId, (client, signal) => {
-    if (typeof client.paperState !== 'function') throw new Error('Paper execution unavailable')
     return client.paperState(playId, signal).then(state => {
       if (!isPaperPlayState(state) || state.playId.toLowerCase() !== playId.toLowerCase()) throw new Error('Invalid paper execution state')
       return state

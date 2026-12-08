@@ -4,7 +4,7 @@ import { render } from '@/test/render'
 import { ApplicationShell } from '@/features/workspace/ApplicationShell'
 import { emptyOverview } from '@/test/workspace-fixture'
 import { systemFixture } from '@/test/system-fixture'
-import type { WorkspaceApi } from '@/api/workspace'
+import { fakeWorkspaceApi } from '@/test/fake-workspace-api'
 import { ChartIconButton, ChartToolbar } from './ChartToolbar'
 import { shellIdentityFixture } from '@/test/identity-fixture'
 
@@ -34,7 +34,7 @@ describe.each(['standalone render helper', 'application shell'])('chart tooltips
     if (mode === 'standalone render helper') render(<Controls />)
     else {
       window.history.replaceState(null, '', '/#plays')
-      const api = { overview: vi.fn().mockResolvedValue(emptyOverview) } as unknown as WorkspaceApi
+      const api = fakeWorkspaceApi({ overview: vi.fn().mockResolvedValue(emptyOverview) })
       testingRender(<ApplicationShell identity={shellIdentityFixture()} system={systemFixture} api={api} disconnect={vi.fn()} />)
     }
     await act(async () => {})

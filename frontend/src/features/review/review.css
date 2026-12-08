@@ -42,22 +42,6 @@
 .portfolio-review button:disabled { opacity: .45; cursor: default; }
 .portfolio-review .positive, .pr-dialog .positive { color: var(--pr-green); }
 .portfolio-review .negative, .pr-dialog .negative { color: var(--pr-red); }
-.pr-sidebar { position: fixed; inset: 0 auto 0 0; width: 210px; padding: 30px 16px 24px; background: var(--sidebar); border-right: 1px solid var(--pr-border); display: flex; flex-direction: column; }
-.pr-brand { display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 28px; font-weight: 600; letter-spacing: -1.2px; }
-.pr-monogram { display: grid; place-items: center; font-size: 22px; border: 1px solid var(--border); border-radius: var(--radius); width: 32px; height: 36px; font-weight: 450; }
-.pr-brand-dot { margin-left: -10px; color: var(--muted-foreground); }
-.pr-nav-caption { color: var(--pr-muted); font-size: var(--text-2xs); letter-spacing: var(--tracking-label); margin: 48px 13px 13px; }
-.pr-sidebar nav a, .pr-sidebar-bottom>a { display: flex; align-items: center; gap: 11px; min-height: 43px; padding: 10px 13px; border-radius: var(--pr-control-radius); margin-bottom: 4px; color: var(--muted-foreground); }
-.pr-sidebar nav a:hover, .pr-sidebar-bottom>a:hover { background: var(--accent); color: var(--foreground); }
-.pr-sidebar nav a.active { color: var(--foreground); background: var(--accent); box-shadow: inset 0 0 0 1px var(--border); }
-.pr-sidebar-bottom { margin-top: auto; }
-.pr-sidebar-bottom .pr-back { font-size: var(--text-2xs); margin-top: 18px; }
-.pr-main { margin-left: 210px; }
-.pr-topbar { height: 62px; border-bottom: 1px solid var(--pr-border); padding: 0 36px; display: flex; justify-content: space-between; gap: 15px; color: var(--pr-muted); font-size: var(--text-xs); }
-.pr-topbar>span { display: flex; align-items: center; gap: 12px; }
-.pr-topbar strong { color: var(--foreground); font-weight: 450; }
-.pr-sample-dot { width: 6px; height: 6px; background: var(--warning); border-radius: 50%; }
-.pr-content { padding: 34px 36px 22px; max-width: 1510px; margin: auto; }
 .pr-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 30px; }
 .pr-heading h1 { font-size: var(--text-display); letter-spacing: var(--tracking-display); font-weight: 650; line-height: 1.1; }
 .portfolio-review .pr-outline-button, .pr-dialog .pr-outline-button { display: inline-flex; gap: 8px; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--radius-control); padding: 8px 13px; font-size: var(--text-sm); font-weight: 500; background: color-mix(in srgb, var(--card) 75%, transparent); box-shadow: var(--elevation-1); transition: border-color .14s var(--ease-out), background .14s var(--ease-out); }
@@ -172,36 +156,21 @@
 .pr-detail-summary span { font-size: var(--text-xs); color: var(--muted-foreground); }
 .pr-detail-summary strong { display: block; font-size: 22px; margin-top: 7px; font-weight: 620; letter-spacing: var(--tracking-title); font-feature-settings: var(--figures); color: var(--foreground); }
 .pr-play-list { max-height: 55dvh; }
-.pr-origin { display: inline-block; margin-top: 6px; font-size: var(--text-2xs); color: var(--muted-foreground); }
 .pr-empty { display: flex; align-items: center; flex-direction: column; gap: 12px; white-space: normal; padding: 25px; text-align: center; }
 .pr-empty p { color: var(--pr-muted); }
-.pr-skip { position: fixed; top: -100px; left: 220px; z-index: 100; padding: 12px; background: var(--accent); }
-.pr-skip:focus { top: 12px; }
 @media(min-width: 1700px) { .pr-chart-svg { max-height: 275px; } }
 @media(max-width: 1250px) {
-  .pr-sidebar { width: 180px; padding-inline: 12px; }
-  .pr-main { margin-left: 180px; }
-  .pr-content { padding-inline: 25px; }
   .pr-periods button { padding-inline: 13px; }
   .pr-chart-grid { grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 14px; }
   .pr-chart .pr-panel-heading { flex-wrap: wrap; }
   .pr-scorecard article { padding-inline: 16px; }
 }
 @media(max-width: 1020px) {
-  .pr-sidebar { width: 68px; padding-inline: 10px; }
-  .pr-brand { padding: 0 6px; font-size: 0; gap: 0; }
-  .pr-brand-dot, .pr-nav-caption, .pr-sidebar-bottom { display: none; }
-  .pr-sidebar nav { margin-top: 35px; }
-  .pr-sidebar nav a { font-size: 0; gap: 0; justify-content: center; padding-inline: 10px; margin-bottom: 12px; }
-  .pr-sidebar nav svg { width: 19px; height: 19px; flex-shrink: 0; }
-  .pr-main { margin-left: 68px; }
-  .pr-topbar { padding-inline: 25px; }
   .pr-scorecard small { font-size: var(--text-2xs); }
 }
 @media(max-width: 800px) {
   .review-workspace .pr-filters { grid-template-columns: 1fr 1fr; }
   .review-workspace .pr-reset { grid-column: auto; }
-  .pr-content { padding: 25px 20px; }
   .pr-heading h1 { font-size: 28px; }
   .pr-heading .pr-outline-button { font-size: 0; padding: 11px; }
   .pr-heading .pr-outline-button svg { width: 17px; height: 17px; }
@@ -234,10 +203,6 @@
   .review-workspace .pr-breakdown-table th:first-child { white-space: normal; overflow-wrap: anywhere; }
   .review-workspace .pr-breakdown-table .pr-rank,
   .review-workspace .pr-breakdown-table td:nth-child(2) small { display: none; }
-  .pr-sidebar { display: none; }
-  .pr-main { margin-left: 0; }
-  .pr-topbar { height: 51px; padding: 0 17px; }
-  .pr-content { padding: 26px 17px 18px; }
   .pr-heading { margin-bottom: 25px; gap: 10px; }
   .pr-heading h1 { font-size: 28px; }
   .pr-periods { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -274,7 +239,6 @@
   .pr-breakdown-table th:first-child { width: 45%; padding-left: 13px; }
   .pr-breakdown-table tbody th button { gap: 8px; }
   .pr-coverage p { font-size: var(--text-2xs); }
-  .pr-skip { left: 10px; }
   .pr-detail-summary { gap: 10px; }
 }
 @media(prefers-reduced-motion: reduce) { .portfolio-review * { transition: none !important; } }
