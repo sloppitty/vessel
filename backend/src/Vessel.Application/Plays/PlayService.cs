@@ -383,7 +383,8 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
 
     public static string StatusName(PlayStatus status) => status.ToString().ToLowerInvariant();
     private static string SourceName(InstrumentSource source) => source == InstrumentSource.Venue ? "venue" : "manual";
-    private static string ReasonName(CancelReason reason) => reason == CancelReason.ChangedMind ? "changed-mind" : reason.ToString().ToLowerInvariant();
+    /// <summary>The API name of a cancel reason; the status-changed event carries the same one.</summary>
+    internal static string ReasonName(CancelReason reason) => reason == CancelReason.ChangedMind ? "changed-mind" : reason.ToString().ToLowerInvariant();
 
     public static PlaySummaryDto Summary(Play play) => Summary(play, PlayDocuments.Read(play.Plan).Direction);
 

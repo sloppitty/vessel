@@ -482,7 +482,10 @@ export interface PlayExecution {
   reason: string | null
   checkedAtUtc: string | null
   totals: {
-    enteredQuantity: string; exitedQuantity: string; openQuantity: string; closedPnlUsd: string; closedPnlBasis: PnlBasis | 'mixed'
+    enteredQuantity: string; exitedQuantity: string; openQuantity: string
+    /** Venue closed PnL over the counted fills. Null when a counted fill is allocated between Plays (venueNotAllocated). */
+    closedPnlUsd: string | null
+    closedPnlBasis: PnlBasis | 'mixed'
     fees: Array<{ token: string; amount: string }>
     /**
      * Venue closed PnL less listed stablecoin fees on before-fee fills, over the counted fills, so far while open. Review and
@@ -671,7 +674,8 @@ export const isPlayReceipt = (r: unknown): r is PlayReceipt => isRecord(r) &&
   (r.estimatedR === null) === (r.initialRisk === null) && (r.estimatedR === null) === (r.estimatedRReason !== null)
 export const isPlayExecution = (v: unknown): v is PlayExecution => isRecord(v) && isGuid(v.playId) && playStatuses.includes(v.status as PlayStatus) &&
   typeof v.tracked === 'boolean' && isNullOr(v.reason, x => isText(x, 500)) && isNullOr(v.checkedAtUtc, x => isTimestamp(x, timeLength)) &&
-  isRecord(v.totals) && ['enteredQuantity', 'exitedQuantity', 'openQuantity', 'closedPnlUsd'].every(k => isPlainDecimal((v.totals as Record<string, unknown>)[k])) &&
+  isRecord(v.totals) && ['enteredQuantity', 'exitedQuantity', 'openQuantity'].every(k => isPlainDecimal((v.totals as Record<string, unknown>)[k])) &&
+  isNullOr(v.totals.closedPnlUsd, isPlainDecimal) && (v.totals.closedPnlUsd !== null || v.totals.venueNotAllocated === true) &&
   ['gross', 'net-of-fee', 'mixed'].includes(v.totals.closedPnlBasis as string) &&
   Array.isArray(v.totals.fees) && v.totals.fees.every(f => isRecord(f) && isText(f.token, 64) && isPlainDecimal(f.amount)) &&
   isNullOr(v.totals.venueNetUsd, isPlainDecimal) && isPlayLocalResult(v.totals.local) && typeof v.totals.venueNotAllocated === 'boolean' &&

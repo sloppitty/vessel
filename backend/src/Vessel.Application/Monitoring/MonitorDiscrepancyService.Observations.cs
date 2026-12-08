@@ -168,7 +168,7 @@ public sealed partial class MonitorDiscrepancyService
                 knownOrders.All(x => Same(instrument, x.ContractId, x.VenueContractId) &&
                     ExecutionIntegrity.RoleConflict(linkMap[x.Id].Role, plan, x, fillsOf[OrderKey.Of(x)]) is null) &&
                 ExecutionIntegrity.Problems(ExecutionIntegrity.EntrySide(plan), fills, missing).Count == 0;
-            var counted = fills.Where(x => !ExecutionIntegrity.Contradicts(x.Role, ExecutionIntegrity.EntrySide(plan), x.Fill)).ToArray();
+            var counted = FillAllocations.Counted(fills, ExecutionIntegrity.EntrySide(plan)).ToArray();
             var entered = counted.Where(x => x.Role == OrderLinkRole.Entry).ToArray();
             var quantity = ExecutionIntegrity.Quantity(entered.Select(x => x.Fill)) - ExecutionIntegrity.Quantity(counted.Where(x => x.Role != OrderLinkRole.Entry).Select(x => x.Fill));
             if (play.Status == PlayStatus.Open && (entered.Length == 0 || quantity.Units.Sign <= 0)) valid = false;
@@ -186,9 +186,9 @@ public sealed partial class MonitorDiscrepancyService
         ProtectionFacts Protect(Play play, PlayPlanDocument plan, VenueInstrument instrument, PlayOrderLink[] links,
             Dictionary<Guid, PlayOrderLink> linkMap, string[] missing)
         {
-            var own = FillAllocations.For(play.Id, linkMap.Values.SelectMany(l => Retained(l) is { } order
+            var own = FillAllocations.Ledger(play.Id, linkMap.Values.SelectMany(l => Retained(l) is { } order
                 ? fillsByOrder[OrderKey.Of(order)].Select(f => (l, f)) : []), allocations);
-            var guardedFills = own.Select(x => x.Linked).ToArray();
+            var guardedFills = own.All.ToArray();
             var allocatedIds = allocations.Where(a => a.Allocation.Lines.Count > 0).Select(a => a.Fill.Id).ToHashSet();
             var side = ExecutionIntegrity.EntrySide(plan);
             var known = linkMap.Keys.Select(ordersById.GetValueOrDefault).OfType<ImportedOrder>().ToArray();
@@ -199,7 +199,7 @@ public sealed partial class MonitorDiscrepancyService
                     fillsByOrder[OrderKey.Of(x)].Where(f => !allocatedIds.Contains(f.Id))) is null) &&
                 !FillAllocations.Unallocated(play.Id, allocations).Any() &&
                 ExecutionIntegrity.Problems(side, guardedFills, missing.Concat(FillAllocations.Incomplete(play.Id, allocations))).Count == 0;
-            var counted = guardedFills.Where(x => !ExecutionIntegrity.Contradicts(x.Role, side, x.Fill)).ToArray();
+            var counted = own.Counted(side).ToArray();
             var entered = counted.Where(x => x.Role == OrderLinkRole.Entry).ToArray();
             var quantity = ExecutionIntegrity.Quantity(entered.Select(x => x.Fill)) -
                 ExecutionIntegrity.Quantity(counted.Where(x => x.Role != OrderLinkRole.Entry).Select(x => x.Fill));

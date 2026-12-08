@@ -237,7 +237,7 @@ describe('shared fills in the execution panel', () => {
       { playId: a, title: 'First', role: 'exit', entryId: null, quantity: '1', fee: '0.003333', feeRemainder: null },
       { playId: b, title: 'Second', role: 'exit', entryId: null, quantity: '2', fee: '0.006667', feeRemainder: '0.000001' }] })
     render(<ExecutionPanel {...props} execution={{ ...base, status: 'closed', issues: [], sharedFills: [allocated],
-      totals: { ...base.totals, exitedQuantity: '1', venueNetUsd: null, venueNotAllocated: true,
+      totals: { ...base.totals, exitedQuantity: '1', closedPnlUsd: null, venueNetUsd: null, venueNotAllocated: true,
         local: { netUsd: '4.986667', basis: 'executions', reason: null, signDiffers: false } } }} onAllocate={vi.fn()} />)
     expect(screen.getAllByRole('button', { name: /Not allocated/ })).toHaveLength(2)
     expect(screen.getByText('4.986667 USD')).toBeInTheDocument()

@@ -141,16 +141,27 @@ public static class NotificationComposer
         return $"Realized {pnl} USD{basis}.";
     }
 
+    private const int MaxFeeTokens = 4;
+
+    /// <summary>
+    /// The reported fees by token. It never passes a partial list off as the whole cost: an unknown fee (<c>feesComplete</c>
+    /// false, or an entry without an amount and a token, as a close recorded before December 2026 wrote for an unknown manual
+    /// fee) and tokens beyond the first four are said to be left out.
+    /// </summary>
     private static string? FeesLine(VesselEvent e)
     {
         if (e.Data.ValueKind != JsonValueKind.Object || !e.Data.TryGetProperty("fees", out var fees) || fees.ValueKind != JsonValueKind.Array)
             return null;
-        var parts = fees.EnumerateArray().Take(4)
+        var entries = fees.EnumerateArray().ToList();
+        var parts = entries
             .Select(fee => fee.ValueKind == JsonValueKind.Object && fee.TryGetProperty("amount", out var amount) && amount.ValueKind == JsonValueKind.String &&
-                fee.TryGetProperty("token", out var token) && token.ValueKind == JsonValueKind.String
-                    ? $"{Clean(amount.GetString())} {Clean(token.GetString())}" : null)
+                fee.TryGetProperty("token", out var token) && token.ValueKind == JsonValueKind.String &&
+                Clean(amount.GetString()) is { } known && Clean(token.GetString()) is { } name ? $"{known} {name}" : null)
             .OfType<string>().ToList();
-        return parts.Count == 0 ? null : "Fees " + string.Join(", ", parts);
+        var unknown = parts.Count < entries.Count || Bool(e, "feesComplete") == false;
+        if (parts.Count == 0) return unknown ? "Fees unknown" : null;
+        var more = parts.Count > MaxFeeTokens ? $" and {parts.Count - MaxFeeTokens} more tokens" : "";
+        return "Fees " + string.Join(", ", parts.Take(MaxFeeTokens)) + more + (unknown ? "; some fees are unknown" : "");
     }
 
     private static string FillText(VesselEvent e)

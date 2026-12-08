@@ -164,7 +164,7 @@ export function ExecutionPanel({ execution, error, busy, stale = false, entries,
       <div><dt>Entered</dt><dd>{totals.enteredQuantity}</dd></div>
       <div><dt>Exited</dt><dd>{totals.exitedQuantity}</dd></div>
       <div><dt>Still open</dt><dd>{totals.openQuantity}</dd></div>
-      <div title={pnlBasisNote[totals.closedPnlBasis]}><dt>Venue closed PnL{totals.closedPnlBasis === 'net-of-fee' ? ' · after fees' : ''}</dt><dd>{totals.venueNotAllocated
+      <div title={pnlBasisNote[totals.closedPnlBasis]}><dt>Venue closed PnL{totals.closedPnlBasis === 'net-of-fee' ? ' · after fees' : ''}</dt><dd>{totals.venueNotAllocated || totals.closedPnlUsd === null
         ? <InfoTip className="value-tag" trigger="Not allocated" label="venue closed PnL">{notAllocatedNote}</InfoTip> : `${totals.closedPnlUsd} USD`}</dd></div>
       <div><dt>Fees</dt><dd>{totals.fees.length ? totals.fees.map(fee => `${fee.amount} ${fee.token}`).join(' · ') : '0'}</dd></div>
       <div><dt>Venue net<InfoTip label="About venue net">Venue closed PnL less fees in listed stablecoins on before-fee fills, over the fills counted here, so far while the play is open. Review and sizing score the venue result of a closed play whose fills settle it, each with its own eligibility rules; retrospective plays are not in sizing.</InfoTip></dt>

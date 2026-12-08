@@ -123,7 +123,8 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
         // A line of a fill whose fee is unknown carries no fee amount; it is left out rather than added as zero.
         var feeFills = settlement.Counted.Where(f => !f.Allocated || FillAllocation.FeeKnown(f.Fill)).Select(f => f.Fill).ToList();
         var totals = new ExecutionTotalsDto(entered.ToString(), exited.ToString(), open.Units.Sign > 0 ? open.ToString() : "0",
-            all.Aggregate(default(ExactAmount), (sum, f) => sum + ExactAmount.From(f.ClosedPnlUsd)).ToString(), PnlBasis(all),
+            // An allocated portion carries no venue closed P&L (FillAllocation.Portion), so a sum over it would read as complete.
+            notAllocated ? null : all.Aggregate(default(ExactAmount), (sum, f) => sum + ExactAmount.From(f.ClosedPnlUsd)).ToString(), PnlBasis(all),
             feeFills.GroupBy(f => f.FeeToken).OrderBy(g => g.Key).Select(g => new FeeTotalDto(g.Key,
                 g.Aggregate(default(ExactAmount), (sum, f) => sum + ExactAmount.From(f.Fee)).ToString())).ToList())
         {
@@ -980,7 +981,7 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
             problems.AddRange(linked.Where(l => l.Role != OrderLinkRole.Exit && !levels.Contains(l.LevelKey))
                 .Select(l => $"Order {External(orders, l)} references a plan entry or level that no longer exists; review its association."));
         }
-        return new(side, all.Where(f => !ExecutionIntegrity.Contradicts(f.Role, side, f.Fill)).ToList(), problems)
+        return new(side, FillAllocations.Counted(all, side), problems)
         {
             All = all, Incomplete = incomplete
         };
