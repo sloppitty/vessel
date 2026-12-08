@@ -527,6 +527,8 @@ public sealed partial class MonitorDiscrepancyService
                     agrees == false ? (MonitorCoverageStates.Unknown, null, "position-mismatch") :
                     (MonitorCoverageStates.Shared, null, "shared-whole-position-stop") :
                 stops.Length == 0 ? (MonitorCoverageStates.Known, false, "no-stop") :
+                // A linked stop whose size the venue did not report adds nothing known, so the stops can never be called short.
+                !stopSizesKnown ? (MonitorCoverageStates.Unknown, null, "stop-size-unknown") :
                 Compare(stopQuantity, guarded.Quantity, p.Instrument) < 0 ? (MonitorCoverageStates.Known, false, "short") :
                 (MonitorCoverageStates.Known, true, "stop-orders");
             // Each planned stop level in the evidence's own terms, counting only what coverage counts as a stop: a linked

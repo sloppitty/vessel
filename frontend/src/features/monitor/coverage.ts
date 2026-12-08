@@ -29,6 +29,7 @@ const reasons: Record<string, string> = {
   'order-read-unreliable': 'The open-order read was inconsistent (a repeated order, another market or a newer status).',
   'orders-unavailable': 'Orders could not be read.',
   'fills-after-read': 'Fills arrived after the order read.',
+  'stop-size-unknown': 'The venue did not report the size of a linked stop.',
   mechanics: 'A linked stop\'s trigger mechanics were not recognized.',
   'quantity-unknown': 'The Play\'s open quantity could not be settled from its fills.',
   'instrument-unknown': 'The instrument could not be identified at the venue.',

@@ -482,7 +482,7 @@ function LiveChart({ source, instrument, instrumentName, interval, caption, venu
     {capture.message && <p className={capture.failed ? 'chart-notice' : 'chart-notice chart-notice-success'} role={capture.failed ? 'alert' : 'status'}>{capture.message}
       {!capture.failed && onShowEvidence && <> <button type="button" onClick={showEvidence}>Show</button></>}</p>}
     {data.status === 'ready' && data.error && <p className="chart-notice" role="alert">Refresh failed: {data.error} Showing the previous candles.</p>}
-    {data.olderError && <p className="chart-notice" role="alert">Older candles failed to load. <button type="button" onClick={data.retryOlder}>Retry</button></p>}
+    {data.olderError && <p className="chart-notice" role="alert">Older candles: {data.olderError} <button type="button" onClick={data.retryOlder}>Retry</button></p>}
     {data.localHistoryLimit && <p className="chart-notice">Local history limit reached. Older paging is stopped at 5,000 candles.</p>}
     {data.historyExhausted && data.candles.length > 0 && <p className="chart-notice">Start of available venue history. {data.notice}</p>}
   </>

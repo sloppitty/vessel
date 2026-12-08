@@ -88,7 +88,8 @@ public sealed partial class LighterReader
                 }
                 catch (LighterAuthenticationException)
                 {
-                    // A refused or expired optional credential must not block the public snapshot and public fills.
+                    // A refused or expired optional credential must not block the public snapshot and public fills. A
+                    // refused public binding read is not a credential refusal: it fails the refresh as a read failure.
                     credential = null;
                     refused = true;
                     notices.Add(CredentialRefusedNotice);
