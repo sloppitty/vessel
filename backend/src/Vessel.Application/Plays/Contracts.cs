@@ -241,7 +241,7 @@ public interface IPlayStore
     /// <summary>Persists pending changes through the active unit of work without committing; a concurrent Play write is a 409.</summary>
     Task SaveAsync(CancellationToken ct);
     /// <summary>
-    /// Requires an active unit of work and holds account, execution advisory, then Play locks until its completion.
+    /// Requires an active unit of work and holds the account row, then Play locks until its completion.
     /// Inside it the Play is read with its committed values.
     /// Cross-account moves first hold the owner management lock and reload the locked destination account.
     /// </summary>

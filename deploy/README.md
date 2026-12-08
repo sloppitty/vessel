@@ -232,7 +232,8 @@ wallet, with a single-use five-minute grant; at most 20 wallets are linked.
 
 The API enforces these **per API process**, in memory: four market
 streams per user (eight total); four event streams per user (`MaxStreams` total,
-64 default); one candle `refresh=true` per user/series/60 s; account discovery
+64 default); one candle `refresh=true` per user/series/60 s; 30 candle venue reads
+(cache misses, refreshes included) per user/minute; account discovery
 10/user/minute; credential verification 30/user/minute. Refusal is 429 with
 `Retry-After`. A server-wide venue deadline refusal consumes no user budget.
 Refresh keys are bounded to 256/user with a fair 8,192-key backstop. Sign-in

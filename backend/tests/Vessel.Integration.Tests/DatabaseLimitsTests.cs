@@ -122,7 +122,7 @@ public sealed class DatabaseLimitsTests
     {
         await using var database = await CoreDatabase.CreateAsync();
         await using var provider = Services(Limits(database.ConnectionString));
-        // The paper scheduler holds this key over one public candle read, longer than the lock timeout.
+        // Another admission's unit holds this key until it commits; here longer than the lock timeout.
         await using var holder = new NpgsqlConnection(database.ConnectionString);
         await holder.OpenAsync();
         await using (var hold = new NpgsqlCommand("SELECT pg_advisory_lock(hashtextextended('vessel-venue-budget:hyperliquid',0))", holder))
@@ -146,11 +146,11 @@ public sealed class DatabaseLimitsTests
     }
 
     [PostgresFact]
-    public async Task Same_owner_admissions_wait_past_the_lock_timeout_behind_a_slow_venue_read()
+    public async Task Same_owner_admissions_wait_past_the_lock_timeout_behind_a_held_venue_key()
     {
         await using var database = await CoreDatabase.CreateAsync();
         await using var provider = Services(Limits(database.ConnectionString));
-        // The paper scheduler holds the venue key over one public candle read, longer than the lock timeout.
+        // Another admission's unit holds the venue key until it commits; here longer than the lock timeout.
         await using var holder = new NpgsqlConnection(database.ConnectionString);
         await holder.OpenAsync();
         await using (var hold = new NpgsqlCommand("SELECT pg_advisory_lock(hashtextextended('vessel-venue-budget:hyperliquid',0))", holder))

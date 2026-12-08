@@ -68,7 +68,6 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/Events/Subscriptions/SystemEventSubscriptionStore.cs|c208652efd5fa6ecf778cf7f9cad719648b4c8377d222db0aba9bb202854a90f",
             "Vessel.Persistence/Events/Subscriptions/SystemEventSubscriptionStore.cs|d861bf11b70ccc91d89b833f9d76ac9e59c6ce1b5ec881e11eaa6b15fe07ba1a",
             "Vessel.Persistence/EvidenceStore.cs|c020f566091297d43f5450ac02e794b1ea045d677575f85160310daa91b8fe9b",
-            "Vessel.Persistence/ExecutionStore.cs|c020f566091297d43f5450ac02e794b1ea045d677575f85160310daa91b8fe9b",
             // Phase 2, item 13: the per-Play projection lock; its key carries the scope's owner and a Play ID that the owner-
             // filtered read just found. It accesses no rows.
             "Vessel.Persistence/Search/PlaySearchProjection.cs|c020f566091297d43f5450ac02e794b1ea045d677575f85160310daa91b8fe9b",
@@ -90,6 +89,9 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Worker/PaperScheduler.cs|2e6d3566b15d1febae42a7bb464483d062e02708eeb0f7b7113a41fe28ed2428",
             "Vessel.Worker/PaperScheduler.cs|0bd82837aabbbd4c1ff5587c1b31d0a7c2f139b7b41ec238ba794e40b6c872b9",
             "Vessel.Worker/PaperScheduler.cs|e83477b56188aca19b8fe5b167e717c77061df36b5e9555b425734927803888f",
+            // The paper read's server-wide venue key: acquire and release only, held over one public candle read; no rows.
+            "Vessel.Worker/PaperScheduler.cs|88055e92c7f435359b65a77af10dd600e54e8ec9b98298c144ec2963c4b5812d",
+            "Vessel.Worker/PaperScheduler.cs|fd08065ab0e263658e8c64488299b5d7f396a8f4029df4c334c08d40000e293a",
             // System discovery returns owner IDs only, including every notification table and suspended owners.
             "Vessel.Persistence/JournalOwnerInventory.cs|5b331c2e2976398122197f9609eb633e348703851c0d1c70e635bb2a344a75cd",
             // Notification paging assembles both statements with the constant `visible` fragment, which
@@ -112,6 +114,8 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/MonitorStore.cs|11fb326c24d434a2b59624a7e4a796561d98ef3e2291f2682033d47b113996e3",
             "Vessel.Persistence/MonitorStore.cs|5d0a1ed4c9cf1315a1cb064478718b843e28efcb64c8bb63578411302ca9e1be",
             "Vessel.Persistence/MonitorStore.cs|2b6dd27282cdf69a0bfa64cbc1a4de96621d46d16d63d39f96373947271daf1d",
+            // Shared try-lock on the server-wide paper read key (venue ID parameter) to count that read; it accesses no rows.
+            "Vessel.Persistence/MonitorStore.cs|5f5e27450a2a91d56a93a03e774180c19bad8fdeec64b5f88ed09381e16d09ac",
             // System due-candidate discovery (§9.1): keys only, every owner in (due, owner, account) order with no per-owner
             // cut; each claim then rechecks status, deadlines and budgets inside that owner's scope.
             "Vessel.Persistence/SystemMonitorStore.cs|d006eb6260b4719db6fcb5d4b50581c7496ae0e5bd6dbbebf9df0fdb498e664d",

@@ -397,12 +397,16 @@ public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, ISer
         // A same-owner admission holds this key while it waits for the venue key below, so this wait is as long by design.
         await DatabaseLimits.BlockingWaitAsync(db.Database, $"SELECT pg_advisory_xact_lock(hashtextextended({ownerKey}, 0))", ct);
         var venueKey = "vessel-venue-budget:" + venueId;
-        // The paper scheduler holds this key over one bounded public candle read: waiting for it is by design.
+        // Other admissions hold this key only until they commit; the paper scheduler only to count, never over a read.
         await DatabaseLimits.BlockingWaitAsync(db.Database, $"SELECT pg_advisory_xact_lock(hashtextextended({venueKey}, 0))", ct);
         // Count on this transaction's connection, including any lease it has just saved. No owner filter is removed.
         await unitOfWork.SaveChangesAsync(ct);
         if (await OwnerAtCapacityAsync(now, headroom > 0 ? 1 : 0, ct)) return false;
-        return await VenueRunningAsync(venueId, now, ct) < settings.VenueReadConcurrency - headroom;
+        // A paper candle read in progress holds its key exclusively and uses one slot. Shared, so admissions never wait.
+        var paperKey = "vessel-venue-paper-read:" + venueId;
+        var paperReading = !await db.Database.SqlQuery<bool>(
+            $"""SELECT pg_try_advisory_xact_lock_shared(hashtextextended({paperKey}, 0)) AS "Value" """).SingleAsync(ct);
+        return await VenueRunningAsync(venueId, now, ct) + (paperReading ? 1 : 0) < settings.VenueReadConcurrency - headroom;
     }
 
     public async Task<bool> VenueAtCapacityAsync(string venueId, DateTimeOffset now, CancellationToken ct) =>

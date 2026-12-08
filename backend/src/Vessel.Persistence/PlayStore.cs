@@ -228,7 +228,7 @@ public sealed class PlayStore(VesselDbContext db, UnitOfWork unitOfWork, TimePro
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
             await new WorkspaceStore(db, unitOfWork).WithAccountLockAsync(destination, _ => Task.FromResult(true), ct);
         }
-        // Lock order is account row -> execution advisory -> Play row everywhere.
+        // Lock order is account row -> Play row everywhere.
         await new ExecutionStore(db, unitOfWork).WithAccountLockAsync(accountId, () => Task.FromResult(true), ct);
         // The same row lock ExecutionStore.ActivePlaysAsync takes; evidence and history inserts only need a key share.
         var plays = await db.Plays.FromSqlInterpolated(
