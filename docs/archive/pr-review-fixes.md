@@ -63,4 +63,4 @@ Deferred to follow-up work: reading the venue before taking the account lock (sy
 
 Regression coverage must include the review's exact/overflow examples, duplicate/concurrent source creation, stale disable/move forms, `10:00 → 09:00 → 11:00` source state, equal timestamps, independent wallet chronology, account-scoped reads, detail retry/content refresh and secret-bearing exceptions with safe capture logs.
 
-These safeguards are part of the core/management checkpoint, not Play implementation, automatic fill attribution, full-history import or production security approval. The separate stablecoin correction remains documented in [wallet availability](stablecoin-wallet.md).
+These safeguards are part of the core/management checkpoint, not Play implementation, automatic fill attribution, full-history import or production security approval. The separate stablecoin correction remains documented in [wallet availability](../architecture/stablecoin-wallet.md).

@@ -198,11 +198,103 @@ class GitRepoTests(unittest.TestCase):
     def test_missing_tool_is_skipped_with_reason_and_does_not_refuse(self):
         head = self.commit('backend/a.cs')
         with mock.patch.object(pre_push, 'missing_tool', return_value='dotnet is not on PATH'), \
+                mock.patch.object(pre_push, 'container_prefix', return_value=None), \
                 mock.patch.object(pre_push, 'run_check') as run:
             code, stderr = self.main(f'refs/heads/x {head} refs/heads/x {self.base}')
         self.assertEqual(code, 0)
         run.assert_not_called()
         self.assertIn('SKIPPED Backend build: dotnet is not on PATH', stderr)
+
+    def test_missing_sdk_runs_the_check_in_a_container_when_docker_is_available(self):
+        head = self.commit('backend/a.cs')
+        prefix = ['docker', 'run', 'mcr.microsoft.com/dotnet/sdk:1.2.3']
+        for passed, expected in ((True, 0), (False, 1)):
+            with mock.patch.object(pre_push, 'missing_tool', return_value='the .NET SDK is not installed'), \
+                    mock.patch.object(pre_push, 'container_prefix', return_value=prefix), \
+                    mock.patch.object(pre_push, 'run_check', return_value=passed) as run:
+                code, stderr = self.main(f'refs/heads/x {head} refs/heads/x {self.base}')
+            self.assertEqual(code, expected)
+            run.assert_called_once_with('backend', self.root, prefix)
+            self.assertNotIn('SKIPPED', stderr)
+
+    def test_installed_tool_never_asks_for_a_container(self):
+        head = self.commit('backend/a.cs')
+        with mock.patch.object(pre_push, 'missing_tool', return_value=None), \
+                mock.patch.object(pre_push, 'container_prefix') as container, \
+                mock.patch.object(pre_push, 'run_check', return_value=True):
+            self.assertEqual(self.main(f'refs/heads/x {head} refs/heads/x {self.base}')[0], 0)
+        container.assert_not_called()
+
+    def test_run_check_puts_the_prefix_before_each_command(self):
+        with mock.patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0)) as run, \
+                mock.patch('sys.stdout', io.StringIO()):
+            self.assertTrue(pre_push.run_check('backend', self.root, ['docker', 'run', 'image']))
+        self.assertEqual(run.call_args.args[0][:4], ['docker', 'run', 'image', 'dotnet'])
+
+    def docker(self, security_options='["name=rootless"]', info_code=0):
+        """Patch docker onto PATH with the given `docker info` result; other commands run for real."""
+        real = subprocess.run
+
+        def fake(command, *args, **kwargs):
+            if command[0] == 'docker':
+                return subprocess.CompletedProcess(command, info_code, security_options, '')
+            return real(command, *args, **kwargs)
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        return (mock.patch('shutil.which', side_effect=lambda tool: f'/usr/bin/{tool}' if tool == 'docker' else None),
+                mock.patch('subprocess.run', side_effect=fake),
+                mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache.name}))
+
+    def container_prefix(self, check='backend', **docker):
+        which, run, env = self.docker(**docker)
+        with which, run, env:
+            return pre_push.container_prefix(check, self.root), os.environ.get('XDG_CACHE_HOME')
+
+    def test_container_uses_the_pinned_sdk_with_the_repository_at_its_own_path(self):
+        (self.root / 'global.json').write_text('{"sdk": {"version": "10.0.302"}}')
+        prefix, cache = self.container_prefix()
+        home = f'{cache}/vessel/pre-push'
+        self.assertEqual(prefix[-1], 'mcr.microsoft.com/dotnet/sdk:10.0.302')
+        self.assertIn(f'{self.root}:{self.root}', prefix)
+        self.assertEqual(prefix[prefix.index('-w') + 1], str(self.root))
+        self.assertIn('label=disable', prefix)
+        self.assertIn(f'HOME={home}', prefix)
+        self.assertIn(f'DOTNET_CLI_HOME={home}', prefix)
+        self.assertIn(f'{home}:{home}', prefix)
+        self.assertNotIn('--user', prefix)  # rootless Docker already maps root to the caller
+
+    def test_rootful_docker_runs_as_the_calling_user(self):
+        (self.root / 'global.json').write_text('{"sdk": {"version": "10.0.302"}}')
+        prefix, _ = self.container_prefix(security_options='["name=seccomp,profile=builtin"]')
+        self.assertEqual(prefix[prefix.index('--user') + 1], f'{os.getuid()}:{os.getgid()}')
+
+    def test_worktree_mounts_the_common_git_directory(self):
+        (self.root / 'global.json').write_text('{"sdk": {"version": "10.0.302"}}')
+        self.git('add', 'global.json')
+        self.git('commit', '-q', '-m', 'sdk')
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        worktree = Path(tree.name, 'wt')
+        self.git('worktree', 'add', '-q', '-b', 'wt', str(worktree))
+        common = Path(self.git('rev-parse', '--path-format=absolute', '--git-common-dir'))
+        which, run, env = self.docker()
+        with which, run, env:
+            prefix = pre_push.container_prefix('backend', worktree)
+        self.assertIn(f'{common}:{common}', prefix)
+        self.assertEqual(prefix[-1], 'mcr.microsoft.com/dotnet/sdk:10.0.302')
+        # A plain clone's git directory is inside the mounted checkout already.
+        which, run, env = self.docker()
+        with which, run, env:
+            prefix = pre_push.container_prefix('backend', self.root)
+        self.assertNotIn(f'{common}:{common}', prefix)
+
+    def test_no_container_without_docker_a_running_daemon_or_a_pin(self):
+        self.assertIsNone(self.container_prefix()[0])  # no global.json
+        (self.root / 'global.json').write_text('{"sdk": {"version": "10.0.302"}}')
+        self.assertIsNone(self.container_prefix(info_code=1)[0])
+        self.assertIsNone(self.container_prefix(check='frontend')[0])
+        with mock.patch('shutil.which', return_value=None):
+            self.assertIsNone(pre_push.container_prefix('backend', self.root))
 
     def test_failed_check_refuses_the_push(self):
         head = self.commit('frontend/a.ts')

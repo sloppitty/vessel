@@ -40,6 +40,8 @@ if tool == "pnpm":
         sys.exit(int(os.environ.get("FRONTEND_EXIT", "0")))
 if tool == "docker":
     stage = " ".join(args[:2]) if args[0] == "network" else args[0]
+    if "scripts/check.sh" in args:
+        sys.exit(int(os.environ.get("CHECK_EXIT", "0")))
     if stage == os.environ.get("DOCKER_FAIL"):
         sys.exit(1)
     if stage == "port":
@@ -54,7 +56,7 @@ class ScriptTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "scripts").mkdir()
         (self.root / "bin").mkdir()
-        for name in ("check.sh", "test-db.sh"):
+        for name in ("check.sh", "check-docker.sh", "test-db.sh"):
             shutil.copy(ROOT / "scripts" / name, self.root / "scripts" / name)
         self.log = self.root / "tools.jsonl"
         # Only a fixture. Scripts must not read it or inherit a development target.
@@ -146,6 +148,57 @@ class CheckTests(ScriptTests):
                                  SKIPS="[0, 0]", FRONTEND_EXIT="9")
         self.assertEqual(9, result.returncode)
         self.assertEqual(1, result.stdout.count("Backend tests skipped: 0"))
+
+
+class CheckDockerTests(ScriptTests):
+    def setUp(self):
+        super().setUp()
+        (self.root / "global.json").write_text('{\n  "sdk": {\n    "version": "10.0.302"\n  }\n}\n')
+        self.cache = self.root / "cache"
+
+    def run_check_docker(self, *args, **env):
+        return self.run_script("check-docker.sh", *args, XDG_CACHE_HOME=str(self.cache), **env)
+
+    def test_runs_check_in_the_pinned_image_with_a_throwaway_database_and_removes_it(self):
+        result = self.run_check_docker(Vessel_TEST_POSTGRES="must-not-be-used")
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = self.calls("docker")
+        self.assertEqual(["build", "--quiet", "--tag", "vessel-check:sdk-10.0.302", "-"], calls[0][1])
+        name = calls[1][1][-1]
+        self.assertTrue(name.startswith("vessel-test-db-"))
+        check = next(call for call in calls if "scripts/check.sh" in call[1])
+        args = check[1]
+        self.assertEqual(["run", "--rm", "--network", "host"], args[:4])
+        self.assertIn("label=disable", args)
+        self.assertIn(f"HOME={self.cache}/vessel/check-docker", args)
+        self.assertIn(f"{self.root}:{self.root}", args)
+        self.assertEqual(["vessel-check:sdk-10.0.302", "bash", "scripts/check.sh"], args[-3:])
+        self.assertIn("Port=55432;Database=vessel_tests", check[2])
+        self.assertEqual([["rm", "--force", "--volumes", name], ["network", "rm", name]],
+                         [call[1] for call in calls[-2:]])
+
+    def test_no_db_starts_no_database_and_passes_the_flag(self):
+        result = self.run_check_docker("--no-db", Vessel_TEST_POSTGRES="must-not-be-used")
+        self.assertEqual(0, result.returncode, result.stderr)
+        calls = [call[1] for call in self.calls("docker")]
+        self.assertFalse(any("network" in call or "rm" in call for call in calls))
+        self.assertEqual(["scripts/check.sh", "--no-db"], calls[-1][-2:])
+
+    def test_failed_check_keeps_its_exit_code_and_still_removes_the_database(self):
+        result = self.run_check_docker(CHECK_EXIT="5")
+        self.assertEqual(5, result.returncode)
+        calls = [call[1] for call in self.calls("docker")]
+        self.assertEqual(["rm", "network"], [call[0] for call in calls[-2:]])
+
+    def test_database_failure_runs_no_check(self):
+        result = self.run_check_docker(DOCKER_FAIL="run")
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("scripts/check.sh", str(self.calls("docker")))
+
+    def test_unknown_option_runs_nothing(self):
+        result = self.run_check_docker("--skip-db")
+        self.assertEqual(2, result.returncode)
+        self.assertEqual([], self.calls())
 
 
 class TestDatabaseTests(ScriptTests):

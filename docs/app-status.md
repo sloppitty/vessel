@@ -6,10 +6,11 @@ advice. A chart reaching a price never proves that an order filled.
 
 ## Which version this describes
 
-This describes `main` as of release 0.4.2 (see the [changelog](../CHANGELOG.md)
-and [release notes](releases/v0.4.2.md)): multi-user wallet sign-in with device
-pairing, the background Play monitor, the in-app Notification Hub, the paper
-playground and the trust, learning-loop and risk work of Phases 0 to 2. It is
+This describes `main` as of release 0.4.4 (see the [changelog](../CHANGELOG.md)
+and [release notes](releases/v0.4.4.md)): multi-user wallet sign-in with device
+pairing, the background Play monitor (woken through PostgreSQL, with no message
+broker), the in-app Notification Hub, the paper playground, the `./vessel`
+operator command and the trust, learning-loop and risk work of Phases 0 to 2. It is
 not a claim that an installation has been deployed or migrated. The multi-user
 D1–D12 defaults are adopted recommendations and remain owner-overridable; see the
 [delivery state and exact evidence](architecture/multi-user-state.md).
