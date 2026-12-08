@@ -14,7 +14,7 @@ public sealed class MarketDataCompressionTests
         public string VenueId => "hyperliquid";
         public Task<IReadOnlyList<VenueCandle>> ReadCandlesAsync(string contractId, string interval,
             long fromMs, long toMs, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<VenueCandle>>([new(toMs, toMs, "1.0000", "2", "0", "1", "10.00", null)]);
+            Task.FromResult<IReadOnlyList<VenueCandle>>([new(fromMs, fromMs, "1.0000", "2", "0", "1", "10.00", null)]);
         public Task<IReadOnlyList<VenueMarketContext>> ReadMarketContextsAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<VenueMarketContext>>([new("BTC", "1.0000", "1", null, null, "10", "1", "0", null)]);
     }

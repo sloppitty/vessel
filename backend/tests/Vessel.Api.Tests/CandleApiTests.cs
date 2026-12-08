@@ -103,8 +103,10 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
         var req = sent.RootElement.GetProperty("req");
         Assert.Equal("BTC", req.GetProperty("coin").GetString());
         Assert.Equal("1h", req.GetProperty("interval").GetString());
-        Assert.Equal(End - 500 * 3_600_000L, req.GetProperty("startTime").GetInt64());
-        Assert.Equal(End, req.GetProperty("endTime").GetInt64());
+        // The venue read covers the requested end time's whole hour; the response keeps the exact request.
+        var windowTo = End / 3_600_000 * 3_600_000 + 3_599_999;
+        Assert.Equal(windowTo - 500 * 3_600_000L, req.GetProperty("startTime").GetInt64());
+        Assert.Equal(windowTo, req.GetProperty("endTime").GetInt64());
     }
 
     [Fact]
@@ -142,7 +144,11 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.True(json.RootElement.GetProperty("historyExhausted").GetBoolean());
         Assert.Empty(json.RootElement.GetProperty("candles").EnumerateArray());
-        Assert.Equal(("ETH", "1M", End - 500 * 31 * 86_400_000L, End), reader.Last);
+        Assert.Equal(End - 500 * 31 * 86_400_000L, json.RootElement.GetProperty("requestedFrom").GetInt64());
+        Assert.Equal(End, json.RootElement.GetProperty("requestedTo").GetInt64());
+        // Monthly candles open on whole hours, so the venue read runs to the end of the requested end time's hour.
+        var windowTo = End / 3_600_000 * 3_600_000 + 3_599_999;
+        Assert.Equal(("ETH", "1M", windowTo - 500 * 31 * 86_400_000L, windowTo), reader.Last);
     }
 
     [Theory]
@@ -260,14 +266,19 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(url)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(url)).StatusCode);
         Assert.Single(handler.Bodies);
+        // An end time in the same hour shares the window; the previous hour is a new one.
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Url(account.Id, $"instrument=BTC&interval=1h&endTime={End - 1}"))).StatusCode);
+        Assert.Single(handler.Bodies);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Url(account.Id, $"instrument=BTC&interval=1h&endTime={End - 3_600_000}"))).StatusCode);
         Assert.Equal(2, handler.Bodies.Count);
     }
 
     [Fact]
     public async Task Omitted_end_time_is_bucketed_so_requests_in_the_same_ten_seconds_share_one_read()
     {
-        var (owner, store, account) = Setup(); var reader = new Candles();
+        var (owner, store, account) = Setup();
+        // A non-empty live window expires after the 10 s live lifetime (an empty one is kept for 60 s).
+        var reader = new Candles { Result = [new(1_789_999_200_000L, 1_790_002_799_999L, "1", "2", "0.5", "1.5", "3", 4)] };
         var time = new FixedTime(DateTimeOffset.FromUnixTimeMilliseconds(1_790_000_003_000L));
         var service = new CandleService(store, TestVenues.With(reader), new CandleCache(time), time);
         var first = await service.CandlesAsync(account.Id, "BTC", "1h", null, default);
