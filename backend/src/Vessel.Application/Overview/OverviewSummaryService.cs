@@ -2,6 +2,7 @@ using System.Globalization;
 using Vessel.Application.Activity;
 using Vessel.Application.Common;
 using Vessel.Application.Sizing;
+using Vessel.Application.Venues;
 using Vessel.Application.Workspace;
 using Vessel.Domain.Numerics;
 using Vessel.Domain.Workspace;
@@ -63,6 +64,8 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
             }
             // #89: a partial read's rows are not the account's whole picture, so its count and sum stay unknown.
             bool Partial(AccountDto a) => mode == TradingMode.Real && snapshots.TryGetValue(a.Id, out var s) && !s.PositionsComplete;
+            // No snapshot is not proof of zero exposure: an enabled venue account without one leaves the count unknown.
+            bool Unread(AccountDto a) => mode == TradingMode.Real && a.IsEnabled && a.VenueId != VenueDescriptor.ManualId && !snapshots.ContainsKey(a.Id);
             var candidates = selected.SelectMany(a => operations.GetValueOrDefault(a.Id) ?? [])
                 .Where(o => (o.Status == "closed" || o.Status == "incomplete") && InPeriod(o)).ToList();
             var known = candidates.Where(o => KnownClosed(o) && !missing.Contains(o)).ToList();
@@ -87,7 +90,7 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
                         ? WorkspaceService.WalletNotReadReason : null),
                 Sum(a => a.AvailableBalanceUsd, mode == TradingMode.Paper ? "Virtual availability is unknown while capital remains unresolved." :
                     "Reported availability unavailable; manual values are not available funds."),
-                selected.Any(Partial) ? null : selected.Sum(a => mode == TradingMode.Paper
+                selected.Any(a => Partial(a) || Unread(a)) ? null : selected.Sum(a => mode == TradingMode.Paper
                     ? a.PositionCount
                     : snapshots.GetValueOrDefault(a.Id)?.Positions.Count(p => p.SignedQuantity != 0) ?? 0),
                 Sum(a => mode == TradingMode.Paper

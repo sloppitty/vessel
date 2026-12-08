@@ -54,6 +54,23 @@ public sealed class AccountManagementUseCasesTests
         Assert.Equal("30", restored.Totals.TotalAccountValueUsd); Assert.Equal(1, restored.Totals.ImportedFillCount); Assert.Equal(1, restored.Totals.OpenPositionCount);
     }
 
+    /// <summary>F6c: an enabled venue account that has no snapshot yet reports its positions as unknown, not zero.</summary>
+    [Fact]
+    public async Task Venue_account_without_snapshot_reports_unknown_positions()
+    {
+        var owner = Guid.NewGuid(); var store = new MemoryWorkspaceStore(owner);
+        var service = new WorkspaceService(store, new CoreOwner(owner), TestVenues.With(new FixtureReader()), TestUnitOfWork.None);
+        var portfolio = await service.CreatePortfolioAsync(new("Values"), default);
+        var manual = await service.CreateAccountAsync(new(portfolio.Id, "Manual", "manual", ManualAccountValueUsd: "10"), default);
+        var venue = await service.CreateAccountAsync(new(portfolio.Id, "Venue", "hyperliquid", "0x1111111111111111111111111111111111111111"), default);
+        Assert.Equal(0, (await service.AccountAsync(manual.Id, TradingMode.Real, default)).PositionCount);
+        Assert.Null((await service.AccountAsync(venue.Id, TradingMode.Real, default)).PositionCount);
+        Assert.Null((await service.OverviewAsync(TradingMode.Real, default)).Totals.OpenPositionCount);
+        store.Snapshots.Add(new AccountSnapshot { OwnerId = owner, AccountId = venue.Id, AccountValueUsd = 20, Positions = [] });
+        Assert.Equal(0, (await service.AccountAsync(venue.Id, TradingMode.Real, default)).PositionCount);
+        Assert.Equal(0, (await service.OverviewAsync(TradingMode.Real, default)).Totals.OpenPositionCount);
+    }
+
     [Fact]
     public async Task All_disabled_values_are_unavailable_not_zero()
     {
