@@ -58,6 +58,10 @@ describe('execution panel', () => {
     expect(linked.getByText(/Buy limit at \$0\.16340/)).toBeInTheDocument()
     expect(linked.getByText('Open Long 0.5 at $0.16340')).toBeInTheDocument()
     expect(describeOrder(order('tiny', { triggerPrice: '0.000012345' }), 1e-9)).toContain('trigger $0.000012345')
+    // A size the venue did not report is shown as none, never as zero.
+    const unsized = describeOrder(order('pct', { triggerPrice: '80000', originalSize: null, remainingSize: null }))
+    expect(unsized).toMatch(/^Buy limit trigger \S+$/)
+    expect(unsized).not.toContain('0.5')
     expect(fillSummary([{ ...link.fills[0]!, quantity: '0.5', price: '9007199254740990.01' },
       { ...link.fills[0]!, quantity: '0.5', price: '9007199254740990.03' }]))
       .toBe('Open Long · 2 fills, average $9,007,199,254,740,990.02')

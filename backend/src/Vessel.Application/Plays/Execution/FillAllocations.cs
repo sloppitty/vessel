@@ -32,6 +32,16 @@ public sealed record PlayFill(OrderLinkRole Role, string? EntryId, string? Level
     public LinkedFill Linked => new(Role, Fill) { Allocated = Allocated };
 }
 
+/// <summary>One Play's fills by the allocation read rule (<see cref="FillAllocations.Ledger"/>).</summary>
+public sealed record PlayLedger(IReadOnlyList<PlayFill> Own)
+{
+    /// <summary>Every fill of the Play, contradicting ones included.</summary>
+    public IReadOnlyList<LinkedFill> All { get; } = Own.Select(f => f.Linked).ToList();
+    /// <summary>A fill is allocated between Plays, so the venue's closed P&amp;L is not this Play's.</summary>
+    public bool Allocated => Own.Any(f => f.Allocated);
+    public List<LinkedFill> Counted(string entrySide) => FillAllocations.Counted(All, entrySide);
+}
+
 /// <summary>
 /// The read rule of owner-confirmed allocations (Phase 2, item 11): an allocated fill counts for a Play only through that
 /// Play's own line, whatever the order links say; every other fill counts through the Play's linked orders, as before.
@@ -71,6 +81,18 @@ public static class FillAllocations
         }
         return result;
     }
+
+    /// <summary>
+    /// Which fills count for a Play, in one place: its fills by the allocation read rule (<see cref="For"/>), as
+    /// <see cref="PlayLedger.Own"/> and <see cref="PlayLedger.All"/>, and through <see cref="PlayLedger.Counted"/> those that do
+    /// not contradict their role.
+    /// </summary>
+    public static PlayLedger Ledger(Guid playId, IEnumerable<(PlayOrderLink Link, ImportedFill Fill)> linked,
+        IReadOnlyCollection<AllocatedFill> allocations) => new(For(playId, linked, allocations));
+
+    /// <summary>The fills that count: a fill that contradicts its role stays visible but counts toward neither side.</summary>
+    public static List<LinkedFill> Counted(IEnumerable<LinkedFill> fills, string entrySide) =>
+        fills.Where(f => !ExecutionIntegrity.Contradicts(f.Role, entrySide, f.Fill)).ToList();
 
     /// <summary>The venue order IDs a Play's lines rest on that are known to miss executions: such a Play is incomplete.</summary>
     public static IEnumerable<string> Incomplete(Guid playId, IEnumerable<AllocatedFill> allocations) =>

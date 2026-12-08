@@ -34,16 +34,16 @@ function Unrealized({ operation: op, zone }: { operation: ActivityOperation; zon
  * The operation's Play, in the expanded row: a linked Play by its title, opening it; a closed unassigned operation offers to journal it
  * (the retrospective preview checks eligibility); anything else says how it is associated.
  */
-function PlayCell({ operation: op, onOpenPlay, opening, onJournal }: {
-  operation: ActivityOperation; onOpenPlay: ((id: string) => void) | undefined; opening: string | null
+function PlayCell({ operation: op, onOpenPlay, onJournal }: {
+  operation: ActivityOperation; onOpenPlay: ((id: string) => void) | undefined
   onJournal: ((operation: ActivityOperation) => void) | undefined
 }) {
   if (op.playId) {
     const title = op.playTitle?.trim() || 'Untitled play'
     if (!onOpenPlay) return <span className="workspace-badge operation-play-title" title={title}>{title}</span>
     const playId = op.playId
-    return <><button type="button" className="text-action operation-play-link" title={title} disabled={opening !== null}
-      aria-label={`${title}, open Play`} onClick={() => onOpenPlay(playId)}>{title}</button>{opening === playId && <small role="status">Opening…</small>}</>
+    return <button type="button" className="text-action operation-play-link" title={title}
+      aria-label={`${title}, open Play`} onClick={() => onOpenPlay(playId)}>{title}</button>
   }
   if (onJournal && journals(op))
     return <button type="button" className="text-action operation-journal" aria-label={`Journal this trade, ${op.contractId}`} onClick={() => onJournal(op)}>Journal this trade</button>
@@ -87,13 +87,11 @@ export function OperationsSkeleton({ compact = false, rows, note = false }: { co
   </SkeletonStatus>
 }
 
-export function OperationsTable({ operations, accounts, compact = false, onPreview, onOpenPlay, opening = null, api, onReload, refreshGeneration = 0 }: {
+export function OperationsTable({ operations, accounts, compact = false, onPreview, onOpenPlay, api, onReload, refreshGeneration = 0 }: {
   operations: ActivityOperation[]; accounts: BrokerAccount[]; compact?: boolean
   onPreview?: (operation: ActivityOperation) => void
   /** Opens a linked Play from the Play column. */
   onOpenPlay?: (id: string) => void
-  /** The Play being opened, which disables the other Play links. */
-  opening?: string | null
   /** Reads an expanded operation's executions. */
   api: WorkspaceApi
   /** Reloads Activity when an expanded operation no longer exists. */
@@ -127,7 +125,7 @@ export function OperationsTable({ operations, accounts, compact = false, onPrevi
         <CoverageBadge label="Net result" status={op.netResultUsd === null ? 'unavailable' : 'partial'} reasons={op.coverage} />}</td>
       {!compact && <td className="numeric operation-unrealized"><Unrealized operation={op} zone={zone} /></td>}
     </tr>{open && <tr id={`operation-${op.id}`}><td colSpan={compact ? 4 : 10} className="operation-expanded">
-      {!compact && <p className="operation-play"><span>Play</span><PlayCell operation={op} onOpenPlay={onOpenPlay} opening={opening} onJournal={onPreview} /></p>}
+      {!compact && <p className="operation-play"><span>Play</span><PlayCell operation={op} onOpenPlay={onOpenPlay} onJournal={onPreview} /></p>}
       {api.tradingMode !== 'paper' && onPreview && (compact || !journals(op)) && <button className="text-action" aria-label={`Inspect ${op.contractId} retrospective eligibility`} onClick={() => onPreview(op)}>Inspect retrospective eligibility</button>}
       <p className="workspace-scope-note operation-details">Entered {op.totalEnteredQuantity === null ? 'unknown' : amount(op.totalEnteredQuantity)} · Exited {op.totalExitedQuantity === null ? 'unknown' : amount(op.totalExitedQuantity)} · Remaining {op.openQuantity === null ? 'unknown' : amount(op.openQuantity)}</p>
       {op.tradingMode !== 'paper' && <dl className="operation-funding-summary">

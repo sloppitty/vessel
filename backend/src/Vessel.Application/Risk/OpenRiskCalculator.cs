@@ -22,7 +22,7 @@ public sealed record RiskExecution(OrderLinkRole Role, string? EntryId, string? 
 /// quantity of its own retained executions. Open risk reads it only for a stop that has executed, to know what that stop
 /// still rests for; it never derives a resting quantity from the plan.
 /// </summary>
-public sealed record RiskOrder(string EntryId, string LevelId, string Status, decimal OriginalSize, decimal RemainingSize,
+public sealed record RiskOrder(string EntryId, string LevelId, string Status, decimal? OriginalSize, decimal? RemainingSize,
     bool IsPositionTpsl, decimal Executed);
 
 /// <summary>
@@ -181,9 +181,9 @@ public static class OpenRiskCalculator
     /// <summary>
     /// What an executed stop still rests for: the remaining size of each linked order that is open or triggered. A filled,
     /// cancelled or rejected order rests for nothing; a replacement order counts for its own remaining size. Null when the
-    /// orders do not say: none is known, a status is unrecognized, a size is out of range, a live order rests for nothing,
-    /// is a whole-position TP/SL without a fixed size, or has executed other than what its retained executions show, or a
-    /// filled order still reports a remaining size.
+    /// orders do not say: none is known, a status is unrecognized, a size is out of range, a live order's size is unreported,
+    /// it rests for nothing, is a whole-position TP/SL without a fixed size, or has executed other than what its retained
+    /// executions show, or a filled order still reports a remaining size.
     /// </summary>
     private static Ratio? StillRests(IReadOnlyList<RiskOrder> orders, string entryId, string levelId)
     {
@@ -192,17 +192,21 @@ public static class OpenRiskCalculator
         var rests = Ratio.Zero;
         foreach (var order in own)
         {
-            var original = Ratio.From(order.OriginalSize);
-            var left = Ratio.From(order.RemainingSize);
-            if (left.Sign < 0 || left > original) return null;
+            if (order.OriginalSize is { } reported && order.RemainingSize is { } remaining &&
+                (remaining < 0m || remaining > reported)) return null;
             switch (order.Status)
             {
                 case "open" or "triggered":
+                    // A size the venue did not report leaves what a live order still rests for unknown. A filled, cancelled
+                    // or rejected order rests for nothing whatever its size, so only a live one needs it.
+                    if (order.OriginalSize is not { } originalSize || order.RemainingSize is not { } remainingSize) return null;
+                    var original = Ratio.From(originalSize);
+                    var left = Ratio.From(remainingSize);
                     if (order.IsPositionTpsl || left.Sign == 0 || original - left != Ratio.From(order.Executed)) return null;
                     rests += left;
                     break;
                 case "filled":
-                    if (left.Sign != 0) return null;
+                    if (order.RemainingSize is { } unfilled && unfilled != 0m) return null;
                     break;
                 case "canceled" or "rejected":
                     break;

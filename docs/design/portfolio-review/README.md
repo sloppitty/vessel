@@ -54,6 +54,13 @@ visible and prioritizes name, Play count and P&L in the breakdown.
 
 ## Working preview
 
+Removed in December 2026: the real Review page replaced this mock, so
+`frontend/review-proposal.html`, `frontend/src/design/portfolio-review/`,
+`scripts/review-proposal-smoke.cjs` and the mock-only `pr-*` styles were
+deleted. This section and "Verification and captures" record the mock as it
+was; its code remains in git history. `scripts/review-smoke.cjs` smokes the
+real Review page.
+
 The separate Vite entry is `frontend/review-proposal.html`, with code in
 `frontend/src/design/portfolio-review/`. It does not change the authenticated
 application, navigation, APIs, database, or existing disposable Play prototype.

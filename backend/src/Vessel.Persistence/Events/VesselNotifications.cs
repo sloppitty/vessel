@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Vessel.Application.Events;
 
 namespace Vessel.Persistence.Events;
@@ -17,8 +16,8 @@ public static class VesselNotifications
 {
     /// <summary>Every appended event. The payload names the owner, the event and its type, nothing else.</summary>
     public const string Events = "events";
-    /// <summary>Monitor requests. The payload is the <see cref="MonitorAccountCommand"/> as JSON.</summary>
-    public const string MonitorCommands = "commands.monitor";
+    /// <summary>An accepted Check: wakes the monitor scheduler. No payload; the pending row in <c>monitor_accounts</c> is the request.</summary>
+    public const string MonitorWake = "monitor.wake";
 
     /// <summary>The SQL expression of a channel name; <c>@channel</c> is the logical name.</summary>
     public const string ChannelSql = "left('vessel.' || @channel || ':' || current_schema(), 63)";
@@ -35,17 +34,10 @@ public static class VesselNotifications
             Guid.TryParseExact(parts[1], "D", out eventId) && VesselEventValues.Types.Contains(type);
     }
 
-    public static string CommandPayload(MonitorAccountCommand command) => JsonSerializer.Serialize(command, VesselEventJson.Options);
-
-    public static MonitorAccountCommand? ParseCommand(string payload)
-    {
-        try { return JsonSerializer.Deserialize<MonitorAccountCommand>(payload, VesselEventJson.Options); }
-        catch (JsonException) { return null; }
-    }
 }
 
 /// <summary>
-/// The outbox: each staged event or command becomes a <c>pg_notify</c> on the unit's transaction. Nothing is sent
+/// The outbox: each staged event or monitor wake becomes a <c>pg_notify</c> on the unit's transaction. Nothing is sent
 /// after commit; PostgreSQL delivers the notifications with it, or drops them with a rollback or savepoint rollback.
 /// </summary>
 internal sealed class PostgresNotificationOutbox(VesselDbContext db) : IVesselEventOutbox
@@ -53,12 +45,8 @@ internal sealed class PostgresNotificationOutbox(VesselDbContext db) : IVesselEv
     public Task StageAsync(VesselEvent message, CancellationToken cancellationToken) =>
         NotifyAsync(VesselNotifications.Events, VesselNotifications.EventPayload(message), cancellationToken);
 
-    public Task StageAsync(MonitorAccountCommand command, CancellationToken cancellationToken) =>
-        NotifyAsync(VesselNotifications.MonitorCommands, VesselNotifications.CommandPayload(command), cancellationToken);
-
-    public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public void Reset() { }
+    public Task StageMonitorWakeAsync(CancellationToken cancellationToken) =>
+        NotifyAsync(VesselNotifications.MonitorWake, "", cancellationToken);
 
     private Task<int> NotifyAsync(string channel, string payload, CancellationToken cancellationToken) =>
         VesselEventSql.ExecuteAsync(db, $"SELECT pg_notify({VesselNotifications.ChannelSql}, @payload)", cancellationToken,

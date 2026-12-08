@@ -12,7 +12,7 @@ a terminal Play. Retrospective Plays are created Closed after the owner
 confirms eligible imported facts; they do not manufacture a Planned transition.
 Structured review and all later review amendments preserve frozen plans.
 
-Execution/link/plan mutations now serialize through account, execution advisory
+Execution/link/plan mutations now serialize through the account row
 and Play locks. Fresh plan/fill checks happen under those locks. This protects
 terminal links and filled or linked plan references from stale concurrent
 changes. The existing sync operation still holds its account transaction while
@@ -310,7 +310,8 @@ Unresolved with the reasons `shared-close` and `flip`.
     and the 20-decided window are unchanged.
 - **Events.** No new event type. Transitions emit the existing `play.opened`
   and `play.closed`. The `play.closed` data uses the allocated quantities
-  and fees, with `closedPnlUsd` null for a Play with an allocated fill. An
+  and fees, with `closedPnlUsd` null for a Play with an allocated fill (the
+  execution totals' `closedPnlUsd` is null too, since December 2026). An
   allocation that changes no status emits nothing, as manual corrections do.
 - **Unchanged.** The automatic matcher, order retention, Activity operations
   (venue position facts, not Plays), the monitor's position comparison and

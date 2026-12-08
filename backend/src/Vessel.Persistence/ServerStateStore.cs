@@ -4,7 +4,7 @@ using Vessel.Application.Venues;
 
 namespace Vessel.Persistence;
 
-public sealed class ServerStateStore(NpgsqlDataSource data, MonitorDeployments deployments) : IServerStateStore
+public sealed class ServerStateStore(NpgsqlDataSource data) : IServerStateStore
 {
     public async Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct)
     {
@@ -37,20 +37,16 @@ public sealed class ServerStateStore(NpgsqlDataSource data, MonitorDeployments d
 
     public async Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct)
     {
-        // Only deployments configured to run the monitor can make monitor health green.
+        // Only the monitor module's scheduler writes this table, so any deployment that runs it counts.
         await using var command = data.CreateCommand("""
-            SELECT deployment, seen_at FROM server_monitor_heartbeats
-            WHERE deployment = ANY(@deployments) ORDER BY seen_at DESC LIMIT 1
+            SELECT deployment, seen_at FROM server_monitor_heartbeats ORDER BY seen_at DESC LIMIT 1
             """);
-        command.Parameters.AddWithValue("deployments", deployments.Ids.ToArray());
         await using var rows = await command.ExecuteReaderAsync(ct);
         return await rows.ReadAsync(ct) ? new(rows.GetString(0), rows.GetFieldValue<DateTimeOffset>(1)) : null;
     }
 
     public async Task RecordHeartbeatAsync(string deployment, DateTimeOffset now, CancellationToken ct)
     {
-        if (!deployments.Ids.Contains(deployment, StringComparer.Ordinal))
-            throw new InvalidOperationException("Only a configured monitor deployment can record monitor health.");
         await using var command = data.CreateCommand("""
             INSERT INTO server_monitor_heartbeats (deployment, seen_at) VALUES (@deployment, @now)
             ON CONFLICT (deployment) DO UPDATE SET seen_at = GREATEST(server_monitor_heartbeats.seen_at, EXCLUDED.seen_at)

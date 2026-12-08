@@ -22,7 +22,7 @@ October 18, 2026; transport replaced November 20, 2026 (issue #99). Developer an
 ## Overview and principles
 
 - **PostgreSQL is the record.** Events, each subscription's progress and receipts, pending monitor requests, leases and discrepancies live in PostgreSQL. Everything can be rebuilt from it.
-- **PostgreSQL is the transport too (issue #99).** A `pg_notify` staged in the appending transaction wakes the listening workers, and only if the commit succeeds. A notification is a hint: losing it, or the listening connection, costs latency, not data; subscribers catch up from PostgreSQL and pending monitor requests are found again in `monitor_accounts`. There is no broker; RabbitMQ and Wolverine were removed in 0.4.3.
+- **PostgreSQL is the transport too (issue #99).** A `pg_notify` staged in the appending transaction wakes the listening workers, and only if the commit succeeds. A notification is a hint: losing it, or the listening connection, costs latency, not data; subscribers catch up from PostgreSQL and pending monitor requests are found again in `monitor_accounts`. There is no broker; RabbitMQ and Wolverine were removed in 0.4.4 (0.4.3 was tagged but never published).
 - **Publishers never know subscribers.** An event is written once in the business transaction and notified once, with its owner, ID and type. No per-subscriber rows, no consumer list, no producer republish.
 - **Each subscriber owns its subscription:** filter, receipts, retries and recovery.
 - **Domain and Application are free of the transport.** The `pg_notify` outbox is in Persistence and the listening host code in `Vessel.Messaging`; `ArchitectureTests` enforces the project references and that no project references a broker package.
@@ -35,7 +35,7 @@ flowchart LR
     Browser["Browser<br/>REST + SSE"] --> Web["web (nginx)"]
     Web --> Api["api<br/>Vessel.Api"]
     Api -->|"unit of work: change + event + pg_notify"| Pg[("PostgreSQL<br/>the record and the wake-ups")]
-    Pg -->|"LISTEN vessel.commands.monitor"| Worker["worker<br/>Vessel.Worker, monitor module"]
+    Pg -->|"LISTEN vessel.monitor.wake"| Worker["worker<br/>Vessel.Worker, monitor module"]
     Worker -->|"read and write, pg_notify in the unit"| Pg
     Pg -->|"LISTEN vessel.events"| Hub["worker-notifications<br/>notifications module"]
     Worker -->|"read-only checks, outside DB locks"| Venues["Venues<br/>Hyperliquid, Lighter, RISEx"]
@@ -72,12 +72,12 @@ Arrows point to what a project references. `backend/tests/Vessel.Unit.Tests/Arch
 | Project | Messaging and monitor parts |
 |---|---|
 | `Vessel.Domain` | `Monitoring/MonitorAccount` (admission, leases, state and `StateRevision`), `MonitorExitWatch`, `PlayDiscrepancy`, `DiscrepancyLifecycle` |
-| `Vessel.Application` | Ports: `IUnitOfWork`, `IUnitOfWorkParticipant`, `IVesselEventSink`, `IVesselEventReader`, `IMonitorCommandSink`, `IVesselEventSubscriber`, `IVesselCommandHandler<T>`. Contracts: `VesselEvent`, `VesselEventDraft`, `VesselEventCursor`, `VesselEventValues.Types`, `MonitorAccountCommand`. Use cases: `MonitorCoordinator`, `MonitorDiscrepancyService`, `MonitorCommandHandler`, `MonitorOptions`; `Venues/OrderMechanics` |
+| `Vessel.Application` | Ports: `IUnitOfWork`, `IUnitOfWorkParticipant`, `IVesselEventSink`, `IVesselEventReader`, `IMonitorWakeSignal`, `IMonitorWakeup`, `IVesselEventSubscriber`. Contracts: `VesselEvent`, `VesselEventDraft`, `VesselEventCursor`, `VesselEventValues.Types`. Use cases: `MonitorCoordinator`, `MonitorDiscrepancyService`, `MonitorOptions`; `Venues/OrderMechanics` |
 | `Vessel.Persistence` | `UnitOfWork`; `Events/`: `VesselEventStore` (sink, cursor, dedup), `VesselEventMutationCapture`, `VesselEventHistory` (reader), `EventRetention`, `EventStreamEpoch`, `IVesselEventOutbox`, `VesselNotifications` (channels, payloads and the `pg_notify` outbox); `Events/Subscriptions/`: `EventSubscription`, `EventSubscriptionLimits`, `TopicFilter`, `EventDispatcher`, `EventCatchUp`, `EventSubscriptionRegistry`, `EventReceiptAdmin`; `MonitorStore`, `MonitorDiscrepancyStore`, `OwnerScopeFactory`, `ServerStateStore`, `SystemMonitorStore`, `SystemEventSubscriptionStore` (registered by `AddVesselPersistence`) |
 | `Vessel.Infrastructure` | `ApplicationServices.AddVesselMonitoring` (monitor use cases and `Vessel:Monitor`, shared by the API and the monitor worker), `Monitoring/MonitorRunExecutor` (lease renewal through fresh scopes), `MonitorRunLog` |
-| `Vessel.Messaging` | `MessagingSettings`, `MessagingHosting` (`AddVesselMessaging`), `PostgresNotificationListener`, `EventSubscriptionListener`, `MessagingProvisioning`, `MessagingCommands` (offline CLI), `SubscriptionMaintenanceService`; `Modules/`: `IVesselModule`, `INotificationHandler`, `VesselModuleRegistry`, `Monitor/`, `Notifications/`, `Verification/` |
+| `Vessel.Messaging` | `MessagingSettings`, `MessagingHosting` (`AddVesselMessaging`), `PostgresNotificationListener`, `EventSubscriptionListener`, `MessagingProvisioning`, `MessagingCommands` (offline CLI), `SubscriptionMaintenanceService`; `Modules/`: `IVesselModule`, `INotificationHandler`, `VesselModuleRegistry`, `Monitor/` (`MonitorModule`, `MonitorWakeListener`), `Notifications/`, `Verification/` |
 | `Vessel.Identity` | `IdentityOwnerDirectory`, cookie-session principal validity and offline administration; its own context/schema, no journal-table access |
-| `Vessel.Worker` | `WorkerHost`, `WorkerSettings`, `WorkerModules`, `MonitorScheduler`, `MonitorWakeup`, `NotificationHeartbeat`, `NotificationRetentionService` |
+| `Vessel.Worker` | `WorkerHost`, `WorkerSettings`, `WorkerModules`, `MonitorScheduler`, `MonitorWakeup`, `HeartbeatFile` (the health file every module writes), `NotificationHeartbeat`, `NotificationRetentionService` |
 | `Vessel.Api` | `AddVesselMessaging("api")`, offline command dispatch, `VesselEventEndpoints`, `MonitorEndpoints` |
 
 Subscription definitions (`EventSubscription`) live in Persistence because the dispatcher, catch-up and registry use them; module descriptors live in Messaging; business handlers implement Application ports.
@@ -92,7 +92,7 @@ Subscription definitions (`EventSubscription`) live in Persistence because the d
 - **Failures poison the unit.** Once a participant throws, the unit rolls back even if a caller catches the exception. Do not wrap participating calls in catch-and-continue blocks; only non-participating work (a venue HTTP read) can be handled and recorded, and then a new unit records it.
 - **Commit.** After the operation, the final save and every participant's `BeforeCommitAsync`, the commit runs with `CancellationToken.None`: cancellation is honoured up to the commit, never halfway through it.
 - **Rollback.** A rollback failure never replaces the original exception; it is attached under the exception data key `Vessel.UnitOfWork.RollbackError` and the scope becomes unusable.
-- **Events and their notifications are staged before commit and delivered with it.** `VesselEventStore` is a participant: `BeforeCommitAsync` sequences and inserts events and stages a `pg_notify` for each (and for each monitor command) on the same transaction, through `IVesselEventOutbox`. PostgreSQL delivers the notifications only when that transaction commits, and drops them with a rollback or a savepoint rollback. Nothing is sent after commit; `AfterCommitAsync` only resets the buffers. `RollbackAsync` discards every buffered event and command.
+- **Events and their notifications are staged before commit and delivered with it.** `VesselEventStore` is a participant: `BeforeCommitAsync` sequences and inserts events and stages a `pg_notify` for each (and one monitor wake when a Check was accepted) on the same transaction, through `IVesselEventOutbox`. PostgreSQL delivers the notifications only when that transaction commits, and drops them with a rollback or a savepoint rollback. Nothing is sent after commit; `AfterCommitAsync` only resets the buffers. `RollbackAsync` discards every buffered event and the wake.
 - **No object I/O inside a transaction.** `IUnitOfWork.IsActive` is true while a unit runs in the scope (including a dispatcher savepoint) and for any EF, explicitly enlisted or ambient `System.Transactions` transaction. Evidence upload, deletion and Play deletion call `RequireOutermost` and refuse before touching storage, because a rollback cannot undo it. The same applies to any network call.
 - **`IsolateAsync` is the dispatcher's savepoint.** `UnitOfWork.IsolateAsync` (internal) runs a subscription handler and saves its effects in a savepoint. On failure it rolls back to the savepoint, clears tracked entities and every participant's buffered state, and keeps the unit and its row locks, so the dispatcher can record the attempt in the same transaction. Call it before any other buffered participant write in the unit, since that state is discarded too. Only the dispatcher uses it.
 
@@ -136,7 +136,7 @@ Subscription definitions (`EventSubscription`) live in Persistence because the d
 | `monitor.run-completed` | `MonitorCoordinator`, owner Check finished | `info` | `monitor-run:{accountId}:{requestId}` |
 | `credential.expiring` | `MonitorCoordinator`, token expires within 14 days | `warning` | `credential:{accountId}:{credentialRevision}:expiring` |
 
-Field-level payloads and the decision history are in the [plan's event contract](play-monitor-plan.md#event-contract). Golden JSON for the lifecycle producers is checked by `VesselEventGoldenTests`.
+Field-level payloads and the decision history are in the [plan's event contract](play-monitor-plan.md#event-contract). The lifecycle producers' data are typed records built in Application (`Events/VesselEventPayloads.cs`); the store only serializes them. Golden JSON for the lifecycle producers is checked by `VesselEventGoldenTests` against the database and, byte for byte, by `VesselEventPayloadTests`.
 
 ### Writing events
 
@@ -156,11 +156,11 @@ Field-level payloads and the decision history are in the [plan's event contract]
 | Channel | Payload | Staged by | Listened by |
 |---|---|---|---|
 | `vessel.events:<schema>` | `<ownerId> <eventId> <type>` (UUIDs as `D`) | every appended event | every host that runs a subscription |
-| `vessel.commands.monitor:<schema>` | `MonitorAccountCommand` as JSON | `IMonitorCommandSink.EnqueueAsync` (API Check) | hosts that run the `monitor` module |
+| `vessel.monitor.wake:<schema>` | none (empty) | `IMonitorWakeSignal.WakeOnCommitAsync` (accepted Check) | hosts that run the `monitor` module |
 
 `<schema>` is `current_schema()` of the connection, and the whole name is cut to PostgreSQL's 63-character identifier limit. Journals in separate schemas of one database (tests, or two installations) never wake each other. Publisher and listener must therefore use the same connection string. A payload is at most a few hundred bytes, far below PostgreSQL's 8,000-byte limit.
 
-`PostgresNotificationListener`, a hosted service registered by `AddVesselMessaging` only when the host runs a subscription or consumes a command (never the API), opens **one dedicated, unpooled connection** (application name `vessel-listen-<deployment>`), resolves each channel name in SQL, `LISTEN`s, and then waits for notifications. Each channel has a bounded in-memory queue (10,000 payloads) and one consumer, so payloads of one channel are handled one at a time and in order; a full queue drops the wake-up with a warning, and catch-up covers it. An idle connection is checked with `SELECT 1` every 15 seconds. When the connection fails, the listener logs one warning with the exception type, waits 1 second (doubling to 30 seconds, reset after a successful `LISTEN`) and connects again; nothing it missed is lost, because catch-up and the scheduler read PostgreSQL.
+`PostgresNotificationListener`, a hosted service registered by `AddVesselMessaging` only when the host runs a subscription or the monitor module (never the API), opens **one dedicated, unpooled connection** (application name `vessel-listen-<deployment>`), resolves each channel name in SQL, `LISTEN`s, and then waits for notifications. Each channel has a bounded in-memory queue (10,000 payloads) and one consumer, so payloads of one channel are handled one at a time and in order; a full queue drops the wake-up with a warning, and catch-up covers it. An idle connection is checked with `SELECT 1` every 15 seconds. When the connection fails, the listener logs one warning with the exception type, waits 1 second (doubling to 30 seconds, reset after a successful `LISTEN`) and connects again; nothing it missed is lost, because catch-up and the scheduler read PostgreSQL.
 
 `LISTEN/NOTIFY` does not pass through a transaction-pooling proxy such as PgBouncer in `transaction` mode: the listener's session would not keep its `LISTEN`. Behind one, delivery degrades to catch-up. The Compose deployment connects directly.
 
@@ -243,7 +243,7 @@ Live delivery (`EventSubscriptionListener`) reads the notification's owner, even
 
 Every host that runs the subscription hears every notification, replicas included. They serialize on the receipt row lock (live delivery waits for it), and all but the first answer `AlreadySettled`. `DispatchResult.DeadLetter` keeps its name and now only selects the outcomes that are logged.
 
-Suspended owners' live events are skipped without handling or a receipt; catch-up resumes after restore. Unknown owners are logged and dropped. Directory failures are logged and left to catch-up. Commands have no receipts: `MonitorCommandListener` validates the payload, IDs and directory status (suspended and unknown owners are logged and dropped), then `MonitorCommandHandler` wakes the scheduler if `monitor_accounts` holds the matching pending request. Duplicates and late commands do nothing.
+Suspended owners' live events are skipped without handling or a receipt; catch-up resumes after restore. Unknown owners are logged and dropped. Directory failures are logged and left to catch-up. Monitor wakes have no receipts and no payload: `MonitorWakeListener` only wakes the scheduler, whose pass finds pending requests in `monitor_accounts` and skips suspended and unknown owners before it claims anything. Duplicate and late wakes cost at most one extra pass.
 
 ### Retries and catch-up
 
@@ -288,14 +288,12 @@ In effect, age decides: a slow subscription never extends retention beyond the w
 public interface IVesselModule
 {
     string Name { get; }                                  // also the default deployment
-    IReadOnlyList<CommandQueue> Commands { get; }         // channels commands.{Name} this module consumes
     IReadOnlyList<EventSubscription> Subscriptions { get; }
     void AddRunningServices(IServiceCollection services, IConfiguration configuration);
 }
-public sealed record CommandQueue(string Name, Type MessageType, Type? Handler = null);   // Handler: an INotificationHandler
 ```
 
-Any host can stage a module's commands through the outbox. Only a host that runs the module calls `AddRunningServices` and listens on its channels: `events` when it runs a subscription, `commands.{Name}` for each command it consumes. `VesselModuleRegistry.From` is the explicit list of compiled-in modules: `MonitorModule` (command `monitor`, no subscription), `NotificationsModule` (subscription `notifications`, filter `#`, the Notification Hub; see [Notification Hub](#notification-hub)) and, only with `Vessel:Messaging:Verification=true`, `VerificationModule` (subscription `verification`, filter `#`, a no-op handler whose receipts are the evidence). There is no plugin discovery. The registry refuses invalid or duplicate module names, the name `api`, duplicate subscription names, a subscription owned by another module, and duplicate command names or message types.
+Only a host that runs a module calls `AddRunningServices` and listens on its channels: `events` when it runs a subscription, `monitor.wake` when it runs the monitor. `VesselModuleRegistry.From` is the explicit list of compiled-in modules: `MonitorModule` (wake-ups only, no subscription), `NotificationsModule` (subscription `notifications`, filter `#`, the Notification Hub; see [Notification Hub](#notification-hub)) and, only with `Vessel:Messaging:Verification=true`, `VerificationModule` (subscription `verification`, filter `#`, a no-op handler whose receipts are the evidence). There is no plugin discovery. The registry refuses invalid or duplicate module names, the name `api`, duplicate subscription names and a subscription owned by another module.
 
 ### Add an event subscription
 
@@ -316,11 +314,11 @@ Any host can stage a module's commands through the outbox. Only a host that runs
 Example: the `notifications` module (`NotificationsModule`), which follows these steps.
 
 1. **Module class** in `backend/src/Vessel.Messaging/Modules/Notifications/NotificationsModule.cs` implementing `IVesselModule`, with `Name = "notifications"` (1–48 characters, lowercase letter first, letters, digits and `-`; not `api`).
-2. **Commands.** Each `CommandQueue(name, messageType, handlerType)` gets the channel `vessel.commands.<name>:<schema>`. Write the handler like `MonitorCommandListener`, an `INotificationHandler`: parse the payload, check required IDs and `IJournalOwnerDirectory.StatusAsync(command.OwnerId)`: Active gets an owner scope, Suspended and Unknown are logged by ID and dropped, then resolve an Application `IVesselCommandHandler<T>`. Keep the durable work in PostgreSQL; the command is a hand-off. Publishing a new command type also needs a staging path: `IVesselEventOutbox` (Persistence) currently stages only `VesselEvent` and `MonitorAccountCommand`, so add an overload there, in `PostgresNotificationOutbox` (with its channel in `VesselNotifications`) and in provisioning's `NoPublication`, plus an Application sink port like `IMonitorCommandSink`.
+2. **No commands.** There is no command framework: keep requests as rows in PostgreSQL that a worker loop finds. If such a loop needs an early start, follow the monitor wake (`IMonitorWakeSignal`, `IVesselEventOutbox.StageMonitorWakeAsync`, `MonitorWakeListener`): a payload-less `pg_notify` staged on commit, with every check done by the loop it wakes.
 3. **Subscriptions** as in the previous section.
 4. **Services.** Handlers and scoped services in `AddRunningServices`; worker-only hosted services (schedulers, senders) as a new `case` in `WorkerModules.AddHostedServices` (`backend/src/Vessel.Worker/Program.cs`).
 5. **Registry.** Add the module to `VesselModuleRegistry.From`.
-6. **Schema.** Business tables come from an EF migration in `Vessel.Persistence`, applied only by `migrate`. Nothing else is provisioned per deployment. If the operator sets `Vessel:Messaging:Deployments` (heartbeat health), add the new deployment there on the API and workers.
+6. **Schema.** Business tables come from an EF migration in `Vessel.Persistence`, applied only by `migrate`. Nothing else is provisioned per deployment.
 7. **Compose service**, same image:
 
    ```yaml
@@ -341,7 +339,7 @@ Example: the `notifications` module (`NotificationsModule`), which follows these
    ```
 
    `/app/worker-health` chooses its heartbeat file by the first module: the notifications module's file for `notifications`, otherwise the monitor scheduler's. Another module must write its own heartbeat (an `IMaintenanceHeartbeat`, which `SubscriptionMaintenanceService` calls after each pass in which every catch-up succeeded) and extend the script, or disable the healthcheck as the release check's `verifier` does. Mount the credential key ring only if the module decrypts venue tokens. The worker opens one more PostgreSQL connection to listen; size `max_connections` for it.
-8. **Tests:** registry consistency; a `WorkerHostTests`-style startup test (unknown module, the listening connection); an unknown-owner command test plus active/suspended-owner cases; subscription tests; `docker compose config` for the new service; release verification if the service ships.
+8. **Tests:** registry consistency; a `WorkerHostTests`-style startup test (unknown module, the listening connection); active/suspended/unknown-owner cases for its work; subscription tests; `docker compose config` for the new service; release verification if the service ships.
 9. **Document** it in `deploy/README.md`, the Compose comments and here.
 
 ### Add an event type
@@ -369,7 +367,7 @@ Replicas of one deployment each hold a listening connection and share its heartb
 flowchart TB
     subgraph Image["One image: skorcius/vessel:api-x.y.z"]
         ApiDep["api deployment<br/>Vessel.Api, no modules<br/>stages pg_notify, listens to nothing"]
-        MonDep["worker, deployment monitor<br/>Modules = monitor, N replicas<br/>LISTEN vessel.commands.monitor"]
+        MonDep["worker, deployment monitor<br/>Modules = monitor, N replicas<br/>LISTEN vessel.monitor.wake"]
         VerDep["verifier, deployment verification<br/>release checks only<br/>LISTEN vessel.events"]
         NotDep["worker-notifications<br/>Modules = notifications<br/>LISTEN vessel.events"]
     end
@@ -384,7 +382,7 @@ flowchart TB
 
 ### Scheduler, leases and fencing
 
-`MonitorScheduler` (monitor module) ticks every 30 s, or early when `MonitorWakeup` is signalled by an accepted command (coalesced to one extra pass):
+`MonitorScheduler` (monitor module) ticks every 30 s, or early when `MonitorWakeup` is signalled by a `monitor.wake` notification (coalesced to one extra pass):
 
 1. System-store candidate discovery pages account/owner IDs and excludes server-wide venue deadlines. Active owners get fresh assigned scopes for `MonitorCoordinator.DiscoverAsync`; one owner's directory, discovery or claim error does not abort later owners. It starts/idles/reschedules accounts, ends expired watches and settles disabled/source-less work as `superseded`.
 2. `ISystemMonitorStore.DueCandidatesAsync` pages due rows across owners (`NextRunAtUtc` reached or a pending request, no live lease, not behind a server-wide venue deadline) in (due, owner, account) order without locks. Pages omit no due row, so the keyset continuation never passes unexamined work; it persists across ticks within a bounded scan cycle that only considers work due by the cycle's start, then wraps, so accounts skipped during a cycle are revisited and recurring work cannot starve them. A tick reads at most 10 pages of 100 and resumes on the next tick; owners at capacity are skipped in memory for the rest of the tick. Background admission claims each candidate in its own owner-scoped transaction with `SKIP LOCKED`, in account-then-monitor order, so one blocked account does not stall later owners. API admission still waits. A venue found full is skipped for the rest of this tick.
@@ -400,9 +398,9 @@ flowchart TB
 5. Every write of results checks `Owns(generation, holder)` under the account lock. A worker that lost its lease cannot apply late results; an expired lease is recovered by the next claim.
 6. After a productive discovery/claim pass, the scheduler writes its deployment heartbeat; it never depends on a user being present. `MonitorLease.OwnerId` fixes the owner of execution/renewal scopes.
 
-### Command listener
+### Monitor wake
 
-The channel `vessel.commands.monitor` carries `MonitorAccountCommand(RequestId, AccountId, OwnerId, Trigger)` (the plan's `RunAccountMonitor`) as JSON. The API stages the notification in the same transaction that records the pending request in `monitor_accounts`, so the durable request row is the command and the notification only wakes the worker. The listener validates the owner and IDs and wakes the scheduler for a matching pending request. It never reads a venue. A lost notification costs at most one 30-second tick.
+The plan's `RunAccountMonitor` is the pending request row in `monitor_accounts` (request ID, trigger, `ManualState = pending`), written by an accepted Check. The same transaction stages an empty `pg_notify` on `vessel.monitor.wake`, which PostgreSQL delivers only with the commit. `MonitorWakeListener` reads nothing and only wakes the scheduler; the scheduler pass finds the row, rechecks the owner's status, and claims it under the account lock, so the request ID alone de-duplicates. It never reads a venue. A lost notification costs at most one 30-second tick. (Until this change the notification carried a JSON `MonitorAccountCommand` that a listener validated before the same wake; the scheduler already repeated every check.)
 
 ### Maintenance
 
@@ -412,7 +410,7 @@ The channel `vessel.commands.monitor` carries `MonitorAccountCommand(RequestId, 
 
 - After each productive pass the monitor scheduler writes `<unix seconds> <timeout seconds>` to `Vessel:Monitor:HeartbeatFile` (written to a temporary file, then moved) and upserts `server_monitor_heartbeats(deployment, seen_at)` through `IServerStateStore`. If either fails, it deletes the file and the pass fails.
 - `/app/worker-health` passes when the file is readable, has two numeric fields and its age is between 0 and the timeout it records.
-- The API reports `workerOnline` when a monitor deployment heartbeat is at most `Vessel:Monitor:HeartbeatTimeout` old. It filters deployments using its own module map, so a non-monitor worker cannot make monitor health green. API and worker hosts must have identical `Vessel:Messaging:Deployments`.
+- The API reports `workerOnline` when a monitor deployment heartbeat is at most `Vessel:Monitor:HeartbeatTimeout` old. Only the monitor scheduler writes `server_monitor_heartbeats`, so any deployment that runs the monitor counts and a non-monitor worker cannot make monitor health green; no host lists the deployments.
 - Logs carry IDs and exception type names, never payloads, venue messages or secrets.
 
 ### Stale worker exit (issue #105)
@@ -421,7 +419,7 @@ The health check only marks a container unhealthy, and Compose never restarts an
 
 - **Progress** is the moment a module writes its heartbeat (`WorkerProgress`): the monitor scheduler after a productive pass, the notifications maintenance after a productive catch-up pass, the paper scheduler after a tick. The paper scheduler also counts each finished candle read inside a tick, failed or not, because one tick reads one window after another. Before the first heartbeat, time counts from the watchdog's start, which comes after every other hosted service has started. Modules without a heartbeat (`verification`) are not watched.
 - **Limit**: `Vessel:Worker:StaleExitAfter` (default `00:10:00`, 2 minutes to 2 hours), never less than the module's own heartbeat timeout, so the container is reported unhealthy first. The watchdog checks every 30 seconds, so the exit comes between the limit and the limit plus 30 seconds.
-- **Why 10 minutes.** A module's normal gap is 30 seconds: the monitor scheduler tick (`MonitorOptions.SchedulerTick`), the catch-up interval (`EventSubscriptionLimits.CatchUpInterval`) and the paper tick (`Vessel:Paper:SchedulerTickSeconds`). The longest legitimate wait inside one step is 20 seconds: a venue read at its whole-read deadline (`BoundedJsonHttp.Deadline`, the same as the venue `HttpClient` timeout), or a monitor claim waiting for the `vessel-venue-budget:{venue}` advisory lock, which the paper worker holds over at most one such read. The other waits do not block a loop: a venue at its machine-wide capacity or behind a venue deadline (at most 1 hour) is skipped for the tick, not waited for; monitor runs, backfill pages (five reads of 20 seconds) and funding reads run on leases outside the scheduler tick, which never awaits them; venue reads never run inside a transaction or lock (Refresh and Check read under a lease, credential verification outside the lock), so a database lock is held only by a short unit; the paper worker's per-Play cadence (60 minutes by default) only decides which Plays are due, and its tick still writes a heartbeat every 30 seconds. 10 minutes is 20 normal gaps and 30 back-to-back 20-second waits. The longest configurable heartbeat timeout is 10 minutes for monitor and notifications and 15 minutes for paper; the limit follows it when it is longer.
+- **Why 10 minutes.** A module's normal gap is 30 seconds: the monitor scheduler tick (`MonitorOptions.SchedulerTick`), the catch-up interval (`EventSubscriptionLimits.CatchUpInterval`) and the paper tick (`Vessel:Paper:SchedulerTickSeconds`). The longest legitimate wait inside one step is 20 seconds: a venue read at its whole-read deadline (`BoundedJsonHttp.Deadline`, the same as the venue `HttpClient` timeout). Monitor claims never wait on the paper worker's candle read, which counts as one used venue slot (`vessel-venue-paper-read:{venue}`). The other waits do not block a loop: a venue at its machine-wide capacity or behind a venue deadline (at most 1 hour) is skipped for the tick, not waited for; monitor runs, backfill pages (five reads of 20 seconds) and funding reads run on leases outside the scheduler tick, which never awaits them; venue reads never run inside a transaction or lock (Refresh and Check read under a lease, credential verification outside the lock), so a database lock is held only by a short unit; the paper worker's per-Play cadence (60 minutes by default) only decides which Plays are due, and its tick still writes a heartbeat every 30 seconds. 10 minutes is 20 normal gaps and 30 back-to-back 20-second waits. The longest configurable heartbeat timeout is 10 minutes for monitor and notifications and 15 minutes for paper; the limit follows it when it is longer.
 - **Outages.** A module's heartbeat also stops when every owner's work fails, for example while PostgreSQL is unreachable. The worker then exits after the limit and restarts; at start it reads the schema, fails while the database is away, exits with code 1 and is restarted by Compose with its growing delay until the database returns. A lost listening connection does not stop the heartbeat: the listener reconnects on its own (see [Without a broker](#without-a-broker-issue-99)).
 
 ### Without a broker (issue #99)
@@ -450,7 +448,7 @@ sequenceDiagram
     participant Run as MonitorCoordinator
     participant Venue
     Browser->>Api: POST /api/accounts/{id}/monitor/run
-    Api->>Pg: lock account and monitor row, admit (manual), pg_notify the command
+    Api->>Pg: lock account and monitor row, admit (manual), pg_notify monitor.wake
     Api-->>Browser: 202 requestId and monitor (pending)
     Pg->>Sch: notification on commit; listener validates owner, wakes scheduler
     Sch->>Pg: discover, ClaimDueAsync with SKIP LOCKED, lease generation
@@ -491,7 +489,7 @@ The API also projects `stale` when a `live` row's last success is older than twi
 - Check answers 503 "The monitor is offline; try again later." when the worker heartbeat is older than `HeartbeatTimeout` (the same signal as `workerOnline: false`), after the 409 and 429 checks; nothing is recorded. Refresh runs in the API and does not need the worker.
 - Pending (unclaimed, unleased) check work that has been due for `Lease` (5 minutes) plus `HeartbeatTimeout` no longer gates Check or Refresh admission: admission returns it to idle under the account and monitor locks. Its due time stays in the past, so a returning worker's next scheduled claim still runs it as a scheduled run under a new request. An expired owner Check completes its own request with `monitor.run-completed` `superseded`, appended in the admitting transaction just before the new request replaces it; a refused admission (429 or the offline 503) rolls back and records neither the release nor the event. Running or leased work and the cooldown are unchanged.
 - Venue 429 deadlines are server-wide in `server_venue_deadlines(venue_id, retry_after_until)`, through `IServerStateStore`, respected by account Refresh, monitor claims, discovery and credential verification across users/processes. They commit in an independent transaction even if the caller rolls back; public market-data cache/backoff is separate. A missing or invalid `Retry-After` counts as 60 s; every deadline is clamped to at most 1 hour; a shorter later deadline never shortens a longer one.
-- A scheduled run that starts before an accepted Check covers it; duplicate or late commands with the same request ID cannot start another run.
+- A scheduled run that starts before an accepted Check covers it; duplicate or late wakes cannot start another run for the same request ID.
 
 ### Refresh versus check
 
@@ -735,10 +733,9 @@ Settings use `:` in JSON and `__` in environment variables. The API and the work
 
 | Setting | Default | Allowed | Meaning |
 |---|---|---|---|
-| `Deployments:{name}:{i}` | one deployment per compiled-in module | Valid names | Read by the API and workers to filter monitor and notification heartbeat health; identical on every host |
 | `Verification` | `false` | `true`/`false` | Compiles in the `verification` subscription. Release checks and tests only |
 
-`RabbitMqUri`, `Prefix`, `DeliveryLimit` and `StorageSchemas` were removed with the broker (issue #99); a value left in configuration is ignored.
+`RabbitMqUri`, `Prefix`, `DeliveryLimit` and `StorageSchemas` were removed with the broker (issue #99), and `Deployments` with the heartbeat filter it fed; a value left in configuration is ignored.
 
 ### `Vessel:Events` (`VesselEventSettings`)
 

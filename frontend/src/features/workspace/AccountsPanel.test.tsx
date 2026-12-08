@@ -294,8 +294,16 @@ describe('Account position counts (#89)', () => {
     render(<AccountsPanel api={createWorkspaceApi(credentialsFixture)} onChanged={vi.fn()} onReload={vi.fn()} accounts={list} portfolios={[portfolioFixture]} portfolioFilter="" onPortfolioFilter={vi.fn()}
       filters={emptyAccountFilters} onFiltersChange={vi.fn()} refreshing={null} refreshAction={null} onDetail={vi.fn()} onSync={vi.fn()} onManage={vi.fn()} onAdd={vi.fn()} />)
     const row = (name: string) => screen.getByRole('button', { name: `View ${name}` }).closest('tr')!
-    expect(within(row('Partial read')).getByText('Positions unknown: incomplete read')).toBeInTheDocument()
+    expect(within(row('Partial read')).getByText('Positions unknown: no complete snapshot')).toBeInTheDocument()
     expect(within(row('Partial read')).queryByText(/reported positions/)).not.toBeInTheDocument()
     expect(within(row('Complete read')).getByText('0 reported positions')).toBeInTheDocument()
+  })
+  it('says the count is unknown, worded like account detail, while a venue account has no snapshot (F6c)', () => {
+    const list = [{ ...accountFixture, id: 'unread', name: 'Never read', venueId: 'hyperliquid', syncStatus: 'not-synced' as const, positionCount: null }]
+    render(<AccountsPanel api={createWorkspaceApi(credentialsFixture)} onChanged={vi.fn()} onReload={vi.fn()} accounts={list} portfolios={[portfolioFixture]} portfolioFilter="" onPortfolioFilter={vi.fn()}
+      filters={emptyAccountFilters} onFiltersChange={vi.fn()} refreshing={null} refreshAction={null} onDetail={vi.fn()} onSync={vi.fn()} onManage={vi.fn()} onAdd={vi.fn()} />)
+    const row = screen.getByRole('button', { name: 'View Never read' }).closest('tr')!
+    expect(within(row).getByText('Positions unknown: no complete snapshot')).toHaveAttribute('title', expect.stringMatching(/No snapshot yet.*not proof of zero exposure/))
+    expect(within(row).queryByText(/reported positions/)).not.toBeInTheDocument()
   })
 })

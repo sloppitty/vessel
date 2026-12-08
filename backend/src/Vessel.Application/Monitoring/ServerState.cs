@@ -32,7 +32,6 @@ public interface ISystemMonitorStore
 }
 
 public sealed record ServerMonitorHeartbeat(string Deployment, DateTimeOffset HeartbeatAtUtc);
-public sealed record MonitorDeployments(IReadOnlyList<string> Ids);
 
 /// <summary>Server-wide state, on independent connections, never an owner's unit of work.</summary>
 public interface IServerStateStore

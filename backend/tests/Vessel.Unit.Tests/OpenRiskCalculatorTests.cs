@@ -26,7 +26,7 @@ public sealed class OpenRiskCalculatorTests
         OpenRiskCalculator.Calculate(plan, executions, usdQuoted: true).Risk?.ToString();
 
     /// <summary>A venue order linked to a stop, as the venue reported it, with its own retained executions.</summary>
-    private static RiskOrder Order(string level, string status, decimal original, decimal remaining, decimal executed, string entry = "e1",
+    private static RiskOrder Order(string level, string status, decimal? original, decimal? remaining, decimal executed, string entry = "e1",
         bool positionTpsl = false) => new(entry, level, status, original, remaining, positionTpsl, executed);
 
     private static PlayRisk Measure(PlayPlanDocument plan, RiskOrder[] orders, params RiskExecution[] executions) =>
@@ -210,6 +210,22 @@ public sealed class OpenRiskCalculatorTests
         var done = Measure(plan, [Order("a", "filled", 1, 0, 1), Order("b", "filled", 1, 0, 1)], Fill(OrderLinkRole.Entry, 10, 100),
             Fill(OrderLinkRole.Stop, 1, 90, level: "a"), Fill(OrderLinkRole.Stop, 1, 99, level: "b"));
         Assert.Equal((null, OpenRiskCalculator.NoStop), (done.Risk, done.Reason));
+    }
+
+    [Fact]
+    public void Unreported_sizes_matter_only_for_an_order_that_still_rests()
+    {
+        var plan = Halves("long", "90", "99");
+        RiskExecution[] executions = [Fill(OrderLinkRole.Entry, 10, 100), Fill(OrderLinkRole.Stop, 1, 90, level: "a")];
+        // A cancelled or rejected TP/SL whose sizes the venue did not report (a RISEx percentage TP/SL) rests for nothing:
+        // the 9 left face the near stop, 9 × 1 = 9.
+        Assert.Equal("9", Risk(plan, [Order("a", "canceled", null, null, 1)], executions));
+        Assert.Equal("9", Risk(plan, [Order("a", "rejected", null, null, 1)], executions));
+        // A known replacement still counts for itself: 4 × 10 + 5 × 1 = 45.
+        Assert.Equal("45", Risk(plan, [Order("a", "canceled", null, null, 1), Order("a", "open", 4, 4, 0)], executions));
+        // A live order whose size is unreported leaves what still rests unknown, never zero.
+        var live = Measure(plan, [Order("a", "open", null, null, 1)], executions);
+        Assert.Equal((null, OpenRiskCalculator.UnreconciledStop), (live.Risk, live.Reason));
     }
 
     public static TheoryData<RiskOrder[]> Unreconciled => new()

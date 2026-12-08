@@ -372,8 +372,6 @@ internal sealed class IsolationNotifications : IAsyncDisposable
     private sealed class NoOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

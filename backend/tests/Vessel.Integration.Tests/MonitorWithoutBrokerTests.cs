@@ -32,7 +32,16 @@ public sealed partial class MonitorEndToEndTests(ITestOutputHelper output)
         var clock = Stopwatch.StartNew();
         await fixture.StartWorkerAsync(logs);
         using var client = fixture.StartApi(logs);
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        // Production start-up warms up before it is ready, so readiness is polled within the start-up budget below.
+        var ready = await client.GetAsync("/health/ready");
+        while (ready.StatusCode != HttpStatusCode.OK && clock.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            ready.Dispose();
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+            ready = await client.GetAsync("/health/ready");
+        }
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        ready.Dispose();
         output.WriteLine($"worker and api started and ready after {clock.Elapsed}");
         Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(30));
 

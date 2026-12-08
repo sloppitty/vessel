@@ -10,7 +10,6 @@ prototype
 docs
 # Except the upgrade manifests the API image carries for deploy/vessel upgrade.
 !docs/releases/*.upgrade.json
-spikes
 **/TestResults
 **/coverage
 **/playwright-report

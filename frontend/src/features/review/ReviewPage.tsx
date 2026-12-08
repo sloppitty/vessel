@@ -1,11 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { ReviewExportButton } from './ReviewExportButton'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BarChart3, CalendarRange, ChevronRight, Info, RefreshCw, ShieldCheck, SlidersHorizontal } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { BrokerAccount, WorkspaceApi } from '@/api/workspace'
 import { AccountPicker } from '@/components/accounts/AccountPicker'
 import { allAccountsChoice } from '@/features/workspace/account-picker-options'
-import { errorMessage } from '@/api/errors'
 import { useApiRead } from '@/lib/use-api-read'
 import { defaultReviewQuery, reviewPeriods, type ReviewDocument, type ReviewGroup, type ReviewGroupBy, type ReviewProcessSelection, type ReviewQuery } from '@/api/review'
 import { useReviewPreferences } from './reviewPreferences'
@@ -107,33 +106,19 @@ function useReport(api: WorkspaceApi, query: ReviewQuery, generation: number) {
 }
 
 function ReviewPlays({ api, initialQuery, onOpenPlay }: {
-  api: WorkspaceApi; initialQuery: ReviewQuery; onOpenPlay: (id: string, signal: AbortSignal) => Promise<void>
+  api: WorkspaceApi; initialQuery: ReviewQuery; onOpenPlay: (id: string) => void
 }) {
   const [query, setQuery] = useState(initialQuery)
   const [generation, setGeneration] = useState(0)
   const { report, loading, error } = useReport(api, query, generation)
-  const [opening, setOpening] = useState<string | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
-  const openingRequest = useRef<AbortController | null>(null)
   const zone = useDisplayZone()
-  useEffect(() => () => openingRequest.current?.abort(), [api])
-  async function open(id: string) {
-    openingRequest.current?.abort()
-    const controller = new AbortController()
-    openingRequest.current = controller
-    setOpening(id); setOpenError(null)
-    try { await onOpenPlay(id, controller.signal) }
-    catch (cause) { if (!controller.signal.aborted) setOpenError(errorMessage(cause, 'The Play could not be opened.')) }
-    finally { if (!controller.signal.aborted) setOpening(null) }
-  }
   return <>
     {loading && <p role="status">Loading Plays…</p>}
     {error && <div role="alert"><p>{error}</p><button className="pr-outline-button" onClick={() => setGeneration(n => n + 1)}>Retry</button></div>}
-    {openError && <p role="alert">{openError}</p>}
     {report && <>
       <div className="pr-detail-summary"><span>Net P&L<strong className={tone(report.metrics.net)}>{reviewMoney(report.metrics.net, true)}</strong></span><span>Planned risk<strong>{report.metrics.riskCount} / {report.metrics.count - (report.metrics.positions ?? 0)}</strong></span><span>Completed reviews<strong>{report.metrics.reviewed} / {report.metrics.count - (report.metrics.positions ?? 0)}</strong></span>{report.metrics.positions ? <span>Imported positions<strong>{report.metrics.positions}</strong></span> : null}</div>
       <div className="pr-table-scroll pr-play-list"><table><caption className="sr-only">Contributing closed Plays</caption><thead><tr><th>Play / account</th><th><span className="pr-th-tip">Closed ({zone === 'utc' ? 'UTC' : 'local'})<InfoTip label="About close dates">Close dates are in your display zone, {zone === 'utc' ? 'UTC' : `local (${zoneName()})`}, set in Settings. Report periods are rolling windows in UTC, so a Play closed near midnight can show another day than the period's dates.</InfoTip></span></th><th><span className="pr-th-tip">Net P&L<InfoTip label="About net P&L">{report.tradingMode === 'paper' ? 'Simulated paper result only. Zero fees and slippage; unresolved ambiguity or gaps are not scored.' : 'The scored result: venue closed P&L less fees, or the manual ledger.'}</InfoTip></span></th><th><span className="pr-th-tip">Play-local<InfoTip label="About the Play-local result">{report.tradingMode === 'paper' ? 'Simulated execution result, isolated from real fills and funds.' : localResultNote}</InfoTip></span></th><th><span className="pr-th-tip">Return<InfoTip label="About return">Return is net P&amp;L / executed entry notional, not margin or account equity. Retrospective initial-risk R is unavailable.</InfoTip></span></th><th><span className="pr-th-tip">Est. R<InfoTip label="About estimated R">{estimatedRNote}</InfoTip></span></th><th>Review</th></tr></thead><tbody>
-        {report.plays.map(play => { const id = play.id; return <tr key={id ?? `position-${play.operationId}`}><th scope="row">{id === null ? <span className="pr-play-link pr-position-title">{play.title || play.instrument}</span> : <button className="pr-play-link" disabled={opening !== null} onClick={() => { void open(id) }} aria-label={`Open Play ${play.title || play.instrument}`}>{play.title || play.instrument}<ArrowUpRight size={12} /></button>}<PlayIdentity instrument={play.instrument} venueId={play.venueId} accountName={play.accountName} />{id !== null && opening === id && <small>Opening…</small>}<small>{play.executionSource === 'paper' ? 'Paper · simulated executions' : play.origin === 'position' ? 'Imported position · no plan' : play.origin === 'retrospective' ? 'Retrospective · imported executions' : play.executionSource === 'manual' ? 'Planned · manual executions' : play.executionSource === 'imported' ? 'Planned · imported executions' : 'Planned · execution source not reported'}</small>{play.plannedAfterExecution && <PostHocBadge />}</th><td><Time at={play.closedAtUtc} style="date" /></td><td className={tone(play.net)}>{reviewResult(play.net)}{play.local ? <small>{play.local.basis === 'paper-simulation' ? 'Paper result' : play.local.basis === 'manual-ledger' ? 'Manual ledger' : 'Venue result'}</small> : play.origin === 'position' && <small>Venue result</small>}</td><td className={play.local?.netUsd ? tone(play.local.netUsd) : ''}>{play.local ? <><LocalResultValue local={play.local} format={reviewResult} />{play.local.signDiffers && <SignDiffersFlag />}</> : play.origin === 'position' ? 'Not a Play' : 'Not reported'}</td><td>{reviewPercent(play.returnPercent)}</td><td>{reviewR(play.rMultiple)}</td><td>{play.origin === 'position' ? 'Not a Play' : play.reviewed ? 'Complete' : 'Not yet'}</td></tr> })}
+        {report.plays.map(play => { const id = play.id; return <tr key={id ?? `position-${play.operationId}`}><th scope="row">{id === null ? <span className="pr-play-link pr-position-title">{play.title || play.instrument}</span> : <button className="pr-play-link" onClick={() => onOpenPlay(id)} aria-label={`Open Play ${play.title || play.instrument}`}>{play.title || play.instrument}<ArrowUpRight size={12} /></button>}<PlayIdentity instrument={play.instrument} venueId={play.venueId} accountName={play.accountName} /><small>{play.executionSource === 'paper' ? 'Paper · simulated executions' : play.origin === 'position' ? 'Imported position · no plan' : play.origin === 'retrospective' ? 'Retrospective · imported executions' : play.executionSource === 'manual' ? 'Planned · manual executions' : play.executionSource === 'imported' ? 'Planned · imported executions' : 'Planned · execution source not reported'}</small>{play.plannedAfterExecution && <PostHocBadge />}</th><td><Time at={play.closedAtUtc} style="date" /></td><td className={tone(play.net)}>{reviewResult(play.net)}{play.local ? <small>{play.local.basis === 'paper-simulation' ? 'Paper result' : play.local.basis === 'manual-ledger' ? 'Manual ledger' : 'Venue result'}</small> : play.origin === 'position' && <small>Venue result</small>}</td><td className={play.local?.netUsd ? tone(play.local.netUsd) : ''}>{play.local ? <><LocalResultValue local={play.local} format={reviewResult} />{play.local.signDiffers && <SignDiffersFlag />}</> : play.origin === 'position' ? 'Not a Play' : 'Not reported'}</td><td>{reviewPercent(play.returnPercent)}</td><td>{reviewR(play.rMultiple)}</td><td>{play.origin === 'position' ? 'Not a Play' : play.reviewed ? 'Complete' : 'Not yet'}</td></tr> })}
         {!report.plays.length && <tr><td colSpan={7}>No scored Plays in this selection.</td></tr>}
       </tbody></table></div>
       <div className="pr-pagination"><button className="pr-outline-button" disabled={report.offset === 0} onClick={() => setQuery({ ...query, offset: Math.max(0, report.offset - 50) })}>Previous</button><span>{report.plays.length ? report.offset + 1 : 0}–{report.offset + report.plays.length} of {report.metrics.count}</span><button className="pr-outline-button" disabled={report.nextOffset === null} onClick={() => { if (report.nextOffset !== null) setQuery({ ...query, offset: report.nextOffset }) }}>Next</button></div>
@@ -142,7 +127,7 @@ function ReviewPlays({ api, initialQuery, onOpenPlay }: {
 }
 
 export function ReviewPage({ api, reloadGeneration, onOpenPlay, workspaceAccounts = [] }: {
-  api: WorkspaceApi; reloadGeneration: number; onOpenPlay: (id: string, signal: AbortSignal) => Promise<void>
+  api: WorkspaceApi; reloadGeneration: number; onOpenPlay: (id: string) => void
   /** The shell's accounts, only to show each review account's address or index beside its name. */
   workspaceAccounts?: readonly BrokerAccount[]
 }) {

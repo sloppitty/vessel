@@ -214,8 +214,6 @@ public sealed class ExecutionStore(VesselDbContext db, UnitOfWork unitOfWork) : 
             $"SELECT * FROM accounts WHERE \"Id\" = {accountId} AND \"OwnerId\" = {db.CurrentOwnerId} FOR UPDATE").ToListAsync(ct);
         var account = accounts.SingleOrDefault() ?? throw new ProblemException(404, "Account not found.");
         await db.Entry(account).ReloadAsync(ct);
-        var key = "vessel-execution:" + accountId;
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
         var result = await action();
         return result;
     }, ct);

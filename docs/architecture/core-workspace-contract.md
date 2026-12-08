@@ -64,7 +64,7 @@ positionCount: number|null,
 historyNotice: string|null
 ```
 
-`positionCount` is null when the latest position read was incomplete (November 17, 2026; see below).
+`positionCount` is null when the latest position read was incomplete (November 17, 2026; see below), and, since December 2026, while an enabled venue account has no snapshot yet: no snapshot is not proof of zero exposure. Manual accounts have no venue snapshot and report 0; disabled accounts report 0.
 
 ### Snapshots, fills and manual refresh
 
@@ -183,7 +183,7 @@ balance, available, unrealizedPnl, realizedResult: {
 shareOfBalance: { numerator: string, denominator: string }|null
 ```
 
-Balance/availability reuse `WorkspaceService` account DTO calculations without changing their ledger definitions. Exact strings reach `Activity/ExactAmount` for cross-account addition, including results exceeding .NET decimal's range. Position count includes nonzero signed perpetual positions only. Unrealized P&L sums their reported values from latest retained snapshots, with snapshot-account coverage. An observed empty snapshot contributes known zero; a missing snapshot contributes nothing. A snapshot from an incomplete position read makes the group's position count null and leaves its account out of unrealized P&L with the reason "Latest position read was incomplete; positions and unrealized P&L unknown." Counts describe retained snapshots, not a live completeness claim. November 17, 2026 (#93): `unrealizedPnlAsOfUtc` is the oldest `observedAtUtc` of the snapshots that contribute to unrealized P&L, null when none does and in Paper mode; the tile reads "at last refresh" with that time in the display zone, because Activity marks open operations at current prices and the two figures differ.
+Balance/availability reuse `WorkspaceService` account DTO calculations without changing their ledger definitions. Exact strings reach `Activity/ExactAmount` for cross-account addition, including results exceeding .NET decimal's range. Position count includes nonzero signed perpetual positions only. Unrealized P&L sums their reported values from latest retained snapshots, with snapshot-account coverage. An observed empty snapshot contributes known zero; a missing snapshot contributes nothing to unrealized P&L and, for an enabled venue account, makes the group's position count null (December 2026: no snapshot is not proof of zero). A snapshot from an incomplete position read makes the group's position count null and leaves its account out of unrealized P&L with the reason "Latest position read was incomplete; positions and unrealized P&L unknown." Counts describe retained snapshots, not a live completeness claim. November 17, 2026 (#93): `unrealizedPnlAsOfUtc` is the oldest `observedAtUtc` of the snapshots that contribute to unrealized P&L, null when none does and in Paper mode; the tile reads "at last refresh" with that time in the display zone, because Activity marks open operations at current prices and the two figures differ.
 
 Realized result reuses Activity's complete internal operation summaries before any Activity filter or page. Only known-net closed operations with actual `closedAtUtc` in the inclusive UTC window contribute; `all` still excludes future exits. Gross USDC fees are deducted once by the existing aggregator, and net-of-fee P&L is not charged again. Unknown net results and incomplete operations are excluded and counted. November 17, 2026 (#93): a closed operation holding an execution of an order with known missing executions is excluded too, by the same `OrderKey` and `ExecutionIntegrity.MissingExecutions` rule Review and the sizing fallback apply (one shared helper, `SizingService.MissingExecutionsAsync`); the reason reads "Operations left out: executions missing. A filled order's retained executions fall short of its size." with its count. Paper results have no venue orders and are not checked. For incomplete operations without an exit time, their latest execution determines only whether to include an exclusion notice in this period, never a fabricated closing date or result. Coverage states contributing accounts, known closed operations, excluded operations, accounts without a known closed result, and retained-history/snapshot limitations. The funding-state row every funding-capable account carries is not a history limitation and does not count (#93). No known closed result is null, not a fabricated zero. No retrospective Play, initial risk, complete-history or funding-free P&L is inferred.
 
@@ -357,7 +357,9 @@ picture and stay complete. Apply it explicitly like every journal migration; tes
   picture, and an absent position is unknown, not flat. Keeping the previous rows instead would mix two observation times.
   The next complete read clears the flag.
 - **Workspace.** `AccountDto.positionCount` and `/api/overview` `totals.openPositionCount` are null while an account's
-  latest read is incomplete. `SnapshotDto.positionsComplete` is false, and account detail says positions not listed are
+  latest read is incomplete, or (December 2026) while an enabled venue account has no snapshot yet. Account rows say
+  "Positions unknown: no complete snapshot" and the Overview tile and rows say positions are unknown, with the note that
+  no snapshot is not proof of zero exposure. `SnapshotDto.positionsComplete` is false, and account detail says positions not listed are
   unknown, not closed.
 - **Overview summary.** Position count is null and unrealized P&L leaves the account out, with its coverage reason, as
   described above. A partial list is never summed as the whole.

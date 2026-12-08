@@ -426,6 +426,34 @@ frontend typecheck, lint, 4,564 tests and build, the prototype tests and 288
 script tests passed. One adversarial Codex (`gpt-6-luna`; `gpt-6.1-sol` was not
 offered) review found one minor stale-readiness doc statement, fixed.
 
+## Bounded candle reads and venue-budget locks — December 8, 2026
+
+Branch `review-2026-12/budget-locks`.
+
+- **Candle reads per user.** For intervals up to one day, a requested end time
+  selects a cached window that runs to the end of its bucket: the candle
+  interval, at most one hour. Those candles open on a multiple of that bucket, so
+  the response (trimmed to the requested range) holds the same candles as a read
+  ending exactly at the requested time. 3d, 1w and 1M candles open on calendar
+  boundaries, so their window stays exactly the requested one (verified by
+  `Calendar_interval_windows_stay_exact_so_the_oldest_requested_candle_is_kept`). Historical and recent windows never share an entry; open
+  candles still expire after 10 s, and `refresh=true` still forces a read. Each
+  venue read a user starts (a cache miss or a refresh) counts against 30 per
+  user per minute (`CandleCache.MaxUserReadsPerMinute`), refused as 429
+  `rate-limited` with `Retry-After` like a refresh; joining a read already in
+  flight is free. Venue 429 handling is unchanged.
+- **Paper reads hold no lock that admission waits for.** The paper worker
+  try-locks `vessel-venue-budget:hyperliquid` only to count running leases,
+  takes `vessel-venue-paper-read:hyperliquid` and releases the budget key
+  before the candle read. `MonitorStore.ReadCapacityAsync` try-locks the paper
+  key shared and counts a held key as one used slot, so admission under the
+  account and monitor rows never waits on a venue call and the shared
+  `VenueReadConcurrency` is never exceeded.
+- **`vessel-execution:{account}` removed.** Its only acquisition
+  (`ExecutionStore.WithAccountLockAsync`) came right after the same account row
+  `FOR UPDATE` in the same transaction, so it serialized nothing more.
+- The backend guide's lock-order table lists every advisory lock in the code.
+
 ## Deliberate limits and remaining work
 
 - The timing-sensitive frontend comparison in

@@ -48,35 +48,33 @@ it('keeps a Shift-drag measurement through the editor with undo, redo and delete
   expect(result.current.drawings).toEqual([measurement])
 })
 
-describe('frame-batched drawing gestures', () => {
-  it('publishes the latest time-only move once per frame and previews it immediately', () => {
+describe('drawing gestures publish on release', () => {
+  it('previews every move on the canvas but publishes nothing until the release', () => {
     const frames = testFrames(); const events = callbacks(); const redraw = vi.fn()
     const controller = new DrawingController(space, events, redraw)
     controller.drawings = [line]
     controller.pointerDown(100, 200)
-    controller.pointerMove(110, 200); controller.pointerMove(120, 200)
-    expect(events.onDrawingChange).not.toHaveBeenCalled()
-    expect(redraw).toHaveBeenCalledTimes(2)
-    frames.run()
-    expect(events.onDrawingChange).toHaveBeenCalledExactlyOnceWith({ ...line, points: [{ time: 120, price: 500 }] }, 'move')
+    controller.pointerMove(110, 200); controller.pointerMove(120, 200); frames.run()
     controller.pointerMove(130, 200); frames.run()
-    expect(events.onDrawingChange).toHaveBeenLastCalledWith({ ...line, points: [{ time: 130, price: 500 }] }, 'move')
-    controller.cancel()
+    expect(redraw).toHaveBeenCalledTimes(3)
+    expect(events.onDrawingChange).not.toHaveBeenCalled()
+    controller.pointerUp(130, 200)
+    expect(events.onDrawingChange).toHaveBeenCalledExactlyOnceWith({ ...line, points: [{ time: 130, price: 500 }] })
   })
 
-  it.each(['move', 'resize'] as const)('pointerup flushes %s before the scheduled frame', mode => {
+  it.each(['move', 'resize'] as const)('pointerup publishes the released %s once', mode => {
     const frames = testFrames(); const events = callbacks()
     const controller = new DrawingController(space, events, vi.fn())
     controller.drawings = [line]
     controller.selectedId = mode === 'resize' ? line.id : null
     const y = mode === 'resize' ? 500 : 200
     controller.pointerDown(100, y); controller.pointerMove(120, y); controller.pointerUp(140, y)
-    expect(events.onDrawingChange).toHaveBeenCalledExactlyOnceWith({ ...line, points: [{ time: 140, price: 500 }] }, 'end')
+    expect(events.onDrawingChange).toHaveBeenCalledExactlyOnceWith({ ...line, points: [{ time: 140, price: 500 }] })
     frames.run()
     expect(events.onDrawingChange).toHaveBeenCalledTimes(1)
   })
 
-  it('cancel drops the scheduled change without an end or undo entry', () => {
+  it('cancel publishes nothing and reports the interrupted gesture', () => {
     const frames = testFrames(); const events = callbacks()
     const controller = new DrawingController(space, events, vi.fn())
     controller.drawings = [line]
@@ -86,18 +84,18 @@ describe('frame-batched drawing gestures', () => {
     expect(controller.busy).toBe(false)
   })
 
-  it('ends the gesture when the release cannot be converted to a chart point', () => {
-    const frames = testFrames(); const events = callbacks()
+  it('ends a release that cannot be converted to a chart point where the drag was last shown', () => {
+    const events = callbacks()
     // Releases below the price scale have no positive price.
     const bounded: DrawingSpace = { ...space, point: (x, y) => y > 1000 ? null : { time: x, price: 1000 - y } }
     const controller = new DrawingController(bounded, events, vi.fn())
     const trend: ChartDrawing = { id: 'trend', schemaVersion: 1, kind: 'trend-line', points: [{ time: 100, price: 500 }, { time: 300, price: 600 }] }
     controller.drawings = [trend]
     controller.selectedId = trend.id
-    controller.pointerDown(100, 500); controller.pointerMove(120, 520); frames.run()
-    controller.pointerUp(130, 1200); frames.run()
-    expect(events.onDrawingChange).toHaveBeenCalledOnce()
-    expect(events.onDrawingCancel).toHaveBeenCalledOnce()
+    controller.pointerDown(100, 500); controller.pointerMove(120, 520)
+    controller.pointerUp(130, 1200)
+    expect(events.onDrawingChange).toHaveBeenCalledExactlyOnceWith({ ...trend, points: [{ time: 120, price: 480 }, trend.points[1]] })
+    expect(events.onDrawingCancel).not.toHaveBeenCalled()
     expect(controller.busy).toBe(false)
   })
 
@@ -107,28 +105,25 @@ describe('frame-batched drawing gestures', () => {
       const history = useChartHistory('instrument')
       return { history, editor: useDrawingEditor(drawings, setDrawings, 'instrument', history) }
     })
-    act(() => result.current.editor.change({ ...line, points: [{ time: 120, price: 500 }] }, 'move'))
-    act(() => result.current.editor.change(line, 'end'))
+    act(() => result.current.editor.change(line))
     expect(result.current.history.canUndo).toBe(false)
   })
 
-  it('records one undo step for the entire gesture, and keeps a cancelled gesture as its own step', () => {
-    const frames = testFrames()
+  it('changes the draft once per gesture, as one undo step, and leaves it untouched by a cancelled gesture', () => {
+    const changes = vi.fn()
     const { result } = renderHook(() => {
       const [drawings, setDrawings] = useState([line])
       const history = useChartHistory('instrument')
-      return { drawings, history, editor: useDrawingEditor(drawings, setDrawings, 'instrument', history) }
+      return { drawings, history, editor: useDrawingEditor(drawings, next => { changes(next); setDrawings(next) }, 'instrument', history) }
     })
     const controller = new DrawingController(space, {
-      ...callbacks(), onDrawingChange: (drawing, phase) => result.current.editor.change(drawing, phase),
-      onDrawingCancel: () => result.current.editor.cancelGesture(),
+      ...callbacks(), onDrawingChange: drawing => result.current.editor.change(drawing),
     }, vi.fn())
     controller.drawings = result.current.drawings
-    act(() => { controller.pointerDown(100, 200); controller.pointerMove(120, 200); frames.run() })
-    controller.drawings = result.current.drawings
-    act(() => { controller.pointerMove(130, 200); frames.run() })
-    controller.drawings = result.current.drawings
+    act(() => { controller.pointerDown(100, 200); controller.pointerMove(120, 200); controller.pointerMove(130, 200) })
+    expect(changes).not.toHaveBeenCalled()
     act(() => controller.pointerUp(140, 200))
+    expect(changes).toHaveBeenCalledOnce()
     expect(result.current.history.canUndo).toBe(true)
     act(() => result.current.history.undo())
     expect(result.current.drawings).toEqual([line])
@@ -137,12 +132,12 @@ describe('frame-batched drawing gestures', () => {
     expect(result.current.drawings[0]!.points[0]!.time).toBe(140)
 
     controller.drawings = result.current.drawings
-    act(() => { controller.pointerDown(140, 200); controller.pointerMove(160, 200); frames.run() })
+    act(() => { controller.pointerDown(140, 200); controller.pointerMove(160, 200) })
     act(() => controller.cancel())
+    expect(result.current.drawings[0]!.points[0]!.time).toBe(140)
     controller.drawings = result.current.drawings
-    act(() => { controller.pointerDown(160, 200); controller.pointerMove(180, 200); controller.pointerUp(190, 200) })
-    act(() => result.current.history.undo())
-    expect(result.current.drawings[0]!.points[0]!.time).toBe(160)
+    act(() => { controller.pointerDown(140, 200); controller.pointerMove(180, 200); controller.pointerUp(190, 200) })
+    expect(result.current.drawings[0]!.points[0]!.time).toBe(190)
     act(() => result.current.history.undo())
     expect(result.current.drawings[0]!.points[0]!.time).toBe(140)
   })

@@ -142,3 +142,22 @@ Graphite and Paper, desktop and 390 px, from a local preview on an isolated synt
 
 `docs/app-status.md` is a dated snapshot (October 14, `d17f56a`) that already predates the monitor and S3 storage, so it is not updated piecemeal here.
 
+
+## Review fixes, December 2026 (`review-2026-12/events-ledger`)
+
+- **Typed event data.** The data of `play.opened`, `play.closed`, `play.status-changed`, `execution.filled`,
+  `link.needs-confirmation` and `execution.link-changed` are typed records built in Application
+  (`Events/VesselEventPayloads.cs`); `VesselEventStore` only serializes them. `VesselEventPayloadTests` pins the exact
+  wire text (property order, casing, decimal strings, nulls); the database goldens passed before and after the change.
+- **Cancel reason.** `play.status-changed` names a cancellation `changed-mind`, as the API does (was `changedmind`).
+- **Unknown fees.** `play.closed` leaves a fill with an unknown fee (a manual fact without a fee, which the manual
+  ledger projects as fee 0 with basis `unknown`) out of `fees` and carries `feesComplete: false`; before, it listed
+  `{"token":"","amount":"0"}`. The composer's fee line ends "; some fees are unknown" (or reads "Fees unknown"), also
+  for a stored close with a blank-token entry, and counts tokens past the fourth instead of dropping them.
+- **Execution totals.** `closedPnlUsd` is null when a counted fill is allocated between Plays, like `venueNetUsd`;
+  the Play bundle export carries the same null.
+- **Verified** with a disposable PostgreSQL: Release build 0 warnings; Unit 946 passed; UseCases 729 passed, 1 skipped;
+  Api 428 passed; Integration filtered to events, notifications, subscriptions, golden journal, diary, execution,
+  allocations, export, bundle, funding, plays, risk, review, sizing, monitor discrepancies, coverage and end-to-end:
+  158 + 285 passed. Frontend typecheck, lint and build passed; the full frontend run had 4,563 passed and 2
+  `PlaysPage` failures (a timeout under load), and that file passed on its own (with the touched files, 77 of 77).

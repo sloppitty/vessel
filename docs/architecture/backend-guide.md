@@ -268,7 +268,7 @@ The browser does not poll Check. It follows `/api/events/stream` (server-sent ev
 
 ### Events and the unit of work
 
-Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only transaction and commit; stores and their lock helpers participate and never commit. Before commit, the event store captures link, fill and status changes and appends their events (and any staged commands) under the owner's `event_cursors` row lock, so an event exists only if its change committed. After commit, the outbox publishes once to the `vessel.events` topic; subscribers settle each delivery through a receipt in PostgreSQL and recover by catch-up from the database. Object-storage I/O refuses to start inside a unit. Details: [`messaging-and-workers.md`](messaging-and-workers.md).
+Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only transaction and commit; stores and their lock helpers participate and never commit. Before commit, the event store captures link, fill and status changes and appends their events under the owner's `event_cursors` row lock, so an event exists only if its change committed. The same transaction stages a `pg_notify` on the `vessel.events` channel (and, for an accepted Check, a monitor wake-up), which PostgreSQL delivers only if it commits; subscribers settle each delivery through a receipt in PostgreSQL and recover by catch-up from the database. Object-storage I/O refuses to start inside a unit. Details: [`messaging-and-workers.md`](messaging-and-workers.md).
 
 ### Plays and plans
 
@@ -293,7 +293,7 @@ Every write use case runs in one `IUnitOfWork.ExecuteAsync`, which owns the only
 
 ### Market data
 
-- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones).
+- **Candles**: validate account, instrument and a native interval, resolve the instrument from the catalogue, then serve a 500-candle window from the cache (10 s for live windows, 24 h for historical ones). For intervals up to one day, requested end times share one cached window per bucket of the candle interval (at most one hour), trimmed to the requested range; 3d, 1w and 1M candles open on calendar boundaries, so their window is exactly the requested one. Each venue read a user starts (a cache miss or `refresh=true`) counts against that user's 30 reads per minute; joining a read already in flight is free.
 - **Market context**: one cached snapshot per venue (10 s).
 - **Market stream** (`GET /api/accounts/{id}/market-stream`): server-sent events. All checks run before headers are written; at most 8 streams per process, one hour each, keepalive every 15 s. `HyperliquidMarketStream` keeps one shared WebSocket with reference-counted subscriptions and reconnects with backoff.
 
@@ -308,15 +308,23 @@ Several requests, API processes and workers can touch the same account at once: 
 | Order | Lock | Taken by |
 | --- | --- | --- |
 | 0 | Advisory `vessel-diary-request:{owner}:{requestId}` | Idempotent diary writes (`DiaryStore.WithRequestLockAsync`) |
+| 0 | Advisory `vessel-play-note-request:{owner}:{requestId}` | Idempotent Play notes, before the Play lock (`PlayStore.WithNoteRequestLockAsync`) |
 | 1 | Advisory `vessel-management:{owner}` | Portfolio/account grouping changes, Play moves between accounts (`WorkspaceStore.WithManagementLockAsync`, `PlayStore.WithPlayLockAsync`) |
-| 2 | Account row `FOR UPDATE` | Refresh and Check admission and apply, settings, delete, credential save (`MonitorStore.LockedAsync`, `WorkspaceStore.WithAccountLockAsync`, `ExecutionStore.WithAccountLockAsync`, `MonitorDiscrepancyStore`) |
+| 2 | Account row `FOR UPDATE` | Refresh and Check admission and apply, settings, delete, credential save, order linking and reconciliation (`MonitorStore.LockedAsync`, `WorkspaceStore.WithAccountLockAsync`, `ExecutionStore.WithAccountLockAsync`, `MonitorDiscrepancyStore`) |
 | 3 | `monitor_accounts` row `FOR UPDATE` | Monitor admission, claims, renewals and apply (`MonitorStore.LockedAsync`) |
 | 4 | Advisory `vessel-monitor-budget:{owner}` | The two-concurrent-reads budget (`MonitorStore.ReadCapacityAsync`) |
-| 5 | Advisory `vessel-execution:{account}` | Order linking and reconciliation (`ExecutionStore.WithAccountLockAsync`) |
-| 6 | Play row `FOR NO KEY UPDATE` | Play edits and status changes (`PlayStore.WithPlayLockAsync`, `ExecutionStore.ActivePlaysAsync`) |
+| 5 | Advisory `vessel-venue-budget:{venue}` | Counting live runs against `VenueReadConcurrency` (`MonitorStore.ReadCapacityAsync`). The paper worker try-locks it on its session only while it counts, never over a read (`PaperScheduler`) |
+| 6 | Advisory `vessel-venue-paper-read:{venue}` | Held exclusively by the paper worker's session over one public candle read; admission try-locks it shared and counts a held key as one used slot, so it never waits (`PaperScheduler`, `MonitorStore.ReadCapacityAsync`) |
+| 7 | Play row `FOR NO KEY UPDATE` | Play edits and status changes (`PlayStore.WithPlayLockAsync`, `ExecutionStore.ActivePlaysAsync`) |
+| 8 | Advisory `vessel-paper-settings:{owner}` | Paper settings and simulations: alone for settings writes, after the account row for paper evaluation and visibility changes, after the Play row when a paper Play is armed or revised (`PaperStore.WithSettingsLockAsync`) |
+| before commit | Advisory `vessel-play-search:{owner}:{play}`, in Play ID order | Search projection of the Plays a unit touched (`PlaySearchProjector`), ahead of the event participant |
 | last | `event_cursors` row `FOR UPDATE` | Event sequence allocation just before commit (`VesselEventStore.BeforeCommitAsync`), held until commit |
 | — | Advisory `vessel-evidence:{play}` | Evidence count limit (`EvidenceStore.AddAsync`) |
 | — | Owner retention advisory key (`VesselEventSql.RetentionLock`) | Exclusive for retention floor publication; shared for subscription dispatch and admin receipt retries, before the receipt row lock |
+| — | Advisory `{owner}:notification-run:…`, `notification-subject:…`, `notification-test:…` | The notification hub's own units, before the owner's notification cursor (`NotificationStore.LockAsync`) |
+| — | Advisory `vessel.activity-projection:{account}` | Its own short transaction that writes one account's Activity read model and takes no other lock (`ActivityReadModel`) |
+| — | Advisory `vessel-paper-scheduler` (session) | One paper scheduler pass at a time, on the worker's unpooled connection, which also takes keys 5 and 6 above; its account units run on other connections (`PaperScheduler`) |
+| — | Advisory `{schema}:identity-write` | Directory (identity) writes, in their own directory-pool transaction (`IdentityTransaction`) |
 
 The worker's `ClaimDueAsync` locks accounts with `SKIP LOCKED` in the same account-then-monitor order. The lock helpers require an active unit of work and join its transaction, so nested calls within a request share it. After acquiring a row lock, the store reloads the entity because the scoped `DbContext` may already track an older copy. Plays also use `Version` as an optimistic concurrency token, and account settings use `SettingsRevision`.
 
@@ -348,7 +356,7 @@ Journal-owned entities carry `OwnerId` and use owner-scoped relationships. The s
 | `notifications`, `notification_sources`, `notification_deliveries`, `notification_cursors`, `notification_preferences` | (SQL, `Persistence/Notifications`) | Owner-scoped Hub output, handled sources, delivery/claim state, feed/unread cursor and preferences. |
 | `play_discrepancies` | | Venue-versus-Play discrepancies and their lifecycle. |
 | `events`, `event_cursors`, `event_dedup`, `event_fills`, `event_baselines` | (SQL, `Persistence/Events`) | The event log, per-owner sequence and epoch, de-duplication and captured fill baselines. |
-| `event_subscriptions`, `event_receipts`, `messaging_deployments` | (SQL) | Subscription registrations, low-water marks and per-event receipts; provisioned deployments. |
+| `event_subscriptions`, `event_receipts`, `messaging_deployments` | (SQL) | Subscription registrations, low-water marks and per-event receipts. `messaging_deployments` is a broker-era table that nothing reads or writes any more. |
 
 Journal migrations live in `Vessel.Persistence/Migrations`; identity migrations live separately in `Vessel.Identity/Migrations`. Neither is applied at API startup. The development `pnpm db:migrate` helper applies journal migrations and provisions messaging; it is not a complete Wallet bootstrap. For the complete packaged stack, use `/app/migrate` (identity first, then journal, owner bootstrap and provisioning); see [`deploy/README.md`](../../deploy/README.md).
 
@@ -372,7 +380,7 @@ Journal migrations live in `Vessel.Persistence/Migrations`; identity migrations 
 | `Vessel__Evidence__…` | Upload limits and storage (`Local` root by default, or `Provider=S3`). |
 | `Vessel__Monitor__…` | Check interval, protection grace, manual cooldown, heartbeat timeout, watch and unobservable lifetimes. |
 | `Vessel__Events__…` | Event retention days, stream poll interval and `StreamMaxLifetime`. |
-| `Vessel__Messaging__…`, `Vessel__Worker__…` | Deployment map and the test-only verification subscription; the worker's modules and deployment name. |
+| `Vessel__Messaging__…`, `Vessel__Worker__…` | The test-only verification subscription; the worker's modules and deployment name. |
 | `Vessel__ForwardedHeaders__…` | Trusted proxies and networks. |
 
 Development setup is in [`docs/development.md`](../development.md); production in [`deploy/README.md`](../../deploy/README.md).

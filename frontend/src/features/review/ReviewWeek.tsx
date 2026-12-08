@@ -45,7 +45,7 @@ export function ReviewWeek({ api, filters, onOpenPlay }: {
   api: WorkspaceApi
   /** Review's filters and positions decision; the period is replaced by the week. */
   filters: ReviewQuery
-  onOpenPlay: (id: string, signal: AbortSignal) => Promise<void>
+  onOpenPlay: (id: string) => void
 }) {
   const [week, setWeek] = useState('current')
   const [drill, setDrill] = useState<Drill | null>(null)
@@ -137,9 +137,7 @@ export function ReviewWeek({ api, filters, onOpenPlay }: {
           to the week.</p>
         {!known ? <p role="status">Loading…</p> : known.actions === null ? <p role="alert">Next actions could not be loaded.</p>
           : known.actions.length === 0 ? <p className="pr-muted">No next actions written yet.</p>
-          : <ul>{known.actions.map(action => <li key={action.playId}><button className="pr-play-link" onClick={() => {
-            void onOpenPlay(action.playId, new AbortController().signal)
-          }}>{action.title}</button><p>{action.nextAction}</p></li>)}</ul>}
+          : <ul>{known.actions.map(action => <li key={action.playId}><button className="pr-play-link" onClick={() => onOpenPlay(action.playId)}>{action.title}</button><p>{action.nextAction}</p></li>)}</ul>}
         {known && <p>{known.review === null ? 'The Needs review count could not be loaded.'
           : `${known.review} ${known.review === 1 ? 'Play needs' : 'Plays need'} review now in this scope${filters.instrument ? ', every asset' : ''}.`}</p>}
       </section>

@@ -416,8 +416,9 @@ export interface ExecutionOrder {
   triggerPrice: string | null
   reduceOnly: boolean
   isPositionTpsl: boolean
-  originalSize: string
-  remainingSize: string
+  /** Null when the venue did not report the size (for example a percentage TP/SL): unknown, never zero. */
+  originalSize: string | null
+  remainingSize: string | null
   placedAtUtc: string
   status: 'open' | 'filled' | 'triggered' | 'canceled' | 'rejected' | 'other'
   venueStatus: string
@@ -481,7 +482,10 @@ export interface PlayExecution {
   reason: string | null
   checkedAtUtc: string | null
   totals: {
-    enteredQuantity: string; exitedQuantity: string; openQuantity: string; closedPnlUsd: string; closedPnlBasis: PnlBasis | 'mixed'
+    enteredQuantity: string; exitedQuantity: string; openQuantity: string
+    /** Venue closed PnL over the counted fills. Null when a counted fill is allocated between Plays (venueNotAllocated). */
+    closedPnlUsd: string | null
+    closedPnlBasis: PnlBasis | 'mixed'
     fees: Array<{ token: string; amount: string }>
     /**
      * Venue closed PnL less listed stablecoin fees on before-fee fills, over the counted fills, so far while open. Review and
@@ -628,7 +632,8 @@ export interface RebindLevel { expectedVersion: number; orderId: string; observe
 
 const executionOrder = (v: unknown): v is ExecutionOrder => isRecord(v) && isText(v.orderId, 128) && (v.side === 'buy' || v.side === 'sell') &&
   isText(v.orderType, 32) && isPlainDecimal(v.limitPrice) && (v.triggerPrice === null || isPlainDecimal(v.triggerPrice)) &&
-  typeof v.reduceOnly === 'boolean' && typeof v.isPositionTpsl === 'boolean' && isPlainDecimal(v.originalSize) && isPlainDecimal(v.remainingSize) &&
+  typeof v.reduceOnly === 'boolean' && typeof v.isPositionTpsl === 'boolean' && (v.originalSize === null || isPlainDecimal(v.originalSize)) &&
+  (v.remainingSize === null || isPlainDecimal(v.remainingSize)) &&
   isTimestamp(v.placedAtUtc, timeLength) && ['open', 'filled', 'triggered', 'canceled', 'rejected', 'other'].includes(v.status as string) &&
   isText(v.venueStatus, 64) && isTimestamp(v.statusAtUtc, timeLength) &&
   (v.roles === undefined || Array.isArray(v.roles) && v.roles.length <= 4 && v.roles.every(r => ['entry', 'stop', 'target', 'exit'].includes(r as string)))
@@ -669,7 +674,8 @@ export const isPlayReceipt = (r: unknown): r is PlayReceipt => isRecord(r) &&
   (r.estimatedR === null) === (r.initialRisk === null) && (r.estimatedR === null) === (r.estimatedRReason !== null)
 export const isPlayExecution = (v: unknown): v is PlayExecution => isRecord(v) && isGuid(v.playId) && playStatuses.includes(v.status as PlayStatus) &&
   typeof v.tracked === 'boolean' && isNullOr(v.reason, x => isText(x, 500)) && isNullOr(v.checkedAtUtc, x => isTimestamp(x, timeLength)) &&
-  isRecord(v.totals) && ['enteredQuantity', 'exitedQuantity', 'openQuantity', 'closedPnlUsd'].every(k => isPlainDecimal((v.totals as Record<string, unknown>)[k])) &&
+  isRecord(v.totals) && ['enteredQuantity', 'exitedQuantity', 'openQuantity'].every(k => isPlainDecimal((v.totals as Record<string, unknown>)[k])) &&
+  isNullOr(v.totals.closedPnlUsd, isPlainDecimal) && (v.totals.closedPnlUsd !== null || v.totals.venueNotAllocated === true) &&
   ['gross', 'net-of-fee', 'mixed'].includes(v.totals.closedPnlBasis as string) &&
   Array.isArray(v.totals.fees) && v.totals.fees.every(f => isRecord(f) && isText(f.token, 64) && isPlainDecimal(f.amount)) &&
   isNullOr(v.totals.venueNetUsd, isPlainDecimal) && isPlayLocalResult(v.totals.local) && typeof v.totals.venueNotAllocated === 'boolean' &&

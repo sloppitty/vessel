@@ -207,7 +207,7 @@ public interface IMissingExecutionsInputs
 {
     bool ExecutionsOmitted { get; }
     string Status { get; }
-    decimal OriginalSize { get; }
+    decimal? OriginalSize { get; }
     bool IsPositionTpsl { get; }
 }
 
@@ -230,8 +230,9 @@ public sealed class ImportedOrder : IOwned, IMissingExecutionsInputs
     public decimal? TriggerPrice { get; set; }
     public bool ReduceOnly { get; set; }
     public bool IsPositionTpsl { get; set; }
-    public decimal OriginalSize { get; set; }
-    public decimal RemainingSize { get; set; }
+    /// <summary>Null when the venue did not report the size (unknown, never zero).</summary>
+    public decimal? OriginalSize { get; set; }
+    public decimal? RemainingSize { get; set; }
     public DateTimeOffset PlacedAtUtc { get; set; }
     /// <summary>open, filled, triggered, canceled, rejected or other.</summary>
     public string Status { get; set; } = null!;

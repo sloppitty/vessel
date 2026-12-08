@@ -88,7 +88,8 @@ public sealed partial class LighterReader
                 }
                 catch (LighterAuthenticationException)
                 {
-                    // A refused or expired optional credential must not block the public snapshot and public fills.
+                    // A refused or expired optional credential must not block the public snapshot and public fills. A
+                    // refused public binding read is not a credential refusal: it fails the refresh as a read failure.
                     credential = null;
                     refused = true;
                     notices.Add(CredentialRefusedNotice);
@@ -100,10 +101,7 @@ public sealed partial class LighterReader
             var historyAvailable = fillsAllowed;
             var copies = new HashSet<VenueFill>();
             var cursors = new HashSet<string>(StringComparer.Ordinal);
-            var missingPnl = 0;
-            var fees = 0;
             var selfTrades = 0;
-            var (liquidations, deleverages, settlements) = (0, 0, 0);
             // Phase 2, item 7: the rows left out, once each across pages, for durable markers and forced-event facts.
             var omissions = new Dictionary<(string, string), VenueOmission>();
             var forced = new Dictionary<string, VenueForcedEvent>(StringComparer.Ordinal);
@@ -128,7 +126,8 @@ public sealed partial class LighterReader
                             trades = await GetAsync(query, ct);
                         }
                     }
-                    catch (LighterAuthenticationException)
+                    // A public history read refused for want of a token (the docs call history auth-gated).
+                    catch (LighterPublicRefusedException)
                     {
                         notices.Add(HistoryUnavailableNotice);
                         historyAvailable = false;
@@ -144,12 +143,7 @@ public sealed partial class LighterReader
                         // Keep changed facts for the shared import-conflict recorder; raw-response differences alone are not new facts.
                         foreach (var fill in result.Fills)
                             if (copies.Add(fill with { RawJson = "" })) fills.Add(fill);
-                        missingPnl += result.MissingPnl;
-                        fees += result.Fees;
                         selfTrades += result.SelfTrades;
-                        liquidations += result.Liquidations;
-                        deleverages += result.Deleverages;
-                        settlements += result.Settlements;
                         foreach (var omission in result.Omissions) omissions.TryAdd((omission.Kind, omission.SourceId), omission);
                         foreach (var forcedEvent in result.ForcedEvents) forced.TryAdd(forcedEvent.SourceId, forcedEvent);
                         cursor = Cursor(json, trades.RootElement);
@@ -158,8 +152,16 @@ public sealed partial class LighterReader
                     if (!cursors.Add(cursor)) throw json.Invalid();
                 }
             if (cursor is not null) notices.Add(venue.PageLimitNotice);
-            // Issue #118: counted from the deduplicated markers, so a trade on two overlapping pages counts once.
-            var unrecognized = omissions.Values.Count(o => o.Kind == ExecutionOmission.UnrecognizedRow);
+            // Issue #118: counted from the deduplicated markers, so a trade on two overlapping pages counts once. Every
+            // in-scope omission has a marker; a count above the markers would leave every contract gapped (#94).
+            int Omitted(string kind, string? reason = null) =>
+                omissions.Values.Count(o => o.Kind == kind && (reason is null || o.Reason == reason));
+            var missingPnl = Omitted(ExecutionOmission.MissingPnl);
+            var fees = Omitted(ExecutionOmission.Fee);
+            var liquidations = Omitted(ExecutionOmission.Forced, "liquidation");
+            var deleverages = Omitted(ExecutionOmission.Forced, "deleverage");
+            var settlements = Omitted(ExecutionOmission.Forced, "market settlement");
+            var unrecognized = Omitted(ExecutionOmission.UnrecognizedRow);
             if (OmissionNotice(missingPnl, fees, liquidations, deleverages, settlements, selfTrades, unrecognized) is { } omitted) notices.Add(omitted);
             return (new PerpetualVenueReadResult(snapshot,
                 catalogue.Markets.Where(m => m.Active).Select(m => m.Instrument!).ToArray(), fills, string.Join(" ", notices),

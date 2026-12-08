@@ -256,8 +256,8 @@ public sealed class MonitorCoveragePostgresTests
         public Task<CredentialAttempt?> ReadAttemptAsync(Guid id, CancellationToken ct) => Task.FromResult<CredentialAttempt?>(null);
         public Task MarkRefusedAsync(Guid id, string revision, CancellationToken ct) => Task.CompletedTask;
     }
-    private sealed class NoCommands : IMonitorCommandSink
+    private sealed class NoCommands : Vessel.Application.Monitoring.IMonitorWakeSignal
     {
-        public Task EnqueueAsync(MonitorAccountCommand c, CancellationToken ct) => Task.CompletedTask;
+        public Task WakeOnCommitAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

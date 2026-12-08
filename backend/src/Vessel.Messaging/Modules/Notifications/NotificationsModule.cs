@@ -16,7 +16,6 @@ public sealed class NotificationsModule : IVesselModule
 {
     public const string ModuleName = NotificationValues.Subscription;
     public string Name => ModuleName;
-    public IReadOnlyList<CommandQueue> Commands { get; } = [];
     public IReadOnlyList<EventSubscription> Subscriptions { get; } = [new(NotificationValues.Subscription, ModuleName, ["#"])];
 
     public void AddRunningServices(IServiceCollection services, IConfiguration configuration)

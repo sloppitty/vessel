@@ -83,7 +83,8 @@ public sealed partial class LighterReader
         try
         {
             var code = json.Integer(json.Property(document.RootElement, "code"));
-            if (LighterAuthenticationHandler.IsAuthenticationError(document.RootElement)) throw new LighterAuthenticationException();
+            if (LighterAuthenticationHandler.IsAuthenticationError(document.RootElement))
+                throw LighterAuthenticationHandler.Refusal(token is not null, venue.Name);
             if (code != 200)
                 throw new VenueReadException(token is null ? venue.PublicRefused : venue.TokenRefused);
             return document;

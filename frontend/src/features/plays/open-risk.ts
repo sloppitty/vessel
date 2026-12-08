@@ -20,9 +20,6 @@ export function riskPlanOf(draft: Pick<PlayDraft, 'direction' | 'sizingMode' | '
 
 type Load<T> = { key: string; value?: T; failed?: boolean }
 
-/** Whether this client reads open risk: older clients and partial test doubles may not. */
-export const openRiskReadable = (api: WorkspaceApi) => typeof api.openRisk === 'function' && typeof api.openRiskPreview === 'function'
-
 /** The scope's open risk, read again whenever `reloadKey` changes. */
 export function useOpenRisk(api: WorkspaceApi, scope: string | null, reloadKey: unknown) {
   const key = JSON.stringify([scope, reloadKey])

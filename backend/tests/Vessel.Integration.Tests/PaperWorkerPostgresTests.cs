@@ -265,6 +265,64 @@ public sealed class PaperWorkerPostgresTests
     }
 
     [PostgresFact]
+    public async Task A_paper_read_in_progress_uses_one_venue_slot_without_making_account_row_writers_wait()
+    {
+        await using var f = await Fixture.CreateAsync();
+        // Three of the four Hyperliquid slots run real monitor leases, none for the owner who refreshes below.
+        var others = new[] { f.Owners[0], f.Owners[0], Guid.NewGuid() };
+        foreach (var owner in others)
+        {
+            await using var db = f.Database.Context(owner);
+            var running = new Account(Guid.NewGuid(), owner, "hyperliquid", "Running real monitor", TradingMode.Real);
+            db.AddRange(running, new MonitorAccount
+            {
+                OwnerId = owner, AccountId = running.Id, ManualState = "running",
+                RequestId = Guid.NewGuid(), LeaseHolder = "real-worker", LeaseUntilUtc = f.Clock.GetUtcNow().AddMinutes(5), Generation = 1
+            });
+            await db.SaveChangesAsync();
+        }
+        var refresher = f.Owners[1];
+        var real = new Account(Guid.NewGuid(), refresher, "hyperliquid", "Real", TradingMode.Real);
+        await using (var db = f.Database.Context(refresher))
+        {
+            db.Add(real);
+            await db.SaveChangesAsync();
+        }
+        async Task<bool> AdmitUnderAccountRowAsync()
+        {
+            await using var scope = f.Services.GetRequiredService<IOwnerScopeFactory>().Create(refresher);
+            var workspace = scope.Services.GetRequiredService<Vessel.Application.Workspace.IWorkspaceStore>();
+            var monitor = scope.Services.GetRequiredService<IMonitorStore>();
+            return await scope.Services.GetRequiredService<IUnitOfWork>().ExecuteAsync(() => workspace.WithAccountLockAsync(real.Id,
+                _ => monitor.ReadCapacityAsync("hyperliquid", f.Clock.GetUtcNow(), default), default), default);
+        }
+        async Task WriteAccountRowAsync()
+        {
+            await using var scope = f.Services.GetRequiredService<IOwnerScopeFactory>().Create(refresher);
+            var workspace = scope.Services.GetRequiredService<Vessel.Application.Workspace.IWorkspaceStore>();
+            await scope.Services.GetRequiredService<IUnitOfWork>().ExecuteAsync(() =>
+                workspace.WithAccountLockAsync(real.Id, _ => Task.FromResult(true), default), default);
+        }
+
+        f.Reader.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tick = f.Scheduler.TickAsync(default);
+        await f.Reader.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        try
+        {
+            // Admission holds the account row while it checks capacity; the paper read counts as the fourth slot.
+            var admission = AdmitUnderAccountRowAsync();
+            var writer = WriteAccountRowAsync();
+            var limit = TimeSpan.FromSeconds(3);
+            Assert.False(await admission.WaitAsync(limit));
+            await writer.WaitAsync(limit);
+            Assert.False(tick.IsCompleted);
+        }
+        finally { f.Reader.Hold.TrySetResult(); }
+        await tick.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(await AdmitUnderAccountRowAsync());
+    }
+
+    [PostgresFact]
     public async Task Healthy_empty_scan_writes_heartbeat_but_failed_schema_scan_does_not()
     {
         await using var f = await Fixture.CreateAsync();
@@ -350,13 +408,19 @@ public sealed class PaperWorkerPostgresTests
             if (contractId == FailingContract && Failure is not null)
                 return Task.FromException<IReadOnlyList<VenueCandle>>(Failure);
             BeforeReturn?.Invoke();
-            return Task.FromResult<IReadOnlyList<VenueCandle>>(Enumerable.Range(0, 2).Select(i =>
+            IReadOnlyList<VenueCandle> candles = Enumerable.Range(0, 2).Select(i =>
             {
                 var loss = CrossInstrumentLoss && contractId == "BTC" && i == 1;
                 return new VenueCandle(Open.AddMinutes(i).ToUnixTimeMilliseconds(), Open.AddMinutes(i + 1).ToUnixTimeMilliseconds() - 1,
                     loss ? "70" : "100", loss ? "71" : "101", loss ? "69" : "99", loss ? "70" : "100", "1", 1);
-            }).ToArray());
+            }).ToArray();
+            if (Hold is not { } hold) return Task.FromResult(candles);
+            Started.TrySetResult();
+            return hold.Task.ContinueWith(_ => candles, TaskScheduler.Default);
         }
+        /// <summary>When set, a read stays in progress until this completes.</summary>
+        public TaskCompletionSource? Hold;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private sealed class Fixture(CoreDatabase database, ServiceProvider services, Guid[] owners, Reader reader,
         Directory directory, Clock clock, string heartbeat, PaperScheduler scheduler, WorkerProgress progress) : IAsyncDisposable

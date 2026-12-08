@@ -147,6 +147,8 @@ The handler accepts only configured owners, opens a fresh DI scope, sets its sco
 
 ## Reproduction and scope
 
+The spike was removed from the repository after Vessel replaced Wolverine with PostgreSQL LISTEN/NOTIFY (#171). The `spikes/wolverine/` paths below exist at commit `a67acd55`; restore them with `git checkout a67acd55 -- spikes/wolverine` to reproduce.
+
 The isolated executable is `spikes/wolverine/W0.csproj`. It references the real Persistence project but adds no product packages or locks. `Program.cs` contains the complete fixtures, two host configurations and test modes. Selected original outputs, resolved packages, source identity and image digests are in `spikes/wolverine/evidence.txt`.
 
 Start **new disposable resources only**. These names and ports must be unused. The database defaults in the executable are exclusively the following throwaway connection, not repository `.env` or Compose configuration.

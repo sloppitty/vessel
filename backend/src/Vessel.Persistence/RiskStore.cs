@@ -61,7 +61,7 @@ public sealed class RiskStore(VesselDbContext db, UnitOfWork unitOfWork) : IOpen
             if (FillAllocations.Incomplete(play.Id, allocations).Any()) problem = OpenRiskCalculator.MissingExecutions;
             if (FillAllocations.Unallocated(play.Id, allocations).Any()) problem = OpenRiskCalculator.UnallocatedExecution;
             // Whether a fill contradicts its role depends on the plan measured, saved or edited: the service decides.
-            foreach (var fill in FillAllocations.For(play.Id, pairs, allocations))
+            foreach (var fill in FillAllocations.Ledger(play.Id, pairs, allocations).Own)
                 executions.Add(new(fill.Role, fill.Role == OrderLinkRole.Exit ? null : fill.EntryId, fill.LevelId, fill.Fill.Quantity, fill.Fill.Price)
                     { Fill = fill.Fill });
             return new OpenRiskFacts(play, executions, coverage.GetValueOrDefault(play.Id), false, problem, stopOrders);

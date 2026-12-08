@@ -125,7 +125,8 @@ public static partial class IdentityCommands
         user.Status == "active" && user.Role == "operator" && await db.Wallets.AnyAsync(wallet => wallet.UserId == user.Id, ct) &&
         !await HasActiveOperatorWithWalletAsync(db, user.Id, ct);
 
-    private static Task<bool> HasActiveOperatorWithWalletAsync(IdentityDbContext db, Guid? excludingUser, CancellationToken ct) =>
+    /// <summary>Whether an active operator other than <paramref name="excludingUser"/> has a linked wallet (also API readiness).</summary>
+    public static Task<bool> HasActiveOperatorWithWalletAsync(IdentityDbContext db, Guid? excludingUser, CancellationToken ct) =>
         db.Users.AnyAsync(user => (excludingUser == null || user.Id != excludingUser) &&
             user.Role == "operator" && user.Status == "active" && db.Wallets.Any(wallet => wallet.UserId == user.Id), ct);
 

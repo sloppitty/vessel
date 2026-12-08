@@ -48,7 +48,7 @@ public sealed partial class VesselEventGoldenTests
         { 7, "execution.filled", "order:<account>:<exit-order>:filled:0.5", "info", "null", """{"trigger":"monitor","orderIds":["exit"],"fillIds":["x1"]}""",
             """{"role":"exit","side":"sell","filledQuantity":"0.5","cumulativeQuantity":"0.5","remainingQuantity":"0","averagePrice":"101","sourceFillCount":1,"sourceFillIdsComplete":true,"complete":true}""", "superseded" },
         { 8, "play.closed", "play:<play>:closed", "info", "null", """{"trigger":"monitor","orderIds":null,"fillIds":null}""",
-            """{"enteredQuantity":"0.5","exitedQuantity":"0.5","closedPnlUsd":"0.5","closedPnlBasis":"gross","fees":[{"token":"USDC","amount":"0.01"}]}""", "current" }
+            """{"enteredQuantity":"0.5","exitedQuantity":"0.5","closedPnlUsd":"0.5","closedPnlBasis":"gross","fees":[{"token":"USDC","amount":"0.01"}],"feesComplete":true}""", "current" }
     };
 
     [VesselEventPostgresTheory]
@@ -102,8 +102,7 @@ public sealed partial class VesselEventGoldenTests
         var capture = new VesselEventMutationCapture();
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
-        var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()),
-            NullLogger<VesselEventStore>.Instance);
+        var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()));
         var work = new UnitOfWork(db, [store]);
         await work.ExecuteAsync(async () =>
         {
@@ -178,8 +177,6 @@ public sealed partial class VesselEventGoldenTests
     private sealed class NoOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

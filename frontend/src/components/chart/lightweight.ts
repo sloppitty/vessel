@@ -501,7 +501,7 @@ export const createLightweightAdapter: ChartAdapterFactory = (container, callbac
   series.attachPrimitive(drawingsLayer)
   const drawings = new DrawingController(space, {
     onDrawingCreate: drawing => callbacks.onDrawingCreate(drawing),
-    onDrawingChange: (drawing, phase) => callbacks.onDrawingChange(drawing, phase),
+    onDrawingChange: drawing => callbacks.onDrawingChange(drawing),
     onDrawingSelect: id => callbacks.onDrawingSelect(id),
     onDrawingCancel: () => callbacks.onDrawingCancel?.(),
   }, () => drawingsLayer.requestUpdate())

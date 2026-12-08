@@ -108,7 +108,7 @@ Secrets go in the process environment or an ignored local file, never in tracked
 | `Vessel__Credentials__ActiveKeyId`, `Vessel__Credentials__Keys__<id>` or `Vessel__Credentials__KeyFile` | none | Key ring for encrypted venue tokens; see [venue credentials](../docs/architecture/venue-credentials.md). |
 | `Vessel__ForwardedHeaders__KnownProxies__<n>`, `__KnownNetworks__<n>`, `__ForwardLimit` | loopback only | Trusted reverse proxies; explicit settings replace the loopback default. |
 | `Vessel__Venues__<Venue>__BaseUrl` (and `Hyperliquid__StreamUrl`) | production hosts | Venue hosts for `Hyperliquid`, `Risex`, `Lighter`, `LighterRh`. |
-| `Vessel__Messaging__Deployments__<name>__<n>`, `Vessel__Messaging__Verification` | per-module deployments, `false` | The deployment map heartbeat health reads, and the test-only `verification` subscription; see messaging and workers. Delivery itself needs no setting. |
+| `Vessel__Messaging__Verification` | `false` | The test-only `verification` subscription; see messaging and workers. Delivery itself needs no setting. |
 | `Vessel__Worker__Modules__<n>`, `Vessel__Worker__Deployment` | `["monitor"]`, first module | Modules a worker runs and its logical deployment. |
 | `Vessel__Monitor__Interval`, `__ManualCooldown`, `__ProtectionGrace`, … | 10 min, 60 s, 10 min | Monitor timing; the full list is in messaging and workers. |
 | `Vessel__Events__RetentionDays` | `90` | Event retention. |

@@ -54,10 +54,22 @@ describe('Overview summary', () => {
     const table = await screen.findByRole('table')
     const metric = screen.getByText('Perpetual positions').closest('.metric') as HTMLElement
     expect(metric.querySelector('strong')).toHaveTextContent(/^—$/)
+    expect(within(metric).getByText('Positions unknown: no complete snapshot')).toHaveAttribute('title', expect.stringMatching(/not proof of zero exposure/))
     expect(screen.getByRole('button', { name: '0/1 Unrealized coverage' })).toHaveAccessibleDescription(new RegExp(`1: ${reason.replace(/[.&]/g, '\\$&')}`))
     const cell = within(table).getByRole('button', { name: '0/1 Swing trading unrealized coverage' }).closest('td') as HTMLElement
-    expect(cell.querySelector('span')).toHaveTextContent(/^—$/)
+    expect(cell.querySelector('span')).toHaveTextContent(/^Positions unknown$/)
     expect(within(table).queryByText('0')).not.toBeInTheDocument()
+  })
+  it('says positions are unknown, not zero, while a venue account has no snapshot yet (F6c)', async () => {
+    const document = overviewSummaryFixture()
+    document.totals = { ...document.totals, openPositionCount: null }
+    document.rows[0]!.totals = document.totals
+    render(<OverviewSummary api={api(document)} query={query} onQuery={vi.fn()} reloadGeneration={0} fallback={{ ...overviewFixture, totals: { ...overviewFixture.totals, openPositionCount: null } }} accountCount={1} />)
+    const table = await screen.findByRole('table')
+    const metric = screen.getByText('Perpetual positions').closest('.metric') as HTMLElement
+    expect(metric.querySelector('strong')).toHaveTextContent(/^—$/)
+    expect(within(metric).getByText('Positions unknown: no complete snapshot')).toBeInTheDocument()
+    expect(within(table).getByText('Positions unknown')).toHaveAttribute('title', expect.stringMatching(/No snapshot yet/))
   })
   it('labels the unrealized tile with the time of the last refresh it includes (#93)', async () => {
     const document = overviewSummaryFixture()

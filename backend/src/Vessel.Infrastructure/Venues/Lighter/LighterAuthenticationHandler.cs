@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Vessel.Application.Venues;
 using Vessel.Infrastructure.Venues.Common;
 
 namespace Vessel.Infrastructure.Venues.Lighter;
@@ -17,7 +18,7 @@ public sealed class LighterAuthenticationHandler(string venueName = "Lighter") :
         {
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ||
                 response.StatusCode == HttpStatusCode.BadRequest && await AuthErrorAsync(response, cancellationToken))
-                throw new LighterAuthenticationException();
+                throw Refusal(request.Headers.Contains("Authorization"), venueName);
             return response;
         }
         catch { response.Dispose(); throw; }
@@ -48,6 +49,13 @@ public sealed class LighterAuthenticationHandler(string venueName = "Lighter") :
         catch (JsonException) { return false; }
     }
 
+    /// <summary>
+    /// Only a request that carried a token can refuse that token. A refused public read is a venue read failure, never
+    /// a reason to mark the stored credential refused.
+    /// </summary>
+    internal static Exception Refusal(bool authenticated, string venueName) => authenticated
+        ? new LighterAuthenticationException() : new LighterPublicRefusedException($"{venueName} refused the public read.");
+
     internal static bool IsAuthenticationError(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("code", out var code) ||
@@ -59,4 +67,8 @@ public sealed class LighterAuthenticationHandler(string venueName = "Lighter") :
     }
 }
 
+/// <summary>Lighter refused the read-only token a request carried.</summary>
 internal sealed class LighterAuthenticationException() : Exception("Lighter refused access to this account history.");
+
+/// <summary>Lighter refused an unauthenticated read with an authentication status or code. An ordinary read failure.</summary>
+internal sealed class LighterPublicRefusedException(string message) : VenueReadException(message);

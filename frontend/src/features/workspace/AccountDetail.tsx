@@ -23,7 +23,7 @@ function SourcePill({ text, detail }: { text: string; detail: string }) {
 export function AccountDetail({ account, api, refreshing, busy = refreshing, onSync, onBack, onManage, reloadGeneration = 0, onOpenPlay, onCreated, monitor = null }: {
   account: BrokerAccount; api: WorkspaceApi; refreshing: boolean; busy?: boolean; onSync: (id: string) => void; onBack: () => void; onManage: () => void; reloadGeneration?: number
   monitor?: AccountMonitor | null
-  onOpenPlay?: (id: string, signal: AbortSignal) => Promise<void>; onCreated?: () => void
+  onOpenPlay?: (id: string) => void; onCreated?: () => void
 }) {
   const paper = account.tradingMode === 'paper'
   const monitorRun = useMonitorRun(api, !paper && account.isEnabled ? monitor : null, onCreated)

@@ -144,4 +144,9 @@ describe('orders offered to link (#112)', () => {
     expect(isPlayExecution({ ...execution, unlinkedOrders: [linked] })).toBe(false)
     expect(isPlayExecution({ ...execution, earlierOrders: [linked] })).toBe(false)
   })
+  it('reads an order size the venue did not report as unknown, and still refuses a malformed one', () => {
+    const unknown = { ...linked, originalSize: null, remainingSize: null }
+    expect(isPlayExecution({ ...execution, links: [{ ...execution.links[0]!, order: unknown }] })).toBe(true)
+    expect(isPlayExecution({ ...execution, links: [{ ...execution.links[0]!, order: { ...linked, originalSize: 1 } }] })).toBe(false)
+  })
 })

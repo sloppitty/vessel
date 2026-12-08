@@ -16,6 +16,7 @@ import type { MonitorEventPage, MonitorStreamEvent } from '@/api/monitor'
 import type { PlayExecution } from '@/api/plays'
 import { chooseInPicker } from '@/test/account-picker'
 import { sessionFixture, shellIdentityFixture } from '@/test/identity-fixture'
+import { fakeWorkspaceApi } from '@/test/fake-workspace-api'
 
 const accountMenu = () => screen.getByRole('button', { name: /^Sam Rivera, account menu/ })
 async function signOut() {
@@ -24,7 +25,7 @@ async function signOut() {
 }
 
 function api(overrides: Partial<WorkspaceApi> = {}): WorkspaceApi {
-  return {
+  return fakeWorkspaceApi({
     discoverAccounts: vi.fn().mockRejectedValue(new Error('Unexpected discovery')),
     accountCredential: vi.fn().mockResolvedValue({ storageConfigured: true, credential: null }),
     saveAccountCredential: vi.fn().mockRejectedValue(new Error('Unexpected credential write')),
@@ -42,7 +43,7 @@ function api(overrides: Partial<WorkspaceApi> = {}): WorkspaceApi {
     sync: vi.fn().mockResolvedValue(accountFixture), instruments: vi.fn().mockResolvedValue(instrumentCatalogFixture),
     candles: vi.fn().mockResolvedValue(candleSeriesFixture), marketContext: vi.fn().mockResolvedValue(marketContextFixture),
     marketStream: vi.fn(idleMarketStream), ...playApiStubs(), ...overrides,
-  }
+  })
 }
 // The shell loads Plays, Review and Settings lazily. A cold import transforms a large module graph, which under a
 // loaded full-suite run can outlast a query's default wait in whichever test opens the page first; warm them once.

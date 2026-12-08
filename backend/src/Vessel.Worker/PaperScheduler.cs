@@ -232,26 +232,42 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
     private async Task<IReadOnlyList<VenueCandle>?> ReadWithinVenueCapacityAsync(NpgsqlConnection connection, ICandleReader reader,
         string contractId, DateTimeOffset from, DateTimeOffset through, CancellationToken ct)
     {
-        // Monitor admission takes this same advisory key until its lease commits. Holding it over the one bounded
-        // public read prevents a new real claim using this slot; existing running leases are counted first.
+        // Monitor admission takes the venue budget key until its lease commits; count running leases under it. The
+        // read itself holds only the paper read key, which admission counts as one used slot instead of waiting for it,
+        // so no row lock ever waits on this venue call.
         await using var claim = new NpgsqlCommand("SELECT pg_try_advisory_lock(hashtextextended('vessel-venue-budget:hyperliquid',0))", connection);
         if (await claim.ExecuteScalarAsync(ct) is not true) return null;
+        var reading = false;
         try
         {
-            await using var capacity = new NpgsqlCommand("""
-                SELECT COUNT(*) FROM monitor_accounts m JOIN accounts a
-                  ON a."Id"=m."AccountId" AND a."OwnerId"=m."OwnerId"
-                WHERE a."VenueId"='hyperliquid' AND a."TradingMode"='real'
-                  AND m."ManualState"='running' AND m."LeaseUntilUtc">@now
-                """, connection);
-            capacity.Parameters.AddWithValue("now", time.GetUtcNow());
-            if ((long)(await capacity.ExecuteScalarAsync(ct))! >= options.VenueReadConcurrency) return null;
+            try
+            {
+                await using var capacity = new NpgsqlCommand("""
+                    SELECT COUNT(*) FROM monitor_accounts m JOIN accounts a
+                      ON a."Id"=m."AccountId" AND a."OwnerId"=m."OwnerId"
+                    WHERE a."VenueId"='hyperliquid' AND a."TradingMode"='real'
+                      AND m."ManualState"='running' AND m."LeaseUntilUtc">@now
+                    """, connection);
+                capacity.Parameters.AddWithValue("now", time.GetUtcNow());
+                if ((long)(await capacity.ExecuteScalarAsync(ct))! >= options.VenueReadConcurrency) return null;
+                await using var read = new NpgsqlCommand("SELECT pg_try_advisory_lock(hashtextextended('vessel-venue-paper-read:hyperliquid',0))", connection);
+                if (await read.ExecuteScalarAsync(ct) is not true) return null;
+                reading = true;
+            }
+            finally
+            {
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-venue-budget:hyperliquid',0))", connection);
+                await release.ExecuteScalarAsync(CancellationToken.None);
+            }
             return await reader.ReadCandlesAsync(contractId, "1m", from.ToUnixTimeMilliseconds(), through.ToUnixTimeMilliseconds() - 1, ct);
         }
         finally
         {
-            await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-venue-budget:hyperliquid',0))", connection);
-            await release.ExecuteScalarAsync(CancellationToken.None);
+            if (reading)
+            {
+                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-venue-paper-read:hyperliquid',0))", connection);
+                await release.ExecuteScalarAsync(CancellationToken.None);
+            }
         }
     }
 
@@ -274,14 +290,8 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
 
     private async Task WriteHeartbeatAsync(CancellationToken ct)
     {
-        var value = $"{time.GetUtcNow().ToUnixTimeSeconds()} {(long)options.HeartbeatTimeout.TotalSeconds}";
-        var temporary = options.HeartbeatFile + "." + Environment.ProcessId + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temporary, value, ct);
-            File.Move(temporary, options.HeartbeatFile, true);
-            progress?.Advance("paper");
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        // Paper keeps its last heartbeat on a failed write; it goes stale on its own.
+        await HeartbeatFile.WriteAsync(options.HeartbeatFile, time.GetUtcNow(), options.HeartbeatTimeout, ct);
+        progress?.Advance("paper");
     }
 }

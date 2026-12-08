@@ -80,7 +80,7 @@ public sealed class SizingStore(VesselDbContext db, UnitOfWork unitOfWork) : ISi
         return plays.Select(p => paper.TryGetValue(p.Id, out var simulated) ? Paper(simulated) :
             manual[p.Id].Any() ? ManualFacts(p, revisions[p.Id].ToList(), manual[p.Id]) :
             new ClosedPlayFacts(p, revisions[p.Id].ToList(),
-            FillAllocations.For(p.Id, linked[p.Id].SelectMany(l => FillsOf(l).Select(f => (l, f))), allocations).Select(f => f.Linked).ToList(),
+            FillAllocations.Ledger(p.Id, linked[p.Id].SelectMany(l => FillsOf(l).Select(f => (l, f))), allocations).All,
             linked[p.Id].Where(l => known.TryGetValue(l.ImportedOrderId, out var order) &&
                 ExecutionIntegrity.MissingExecutions(order, FillsOf(l))).Select(l => known[l.ImportedOrderId].ExternalOrderId)
                 .Concat(FillAllocations.Incomplete(p.Id, allocations)).Distinct(StringComparer.Ordinal).ToList())).ToList();

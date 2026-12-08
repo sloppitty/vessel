@@ -130,9 +130,9 @@ public sealed partial class LighterAdapterTests
             var row = Change(Trade, "type", JsonValue.Create(type));
             return fee is null ? row : Change(row, "maker_fee", JsonValue.Create(int.Parse(fee)));
         };
-        // A forced row with a nonzero fee is still forced: its type decides first.
-        var rows = new[] { Trade, forced("liquidation", null), forced("deleverage", null), forced("deleverage", "1"),
-            forced("market-settlement", null), Change(Trade, "maker_fee", JsonValue.Create(1)) };
+        // A forced row with a nonzero fee is still forced: its type decides first. Omissions count once per trade ID.
+        var rows = new[] { Trade, WithId(forced("liquidation", null), 1), WithId(forced("deleverage", null), 2), WithId(forced("deleverage", "1"), 3),
+            WithId(forced("market-settlement", null), 4), WithId(Change(Trade, "maker_fee", JsonValue.Create(1)), 5) };
         using var handler = CoverageHandler();
         var snapshotReply = handler.Reply!;
         handler.Reply = request => request.RequestUri!.AbsolutePath.EndsWith("/trades", StringComparison.Ordinal)
@@ -188,12 +188,13 @@ public sealed partial class LighterAdapterTests
         var older = Now.AddMinutes(-20);
         var omitted = Change(Trade, "maker_fee", JsonValue.Create(1));
         omitted = Change(omitted, "timestamp", JsonValue.Create(older.ToUnixTimeMilliseconds()));
-        var pageRows = string.Join(",", Enumerable.Repeat(omitted, 99).Prepend(Trade));
+        // Distinct trade IDs: an omission counts once per trade, however many pages repeat it.
+        string PageRows(int page) => string.Join(",", Enumerable.Range(0, 99).Select(i => WithId(omitted, 1000 + page * 100 + i)).Prepend(Trade));
         var pages = 0;
         using var handler = CoverageHandler();
         var snapshotReply = handler.Reply!;
         handler.Reply = request => request.RequestUri!.AbsolutePath.EndsWith("/trades", StringComparison.Ordinal)
-            ? Response(Change(Trades(pageRows), "next_cursor", JsonValue.Create(++pages < 5 ? "page-" + pages : "")))
+            ? Response(Change(Trades(PageRows(pages)), "next_cursor", JsonValue.Create(++pages < 5 ? "page-" + pages : "")))
             : snapshotReply(request);
         var result = await Reader(handler).ReadAsync(Source, default);
         Assert.Equal(5, pages);

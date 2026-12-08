@@ -24,10 +24,8 @@ export function DataExportSettings({ api }: { api: ExportApi }) {
   const [to, setTo] = useState('')
   const [busy, setBusy] = useState<Kind | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Partial clients (older shells, test doubles) may not list accounts; the panel then has none to offer, as after a failed read.
-  const listing = typeof api.accounts === 'function'
   const accounts = useApiRead(api, null, (client, signal) => client.accounts(signal)
-    .then(all => all.filter(a => a.isEnabled && (a.tradingMode ?? 'real') === 'real')), { fallback: '', enabled: listing })
+    .then(all => all.filter(a => a.isEnabled && (a.tradingMode ?? 'real') === 'real')), { fallback: '' })
   const list: BrokerAccount[] = accounts.data ?? []
   const chosen = list.some(a => a.id === accountId) ? accountId : ''
   const range = from !== '' && to !== '' && from > to ? 'The start date is after the end date.' : null
@@ -47,7 +45,7 @@ export function DataExportSettings({ api }: { api: ExportApi }) {
     <div className="data-export-fields">
       <div className="data-export-field"><span id={`${id}-account`}>Account</span>
         <AccountSelect labelledBy={`${id}-account`} value={chosen} accounts={list} onChange={setAccountId}
-          placeholder={listing && !accounts.loading && !list.length ? 'No enabled accounts' : 'Choose an account'} /></div>
+          placeholder={!accounts.loading && !list.length ? 'No enabled accounts' : 'Choose an account'} /></div>
       <label className="data-export-field">From (UTC day)<Input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
       <label className="data-export-field">To (UTC day)<Input type="date" value={to} aria-invalid={range !== null} onChange={event => setTo(event.target.value)} /></label>
     </div>

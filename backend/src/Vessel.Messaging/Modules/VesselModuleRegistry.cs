@@ -13,13 +13,9 @@ public sealed class VesselModuleRegistry
         Modules = modules.ToArray();
         var names = Modules.Select(m => m.Name).ToArray();
         var subscriptions = Modules.SelectMany(m => m.Subscriptions).ToArray();
-        var queues = Modules.SelectMany(m => m.Commands).ToArray();
         if (!names.All(MessagingNames.ValidName) || names.Contains("api") || names.Distinct(StringComparer.Ordinal).Count() != names.Length ||
             subscriptions.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count() != subscriptions.Length ||
-            Modules.Any(m => m.Subscriptions.Any(s => s.Module != m.Name)) ||
-            !queues.All(q => MessagingNames.ValidName(q.Name)) ||
-            queues.Select(q => q.Name).Distinct(StringComparer.Ordinal).Count() != queues.Length ||
-            queues.Select(q => q.MessageType).Distinct().Count() != queues.Length)
+            Modules.Any(m => m.Subscriptions.Any(s => s.Module != m.Name)))
             throw new InvalidOperationException("The compiled-in messaging modules are inconsistent.");
     }
 

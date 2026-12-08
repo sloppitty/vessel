@@ -9,8 +9,9 @@ import { exactLevelPrice, pricesMatch } from './levels'
 export function describeOrder(order: ExecutionOrder, tick?: number | null) {
   const side = order.side === 'buy' ? 'Buy' : 'Sell'
   const at = order.triggerPrice ? `trigger ${price(order.triggerPrice, tick)}` : `at ${price(order.limitPrice, tick)}`
+  // A size the venue did not report is shown as none, never as zero.
   const size = order.isPositionTpsl ? 'whole position' : order.originalSize
-  return `${side} ${order.orderType.toLowerCase()} ${at} · ${size}`
+  return `${side} ${order.orderType.toLowerCase()} ${at}${size === null ? '' : ` · ${size}`}`
 }
 
 /**

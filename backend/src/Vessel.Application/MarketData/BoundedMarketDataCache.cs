@@ -55,7 +55,7 @@ public sealed class BoundedMarketDataCache<T>(TimeProvider time, int maxEntries,
     }
 
     public async Task<T> GetAsync(string key, Func<CancellationToken, Task<T>> load, Func<T, TimeSpan> lifetime,
-        CancellationToken ct, bool refresh = false)
+        CancellationToken ct, bool refresh = false, Action? admitLoad = null)
     {
         ct.ThrowIfCancellationRequested();
         Task<T> task;
@@ -66,6 +66,8 @@ public sealed class BoundedMarketDataCache<T>(TimeProvider time, int maxEntries,
             if (!flights.TryGetValue(key, out task!))
             {
                 if (!refresh && TryGet(key, out var hit)) return hit;
+                // Only a caller that starts a venue read is charged; joining an in-flight read is free.
+                admitLoad?.Invoke();
                 source = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 task = source.Task;
                 flights.Add(key, task);

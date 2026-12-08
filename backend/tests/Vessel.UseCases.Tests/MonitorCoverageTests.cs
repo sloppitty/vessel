@@ -118,6 +118,16 @@ public sealed class MonitorCoverageTests
         Assert.Equal(MonitorStopEvidence.Unknown, Assert.Single(coverage.Stops).Evidence);
     }
 
+    [Fact] // Review of #174: unreported sizes add nothing known, so the stops can never be called short.
+    public async Task A_stop_whose_size_the_venue_did_not_report_is_unknown_never_short()
+    {
+        var f = new DiscrepancyFixture();
+        f.Stop(o => o with { OriginalSize = null, RemainingSize = null });
+        var coverage = Assert.Single((await f.Evaluate()).Coverage!);
+        Assert.Equal((MonitorCoverageStates.Unknown, (bool?)null, "stop-size-unknown"), (coverage.State, coverage.Covered, coverage.Reason));
+        Assert.DoesNotContain(f.Store.Rows, x => x.Kind == "protection.short");
+    }
+
     [Fact] // Review: a stop resting away from its planned price protects, but does not confirm the planned price.
     public async Task A_stop_resting_away_from_its_planned_price_is_said_with_its_price()
     {

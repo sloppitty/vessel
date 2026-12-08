@@ -30,7 +30,7 @@ public sealed record RebindLevelRequest(
     [property: JsonRequired] string Reason);
 
 public sealed record ExecutionOrderDto(string OrderId, string Side, string OrderType, string LimitPrice, string? TriggerPrice,
-    bool ReduceOnly, bool IsPositionTpsl, string OriginalSize, string RemainingSize, DateTimeOffset PlacedAtUtc,
+    bool ReduceOnly, bool IsPositionTpsl, string? OriginalSize, string? RemainingSize, DateTimeOffset PlacedAtUtc,
     string Status, string VenueStatus, DateTimeOffset StatusAtUtc)
 {
     /// <summary>
@@ -77,9 +77,11 @@ public sealed record FeeTotalDto(string Token, string Amount);
 /// <summary>
 /// Quantities are base units summed from linked fills; closed PnL and fees are venue-reported.
 /// <paramref name="ClosedPnlBasis"/> is gross (fees separate), net-of-fee (fees already taken off) or mixed.
+/// <paramref name="ClosedPnlUsd"/> is null when it cannot be known: a counted fill is allocated between Plays
+/// (<see cref="VenueNotAllocated"/>), whose share of the venue's closed P&amp;L is unknown.
 /// </summary>
 public sealed record ExecutionTotalsDto(string EnteredQuantity, string ExitedQuantity, string OpenQuantity,
-    string ClosedPnlUsd, string ClosedPnlBasis, IReadOnlyList<FeeTotalDto> Fees)
+    string? ClosedPnlUsd, string ClosedPnlBasis, IReadOnlyList<FeeTotalDto> Fees)
 {
     /// <summary>
     /// Venue closed PnL less listed stablecoin fees on gross-basis fills, over the fills counted here (contradicting fills
@@ -92,8 +94,7 @@ public sealed record ExecutionTotalsDto(string EnteredQuantity, string ExitedQua
     public PlayLocalResultDto? Local { get; init; }
     /// <summary>
     /// A fill of this Play is allocated between Plays (Phase 2, item 11): the venue's average-cost P&amp;L cannot be split, so
-    /// the venue result is not allocated. <see cref="VenueNetUsd"/> is null and <see cref="ExecutionTotalsDto.ClosedPnlUsd"/>
-    /// covers only the unallocated fills; neither is shown as this Play's result.
+    /// the venue result is not allocated. <see cref="VenueNetUsd"/> and <see cref="ExecutionTotalsDto.ClosedPnlUsd"/> are null.
     /// </summary>
     public bool VenueNotAllocated { get; init; }
 }

@@ -69,10 +69,10 @@ export interface ChartCallbacks {
   /** The visible range is close to the oldest loaded candle. */
   onNeedOlder(): void
   onDrawingCreate(drawing: ChartDrawing): void
-  /** Called continuously while moving or resizing, then once with phase "end". */
-  onDrawingChange(drawing: ChartDrawing, phase: 'move' | 'end'): void
+  /** Called once when a move or resize is released; the drag itself is previewed on the chart only. */
+  onDrawingChange(drawing: ChartDrawing): void
   onDrawingSelect(id: string | null): void
-  /** Ends a gesture cut short by a reset or unmount; changes already published become one undo step. */
+  /** Ends a gesture cut short by a reset or unmount; nothing was published, so the drawing stays where it was. */
   onDrawingCancel?(): void
   /** Discards an interrupted level preview without changing the draft. */
   onLevelCancel?(): void

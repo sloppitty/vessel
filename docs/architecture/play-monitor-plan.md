@@ -57,7 +57,7 @@ Unchanged rules:
 
 This section describes `main` before the monitor stack. The stack (#43 unit of work, #44 events and outbox, #45 worker, #46 discrepancies, #47 monitor UI) implements the plan but is not merged, deployed or published; it is being amended to the October 15 design.
 
-- **Transitions are browser-driven.** `PlayExecutionService.CheckAsync` runs only when the browser calls it: when a Play is opened, and every 60 s while a tracked Play is visible. It syncs the account (snapshot and fills), reads orders, links them and applies transitions under the `vessel-execution:{account}` advisory lock. `LinkAsync` (owner confirmation) also applies transitions. With no tab open, nothing is detected.
+- **Transitions are browser-driven.** `PlayExecutionService.CheckAsync` runs only when the browser calls it: when a Play is opened, and every 60 s while a tracked Play is visible. It syncs the account (snapshot and fills), reads orders, links them and applies transitions under the account row lock. `LinkAsync` (owner confirmation) also applies transitions. With no tab open, nothing is detected.
 - **Venue reads hold a database lock.** `WorkspaceService.SyncAsync` makes its venue calls inside the account row lock (`SELECT … FOR UPDATE`).
 - **Coverage is not machine-readable enough yet.** `VenueOrderReadResult` has orders, one observation time and a notice, but no complete-open-orders flag. Add explicit adapter coverage before interpreting an absent order as missing protection. A human-readable notice is not a safe completeness contract.
 - **No background jobs exist** apart from the Hyperliquid market stream relay. There is no scheduler, job runner or broker.
@@ -329,7 +329,7 @@ October 19, 2026 (Phase 0 item 0.4c; review defects D-09, D-18 and the chart par
 |---|---|---|
 | `known` | Decided: `covered` true or false | `stop-orders`, `whole-position-stop` (covered); `no-stop`, `short`, `cancelled` (not covered) |
 | `shared` | A whole-position stop covers this Play together with same-direction siblings, and the venue position equals their total | `shared-whole-position-stop` |
-| `unknown` | Missing evidence first, then a structural unknown | missing evidence: `history-gap`, `omitted-executions`, `quantity-unknown`, `orders-unavailable`, `stale-order-read`, `order-read-unreliable` (repeated orders, another native market or a status newer than the read), `incomplete-book`, `incomplete-book-attached-tpsl`, `incomplete-book-twap`, `incomplete-book-unsized` (see below), `fills-after-read`, `mechanics`, `position-unknown`, `instrument-unknown`; structural: `opposing-plays`, `position-mismatch` |
+| `unknown` | Missing evidence first, then a structural unknown | missing evidence: `history-gap`, `omitted-executions`, `quantity-unknown`, `orders-unavailable`, `stale-order-read`, `order-read-unreliable` (repeated orders, another native market or a status newer than the read), `incomplete-book`, `incomplete-book-attached-tpsl`, `incomplete-book-twap`, `incomplete-book-unsized` (see below), `fills-after-read`, `mechanics`, `stop-size-unknown` (a linked stop's size is unreported), `position-unknown`, `instrument-unknown`; structural: `opposing-plays`, `position-mismatch` |
 | `unsupported` | The venue's order reader does not return the current book | `current-book-not-read` |
 | `stale` | Projected when read, never stored: the check is older than twice `Vessel:Monitor:Interval`, the account's own staleness rule | the recorded reason stays |
 
@@ -393,8 +393,8 @@ Discrepancies are evaluated on the current state, so a problem that resolved its
 | Type | When | Severity | Dedup key |
 |---|---|---|---|
 | `play.opened` | Planned or Paused → Open | info; warning when filled while paused | `play:{playId}:opened` |
-| `play.closed` | Open → Closed; data carries entered, exited, closed PnL, PnL basis and fees by token | info | `play:{playId}:closed` |
-| `play.status-changed` | Other saved status changes, including planning, pause, resume and cancellation; data carries previous/current status and source | info | `status-change:{statusChangeId}` |
+| `play.closed` | Open → Closed; data carries entered, exited, closed PnL (null for a Play with an allocated fill), PnL basis, the known fees by token and `feesComplete`. A fill whose fee is unknown (a manual fact without a fee, or an allocated line of a fill without a fee basis) is left out of `fees`, never listed as zero, and `feesComplete` is then false, so the list is not the whole cost (December 2026; events before it omit `feesComplete`, and may list such a fee as `{"token":"","amount":"0"}`) | info | `play:{playId}:closed` |
+| `play.status-changed` | Other saved status changes, including planning, pause, resume and cancellation; data carries previous/current status, source and reason: the API's cancel reason name (`changed-mind`; `changedmind` before December 2026) or the declared Unresolved reason, else null | info | `status-change:{statusChangeId}` |
 | `execution.filled` | New linked fill quantity on an entry, stop, target or exit order; `complete` says whether the order is fully filled | info; warning for stops | `order:{accountId}:{orderId}:filled:{cumulativeQuantity}` |
 | `link.needs-confirmation` | An ambiguous order became a suggestion | warning | `link:{linkId}:suggested` |
 | `execution.link-changed` | An owner or the matcher links, confirms, unlinks or dismisses a link; data carries previous/current state | info | Stable link-change identity allocated with the mutation |
@@ -611,7 +611,7 @@ Review of the stack found these defects; the owner accepted the corrections. Eac
 
 ### W0: Wolverine spike, complete
 
-**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](wolverine-fit-research.md) records primary sources, exact versions, the evidence matrix and reproduction instructions. Disposable code and recorded outputs live in `spikes/wolverine/`.
+**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](wolverine-fit-research.md) records primary sources, exact versions, the evidence matrix and reproduction instructions. Its disposable code and recorded outputs were in `spikes/wolverine/`, removed after commit `a67acd55`.
 
 Proved in the isolated spike:
 - real sealed `VesselDbContext`, real nested store locks and atomic rollback/commit when persistence, outer commit and flush stay separate;

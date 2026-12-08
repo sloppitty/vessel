@@ -17,7 +17,7 @@ const summary = (status: PlaySummary['status'], hasReview = false): PlaySummary 
 const plays = ['draft', 'planned', 'paused', 'open', 'closed', 'cancelled'].map(status => summary(status as PlaySummary['status']))
 const api = (list: PlaySummary[] = plays, read = vi.fn(playsFrom(list))) =>
   ({ ...createWorkspaceApi(credentialsFixture), plays: read, playCounts: vi.fn(playCountsFrom(list)) })
-const props = { accounts: [accountFixture], reloadGeneration: 0, onBrowse: vi.fn(), onOpen: vi.fn().mockResolvedValue(undefined) }
+const props = { accounts: [accountFixture], reloadGeneration: 0, onBrowse: vi.fn(), onOpen: vi.fn() }
 
 describe('Overview plays', () => {
   it('shows Drafts, In progress, Needs review and All with server counts', async () => {
@@ -132,25 +132,12 @@ describe('Overview plays', () => {
     unmount()
     expect((read.mock.calls[1]![1] as AbortSignal).aborted).toBe(true)
   })
-  it('opens a play safely under StrictMode and reports opening failures', async () => {
-    const open = vi.fn().mockRejectedValueOnce(new ApiError('http', 'Play is no longer available.', 404)).mockResolvedValue(undefined)
+  it('hands a play to the shell under StrictMode, which reports opening failures on the Plays page', async () => {
+    const open = vi.fn()
     render(<StrictMode><OverviewPlays {...props} onOpen={open} api={api()} /></StrictMode>)
     await userEvent.click(await screen.findByRole('button', { name: 'Open open idea' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Play is no longer available.')
-    expect(open.mock.calls[0]![1].aborted).toBe(false)
-    await userEvent.click(screen.getByRole('button', { name: 'Open open idea' }))
-    expect(open).toHaveBeenLastCalledWith('open', expect.any(AbortSignal))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-  it('cancels an in-flight opening when the panel is unmounted', async () => {
-    const open = vi.fn<(id: string, signal: AbortSignal) => Promise<void>>(() => new Promise(() => {}))
-    const { unmount } = render(<OverviewPlays {...props} onOpen={open} api={api()} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Open open idea' }))
-    const signal = open.mock.calls[0]![1] as AbortSignal
-    expect(signal.aborted).toBe(false)
-    expect(screen.getByRole('button', { name: 'Open planned idea' })).toBeDisabled()
-    unmount()
-    expect(signal.aborted).toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith('open')
+    expect(screen.getByRole('button', { name: 'Open planned idea' })).toBeEnabled()
   })
   it('requires a boolean review-presence field at the API boundary', () => {
     const valid = savedPlayFixture.summary

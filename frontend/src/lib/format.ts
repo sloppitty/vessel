@@ -76,6 +76,8 @@ export function shortSource(value: string | null | undefined): string | null {
   if (/^\d+$/.test(value)) return value.length > 10 ? `#${value.slice(0, 4)}…${value.slice(-4)}` : `#${value}`
   return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value
 }
+/** Why a venue account's position count is unknown: as account detail says, no snapshot is not proof of zero exposure. */
+export const unknownPositionsNote = 'No snapshot yet, or the latest read was incomplete; that is not proof of zero exposure.'
 /** Where an account's normalized available balance comes from, in the words account pages use. */
 export const availableSourceLabels = { paper: 'paper · virtual', wallet: 'wallet', margin: 'reported margin', withdrawable: 'reported withdrawal' } as const
 /** When a reported figure was read, in the display zone: "as of 14:02 CEST", or "as of 18 Oct 14:02 CEST" on an earlier day. */

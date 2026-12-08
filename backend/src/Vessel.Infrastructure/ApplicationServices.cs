@@ -78,9 +78,6 @@ public static class ApplicationServices
         funding.Validate();
         services.AddSingleton(funding);
         services.TryAddSingleton(TimeProvider.System);
-        var deployments = configuration.GetSection("Vessel:Messaging:Deployments").GetChildren().ToArray();
-        services.TryAddSingleton(new MonitorDeployments(deployments.Length == 0 ? ["monitor"] : deployments
-            .Where(d => d.GetChildren().Any(m => m.Value == "monitor")).Select(d => d.Key).ToArray()));
         services.TryAddSingleton<UserReadLimits>();
         services.TryAddScoped<AccountReadPolicy>();
         services.AddScoped<MonitorDiscrepancyService>();

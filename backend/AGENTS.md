@@ -11,7 +11,8 @@ contract that holds the detail.
   event transport (PostgreSQL `LISTEN/NOTIFY` since issue #99; no broker or
   Wolverine). The listening host code lives in `Vessel.Messaging`, the
   `pg_notify` outbox in Persistence; feature modules register their own
-  subscriptions, commands and hosted services.
+  subscriptions and hosted services. The monitor is woken by a payload-less
+  `pg_notify` staged on commit; the pending row in `monitor_accounts` is the request.
 - A bounded Application-owned `IUnitOfWork` owns saves and the one commit. Nested
   stores never commit or dispatch, and object-storage I/O refuses inside any unit
   or transaction.
