@@ -136,7 +136,7 @@ Subscription definitions (`EventSubscription`) live in Persistence because the d
 | `monitor.run-completed` | `MonitorCoordinator`, owner Check finished | `info` | `monitor-run:{accountId}:{requestId}` |
 | `credential.expiring` | `MonitorCoordinator`, token expires within 14 days | `warning` | `credential:{accountId}:{credentialRevision}:expiring` |
 
-Field-level payloads and the decision history are in the [plan's event contract](play-monitor-plan.md#event-contract). Golden JSON for the lifecycle producers is checked by `VesselEventGoldenTests`.
+Field-level payloads and the decision history are in the [plan's event contract](play-monitor-plan.md#event-contract). The lifecycle producers' data are typed records built in Application (`Events/VesselEventPayloads.cs`); the store only serializes them. Golden JSON for the lifecycle producers is checked by `VesselEventGoldenTests` against the database and, byte for byte, by `VesselEventPayloadTests`.
 
 ### Writing events
 

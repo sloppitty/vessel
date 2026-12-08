@@ -191,7 +191,7 @@ The hub composes the text once, so every channel says the same thing and golden 
 ```
 
 - Title at most 160 characters, summary and lines at most 200, at most 8 lines (the last one says how many changes were left out), at most 3 links with labels of at most 60. Owner and venue names are cleaned of control and format characters and bounded. Link kinds are `play`, `play-execution`, `account` and `account-credential`; the browser maps them to its own navigation and never follows a URL from content.
-- **P&L wording keeps the reported basis:** "before fees" for gross, "after fees" for net-of-fee, "mixed fee basis" otherwise, with the reported fees by token as a line. It never claims a funding-complete result.
+- **P&L wording keeps the reported basis:** "before fees" for gross, "after fees" for net-of-fee, "mixed fee basis" otherwise, with the reported fees by token as a line. It never claims a funding-complete result, and never passes a partial fee list off as the whole cost: when `feesComplete` is false or an entry lacks an amount or token the line ends "; some fees are unknown" ("Fees unknown" when none is known), and tokens past the fourth are counted ("and 2 more tokens").
 - `late` is true when an included event is `late`, or when the hub handles it more than twice the monitor interval after it was detected (the hub was down). The notification then shows its source time.
 - Superseded events in a run are folded into lines under the event that overtook them ("Play closed" tells the whole story).
 - Never included: venue error text, tokens, dismissal notes, discrepancy details or raw payloads.

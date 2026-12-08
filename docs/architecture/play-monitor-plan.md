@@ -393,8 +393,8 @@ Discrepancies are evaluated on the current state, so a problem that resolved its
 | Type | When | Severity | Dedup key |
 |---|---|---|---|
 | `play.opened` | Planned or Paused → Open | info; warning when filled while paused | `play:{playId}:opened` |
-| `play.closed` | Open → Closed; data carries entered, exited, closed PnL, PnL basis and fees by token | info | `play:{playId}:closed` |
-| `play.status-changed` | Other saved status changes, including planning, pause, resume and cancellation; data carries previous/current status and source | info | `status-change:{statusChangeId}` |
+| `play.closed` | Open → Closed; data carries entered, exited, closed PnL (null for a Play with an allocated fill), PnL basis, the known fees by token and `feesComplete`. A fill whose fee is unknown (a manual fact without a fee, or an allocated line of a fill without a fee basis) is left out of `fees`, never listed as zero, and `feesComplete` is then false, so the list is not the whole cost (December 2026; events before it omit `feesComplete`, and may list such a fee as `{"token":"","amount":"0"}`) | info | `play:{playId}:closed` |
+| `play.status-changed` | Other saved status changes, including planning, pause, resume and cancellation; data carries previous/current status, source and reason: the API's cancel reason name (`changed-mind`; `changedmind` before December 2026) or the declared Unresolved reason, else null | info | `status-change:{statusChangeId}` |
 | `execution.filled` | New linked fill quantity on an entry, stop, target or exit order; `complete` says whether the order is fully filled | info; warning for stops | `order:{accountId}:{orderId}:filled:{cumulativeQuantity}` |
 | `link.needs-confirmation` | An ambiguous order became a suggestion | warning | `link:{linkId}:suggested` |
 | `execution.link-changed` | An owner or the matcher links, confirms, unlinks or dismisses a link; data carries previous/current state | info | Stable link-change identity allocated with the mutation |
