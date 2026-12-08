@@ -9,6 +9,7 @@ using Vessel.Domain.Accounts;
 using Vessel.Domain.Plays;
 using Vessel.Domain.Workspace;
 using Vessel.Domain.Common;
+using Vessel.Domain.Numerics;
 
 namespace Vessel.Persistence.Events;
 
@@ -215,7 +216,7 @@ public sealed partial class VesselEventStore
             {
                 role = link.Role.ToString().ToLowerInvariant(), side = newlyClaimed[0].Side,
                 filledQuantity = VesselEventValues.Sum(newlyClaimed.Select(f => f.Quantity)), cumulativeQuantity = cumulative,
-                remainingQuantity = VesselEventValues.Exact(order.RemainingSize),
+                remainingQuantity = ExactDecimal.Format(order.RemainingSize),
                 averagePrice = VesselEventValues.AveragePrice(counted.Select(f => (f.Price, f.Quantity))),
                 sourceFillCount = newlyClaimed.Count, sourceFillIdsComplete = newlyClaimed.Count <= 200,
                 // A venue's "filled" status alone does not prove all executions are retained.

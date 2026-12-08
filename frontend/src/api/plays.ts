@@ -416,8 +416,9 @@ export interface ExecutionOrder {
   triggerPrice: string | null
   reduceOnly: boolean
   isPositionTpsl: boolean
-  originalSize: string
-  remainingSize: string
+  /** Null when the venue did not report the size (for example a percentage TP/SL): unknown, never zero. */
+  originalSize: string | null
+  remainingSize: string | null
   placedAtUtc: string
   status: 'open' | 'filled' | 'triggered' | 'canceled' | 'rejected' | 'other'
   venueStatus: string
@@ -628,7 +629,8 @@ export interface RebindLevel { expectedVersion: number; orderId: string; observe
 
 const executionOrder = (v: unknown): v is ExecutionOrder => isRecord(v) && isText(v.orderId, 128) && (v.side === 'buy' || v.side === 'sell') &&
   isText(v.orderType, 32) && isPlainDecimal(v.limitPrice) && (v.triggerPrice === null || isPlainDecimal(v.triggerPrice)) &&
-  typeof v.reduceOnly === 'boolean' && typeof v.isPositionTpsl === 'boolean' && isPlainDecimal(v.originalSize) && isPlainDecimal(v.remainingSize) &&
+  typeof v.reduceOnly === 'boolean' && typeof v.isPositionTpsl === 'boolean' && (v.originalSize === null || isPlainDecimal(v.originalSize)) &&
+  (v.remainingSize === null || isPlainDecimal(v.remainingSize)) &&
   isTimestamp(v.placedAtUtc, timeLength) && ['open', 'filled', 'triggered', 'canceled', 'rejected', 'other'].includes(v.status as string) &&
   isText(v.venueStatus, 64) && isTimestamp(v.statusAtUtc, timeLength) &&
   (v.roles === undefined || Array.isArray(v.roles) && v.roles.length <= 4 && v.roles.every(r => ['entry', 'stop', 'target', 'exit'].includes(r as string)))

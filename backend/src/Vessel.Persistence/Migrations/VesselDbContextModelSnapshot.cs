@@ -2578,7 +2578,7 @@ namespace Vessel.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
-                    b.Property<decimal>("OriginalSize")
+                    b.Property<decimal?>("OriginalSize")
                         .HasColumnType("numeric");
 
                     b.Property<Guid>("OwnerId")
@@ -2590,7 +2590,7 @@ namespace Vessel.Persistence.Migrations
                     b.Property<bool>("ReduceOnly")
                         .HasColumnType("boolean");
 
-                    b.Property<decimal>("RemainingSize")
+                    b.Property<decimal?>("RemainingSize")
                         .HasColumnType("numeric");
 
                     b.Property<string>("Side")

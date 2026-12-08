@@ -16,7 +16,8 @@ public enum VenueOrderStatus { Open, Filled, Triggered, Canceled, Rejected, Othe
 
 /// <summary>
 /// One order at the venue. <see cref="Side"/> is <c>buy</c> or <c>sell</c>. Prices and sizes are exact. A trigger order (stop or take profit) acts at
-/// <see cref="TriggerPrice"/>; a plain limit order rests at <see cref="LimitPrice"/>.
+/// <see cref="TriggerPrice"/>; a plain limit order rests at <see cref="LimitPrice"/>. A null size is one the venue did not
+/// report (for example a percentage TP/SL): unknown, never zero.
 /// </summary>
 public sealed record VenueOrder(
     string OrderId,
@@ -27,8 +28,8 @@ public sealed record VenueOrder(
     decimal? TriggerPrice,
     bool ReduceOnly,
     bool IsPositionTpsl,
-    decimal OriginalSize,
-    decimal RemainingSize,
+    decimal? OriginalSize,
+    decimal? RemainingSize,
     DateTimeOffset PlacedAtUtc,
     VenueOrderStatus Status,
     string VenueStatus,
