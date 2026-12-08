@@ -611,7 +611,7 @@ Review of the stack found these defects; the owner accepted the corrections. Eac
 
 ### W0: Wolverine spike, complete
 
-**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](wolverine-fit-research.md) records primary sources, exact versions, the evidence matrix and reproduction instructions. Disposable code and recorded outputs live in `spikes/wolverine/`.
+**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](wolverine-fit-research.md) records primary sources, exact versions, the evidence matrix and reproduction instructions. Its disposable code and recorded outputs were in `spikes/wolverine/`, removed after commit `a67acd55`.
 
 Proved in the isolated spike:
 - real sealed `VesselDbContext`, real nested store locks and atomic rollback/commit when persistence, outer commit and flush stay separate;
