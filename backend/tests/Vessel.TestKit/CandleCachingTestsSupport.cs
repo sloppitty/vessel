@@ -26,7 +26,7 @@ public partial class CandleCachingTestsSupport
             Started.TrySetResult();
             if (Wait is not null) await Wait(ct);
             if (Failure is not null) throw Failure;
-            return Empty ? [] : [new(toMs, toMs, "1.0000", "2", "0", "1", "10.00", null)];
+            return Empty ? [] : [new(fromMs, fromMs, "1.0000", "2", "0", "1", "10.00", null)];
         }
     }
 

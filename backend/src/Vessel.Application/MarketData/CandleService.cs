@@ -20,14 +20,19 @@ public sealed class CandleCache(TimeProvider time)
     public static readonly TimeSpan HistoricalLifetime = TimeSpan.FromHours(24), EmptyLifetime = TimeSpan.FromSeconds(60);
     private readonly BoundedMarketDataCache<CandleResponseDto> entries = new(time, MaxEntries, MaxStoredCandles, v => v.Candles.Count);
 
+    /// <summary>Venue reads (cache misses) one user may start per minute, refreshes included.</summary>
+    public const int MaxUserReadsPerMinute = 30;
+    private const string ReadSeries = "candle-reads";
+
     private readonly UserReadLimits refreshLimits = new(time);
     public void AdmitRefresh(Guid owner, string series) => refreshLimits.Admit(owner, series, 1);
 
     public CandleResponseDto? Get(string key) => entries.Get(key);
     public Task<CandleResponseDto> GetAsync(string key, bool historical, bool refresh,
-        Func<CancellationToken, Task<CandleResponseDto>> load, CancellationToken ct) =>
+        Func<CancellationToken, Task<CandleResponseDto>> load, CancellationToken ct, Guid? owner = null) =>
         entries.GetAsync(key, load, value => value.Candles.Count == 0 ? EmptyLifetime :
-            historical ? HistoricalLifetime : Lifetime, ct, refresh);
+            historical ? HistoricalLifetime : Lifetime, ct, refresh,
+            owner is { } user ? () => refreshLimits.Admit(user, ReadSeries, MaxUserReadsPerMinute) : null);
 }
 
 public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, CandleCache cache, TimeProvider time, IJournalOwnerContext? owner = null)
@@ -37,6 +42,8 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
     public const string Notice = "Prices are trade candles, not fills.";
     private static readonly TimeSpan MaxFuture = TimeSpan.FromDays(1);
     private const long CacheBucketMs = 10_000;
+    /// <summary>Requested end times share a cached window per candle interval, at most one hour.</summary>
+    private const long MaxEndBucketMs = 3_600_000;
 
     public async Task<CandleResponseDto> CandlesAsync(Guid accountId, string? instrument, string? interval, long? endTime,
         CancellationToken ct, string? refresh = null)
@@ -67,24 +74,34 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
 
         if (refresh == "true") cache.AdmitRefresh(owner?.OwnerId ?? Guid.Empty, $"{account.VenueId}|{instrument}|{interval}");
 
-        var to = endTime ?? now.ToUnixTimeMilliseconds() / CacheBucketMs * CacheBucketMs;
+        var nowMs = now.ToUnixTimeMilliseconds();
+        var to = endTime ?? nowMs / CacheBucketMs * CacheBucketMs;
         var from = Math.Max(0, to - MaxCandles * step);
-        var key = $"{account.VenueId}|{market.VenueContractId ?? market.ContractId}|{interval}|{from}|{to}";
-        var historical = endTime is { } end && end <= now.ToUnixTimeMilliseconds() - 3 * step;
+        // Every candle opens on a multiple of min(interval, 1 h), so reading to the end of that bucket returns the
+        // same candles at or before `to`; requests within one bucket share one cached window. Open candles still
+        // expire with the live lifetime, and refresh=true still forces a new read.
+        var bucket = Math.Min(step, MaxEndBucketMs);
+        var windowTo = Math.Max(to, Math.Min(to / bucket * bucket + bucket - 1, nowMs + (long)MaxFuture.TotalMilliseconds));
+        var windowFrom = Math.Max(0, windowTo - MaxCandles * step);
+        var historical = endTime is { } end && end <= nowMs - 3 * step;
+        // A historical window keeps its candles for a day, so it never shares an entry with a recent one.
+        var key = $"{account.VenueId}|{market.VenueContractId ?? market.ContractId}|{interval}|{windowFrom}|{windowTo}|{historical}";
         try
         {
-            return await cache.GetAsync(key, historical, refresh == "true", async token =>
+            var window = await cache.GetAsync(key, historical, refresh == "true", async token =>
             {
-                var raw = await reader.ReadNativeCandlesAsync(market, interval, from, to, token);
-                var candles = raw.Where(c => c.OpenTime >= from && c.OpenTime <= to)
+                var raw = await reader.ReadNativeCandlesAsync(market, interval, windowFrom, windowTo, token);
+                var candles = raw.Where(c => c.OpenTime >= windowFrom && c.OpenTime <= windowTo)
                     .GroupBy(c => c.OpenTime).Select(g => g.Last()).OrderBy(c => c.OpenTime)
-                    // Inclusive aligned windows can contain 501 opens; retain the newest 500.
                     .TakeLast(MaxCandles)
                     .Select(c => new CandleDto(c.OpenTime, c.CloseTime, c.Open, c.High, c.Low, c.Close, c.Volume, c.Trades))
                     .ToList();
-                return new CandleResponseDto(account.VenueId, market.ContractId, interval, "trades", candles, from, to,
-                    time.GetUtcNow(), candles.Count == 0, venue?.CandleNotice ?? Notice);
-            }, ct);
+                return new CandleResponseDto(account.VenueId, market.ContractId, interval, "trades", candles, windowFrom,
+                    windowTo, time.GetUtcNow(), candles.Count == 0, venue?.CandleNotice ?? Notice);
+            }, ct, owner?.OwnerId ?? Guid.Empty);
+            // Inclusive aligned windows can contain 501 opens; retain the newest 500.
+            var served = window.Candles.Where(c => c.OpenTime >= from && c.OpenTime <= to).TakeLast(MaxCandles).ToList();
+            return window with { Candles = served, RequestedFrom = from, RequestedTo = to, HistoryExhausted = served.Count == 0 };
         }
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {

@@ -186,7 +186,9 @@ public sealed class CatalogueCachingTests
         Assert.Equal(2, handler.CandleReads);
         handler.Meta = Metadata(venue, "2", active: false);
         clock.Now += TimeSpan.FromSeconds(60);
-        Assert.NotNull(cache.Get($"{venue}|2|1h|{end - 500 * 3_600_000L}|{end}"));
+        // The cached historical window runs to the end of the requested end time's hour.
+        var windowTo = end / 3_600_000 * 3_600_000 + 3_599_999;
+        Assert.NotNull(cache.Get($"{venue}|2|1h|{windowTo - 500 * 3_600_000L}|{windowTo}|True"));
         var retired = await Assert.ThrowsAsync<ProblemException>(() => service.CandlesAsync(account.Id, "BTC", "1h", end, default));
         Assert.Equal(409, retired.StatusCode);
         Assert.Equal("This market is no longer listed.", retired.Message);
@@ -207,7 +209,8 @@ public sealed class CatalogueCachingTests
         Assert.Single((await service.CandlesAsync(account.Id, "BTC", "1h", end, default)).Candles);
         handler.Meta = Metadata("hyperliquid", active: false);
         clock.Now += TimeSpan.FromSeconds(60);
-        Assert.NotNull(cache.Get($"hyperliquid|BTC|1h|{end - 500 * 3_600_000L}|{end}"));
+        var windowTo = end / 3_600_000 * 3_600_000 + 3_599_999;
+        Assert.NotNull(cache.Get($"hyperliquid|BTC|1h|{windowTo - 500 * 3_600_000L}|{windowTo}|True"));
         var retired = await Assert.ThrowsAsync<ProblemException>(() => service.CandlesAsync(account.Id, "BTC", "1h", end, default));
         Assert.Equal(409, retired.StatusCode);
         Assert.Equal("This market is no longer listed.", retired.Message);

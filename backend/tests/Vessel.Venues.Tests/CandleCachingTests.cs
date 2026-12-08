@@ -60,7 +60,9 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
         var service = new CandleService(store, TestVenues.With(reader), cache, clock);
         var result = await service.CandlesAsync(account.Id, "BTC", "1h",
             future ? clock.Now.AddHours(1).ToUnixTimeMilliseconds() : null, default);
-        var key = $"hyperliquid|BTC|1h|{result.RequestedFrom}|{result.RequestedTo}";
+        // The cached window runs to the end of the requested end time's hour.
+        var windowTo = result.RequestedTo / 3_600_000 * 3_600_000 + 3_599_999;
+        var key = $"hyperliquid|BTC|1h|{windowTo - 500 * 3_600_000L}|{windowTo}|False";
         clock.Now += TimeSpan.FromMilliseconds(9999);
         Assert.NotNull(cache.Get(key));
         clock.Now += TimeSpan.FromMilliseconds(1);
