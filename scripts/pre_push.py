@@ -8,12 +8,14 @@ stdin: `<local ref> <local sha> <remote ref> <remote sha>`.
 For branches it runs only the quick checks the changed files need (script
 tests, frontend typecheck and lint, backend build) against the working tree, so
 it refuses a branch that needs checks unless it is the checked-out commit with
-no uncommitted changes to tracked files. A check whose
-tool is missing is skipped with the reason; a check that runs and fails refuses
-the push. A pushed `v*` tag must pass
+no uncommitted changes to tracked files. When the host .NET SDK does not match
+global.json, the backend build runs in the pinned SDK image if Docker is
+available. Otherwise a check whose tool is missing is skipped with the reason; a
+check that runs and fails refuses the push. A pushed `v*` tag must pass
 `scripts/release.py check --tag <tag>` on the tagged commit. `git push
 --no-verify` is the only bypass.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -139,9 +141,41 @@ def missing_tool(check, root=ROOT):
     return None
 
 
-def run_check(check, root=ROOT):
-    """True when every command of the check passed."""
+def container_prefix(check, root=ROOT):
+    """A `docker run` prefix that runs the check with its pinned tool, or None.
+
+    Only the backend build has one: the pinned SDK image, with the repository
+    (and a worktree's common git directory) mounted at their own paths so build
+    outputs stay valid on the host, and HOME on a writable cache directory.
+    """
+    if check != 'backend' or shutil.which('docker') is None:
+        return None
+    try:
+        version = json.loads((root / 'global.json').read_text())['sdk']['version']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    info = subprocess.run(['docker', 'info', '--format', '{{json .SecurityOptions}}'],
+                          capture_output=True, text=True)
+    if info.returncode != 0:
+        return None
+    cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'vessel' / 'pre-push'
+    cache.mkdir(parents=True, exist_ok=True)
+    prefix = ['docker', 'run', '--rm', '--security-opt', 'label=disable',
+              '-e', f'HOME={cache}', '-e', f'DOTNET_CLI_HOME={cache}', '-v', f'{cache}:{cache}',
+              '-v', f'{root}:{root}', '-w', str(root)]
+    if 'rootless' not in info.stdout:
+        # Rootful Docker would leave root-owned build outputs in the checkout.
+        prefix[3:3] = ['--user', f'{os.getuid()}:{os.getgid()}']
+    common = git('rev-parse', '--path-format=absolute', '--git-common-dir', root=root)
+    if common and not Path(common.strip()).is_relative_to(root):
+        prefix[-2:-2] = ['-v', f'{common.strip()}:{common.strip()}']
+    return [*prefix, f'mcr.microsoft.com/dotnet/sdk:{version}']
+
+
+def run_check(check, root=ROOT, prefix=()):
+    """True when every command of the check passed, run after prefix (a container) if given."""
     for command in CHECKS[check][1]:
+        command = [*prefix, *command]
         print(f'pre-push: $ {" ".join(command)}', flush=True)
         if subprocess.run(command, cwd=root).returncode != 0:
             return False
@@ -187,9 +221,16 @@ def main(argv, stdin, root=ROOT):
     for check in checks:
         name = CHECKS[check][0]
         reason = missing_tool(check, root)
-        if reason:
+        prefix = container_prefix(check, root) if reason else None
+        if reason and prefix is None:
             skipped.append(f'{name}: {reason}')
-        elif not run_check(check, root):
+            continue
+        if reason:
+            print(f'pre-push: {reason}; running {name} in {prefix[-1]}', flush=True)
+            passed = run_check(check, root, prefix)
+        else:
+            passed = run_check(check, root)
+        if not passed:
             failed.append(name)
     for line in skipped:
         print(f'pre-push: SKIPPED {line}', file=sys.stderr)
