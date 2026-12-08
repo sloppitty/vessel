@@ -35,7 +35,7 @@ This repository contains the approved Graphite prototype and the React/Vite/Type
 - [Current core implementation and limits](docs/architecture/core-workspace-state.md)
 - [Account and portfolio management](docs/architecture/account-management-state.md)
 - [Hyperliquid stablecoin wallet](docs/architecture/stablecoin-wallet.md)
-- [First-part PR review safeguards](docs/architecture/pr-review-fixes.md)
+- [First-part PR review safeguards](docs/archive/pr-review-fixes.md) (archived)
 - [Venue credentials](docs/architecture/venue-credentials.md) and [Lighter integration state](docs/architecture/lighter-state.md)
 - [Play lifecycle](docs/architecture/play-lifecycle.md), [chart plan](docs/architecture/chart-plan.md) and [portfolio review](docs/architecture/portfolio-review.md)
 - [Play monitor plan](docs/architecture/play-monitor-plan.md), [messaging, events and workers reference](docs/architecture/messaging-and-workers.md) and [architecture overview page](docs/architecture/play-monitor-overview.html)
@@ -78,9 +78,7 @@ pnpm dev
 
 The runner starts the API, monitor worker and frontend. Only the API and worker receive server credentials. API uses loopback 5080, frontend 5180 and PostgreSQL 55432. `db:migrate` applies EF migrations and registers the event subscriptions explicitly. Stop the runner with Ctrl+C; the database volume remains. These processes do not replace the existing LAN prototype.
 
-The owner-requested actual-app LAN review is currently **http://10.1.0.219:5180/**, backed by the real API and migrated local database. Sign in with the wallet bound to the preview's owner; there is no API token. See [LAN operation and stop/recreate instructions](docs/development.md#current-lan-review). This is a restricted HTTP development preview, not an internet/production deployment.
-
-The Plays first pass is implemented in the working branch, but this change does not update that existing LAN service.
+`pnpm dev:lan` serves the same development stack to a private LAN host you name; it is HTTP development access, not a production deployment. The October 2026 owner LAN preview is recorded in [docs/archive/lan-preview-2026-10.md](docs/archive/lan-preview-2026-10.md).
 
 ```sh
 pnpm check

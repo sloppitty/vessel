@@ -216,77 +216,17 @@ pnpm dev:web
 
 Or start API, worker and frontend with `pnpm dev`. The runner reads private server values from root `.env` and does not pass them to the frontend. `pnpm dev:api` and `pnpm dev:worker` start the individual server processes. Setup remains explicit; neither server migrates implicitly. Use Ctrl+C to stop the runner while retaining PostgreSQL.
 
+`pnpm dev:lan` runs the same stack with the frontend on a private LAN address instead of loopback. It requires `Vessel_DEV_HOST`, a private, non-loopback IPv4 address of this host, in the process environment, and allows wallet sign-in from that page. The API and PostgreSQL stay on loopback. It is HTTP development access for a trusted network, not a deployment; opening the firewall port is up to you.
+
 Open `http://127.0.0.1:5180`. The Vite development proxy forwards `/api` and `/health` to the API. `VESSEL_API_TARGET` can override the server-side proxy target; it is not a token or a browser configuration secret.
 
 Sign in with the bound wallet (an EIP-6963 browser wallet). The session lives in an `HttpOnly` cookie the page cannot read; "Keep me signed in on this device" chooses a persistent cookie. Nothing secret is stored in browser storage, a URL or the build. See [the sign-in delivery contract](architecture/multi-user-delivery-contract.md).
 
-The default page uses actual core API records, with honest loading/empty/error states. Manual values may be unavailable. Venue refresh covers supported perpetual state and bounded recent executions. Imported fills carry no invented thesis, FX adjustment or complete-lifetime claim. Plays can be saved with revisions and lifecycle status, link imported orders and fills, render venue candle charts with drawings and indicators, and keep evidence images; unsaved drafts stay in browser memory. The browser reads committed monitor events and stored state rather than polling venues. Notification delivery remains later work. See [the monitor plan](architecture/play-monitor-plan.md), [the Plays contract](architecture/plays-workspace-contract.md), [Play lifecycle](architecture/play-lifecycle.md) and [portfolio review](architecture/portfolio-review.md).
+The default page uses actual core API records, with honest loading/empty/error states. Manual values may be unavailable. Venue refresh covers supported perpetual state and bounded recent executions. Imported fills carry no invented thesis, FX adjustment or complete-lifetime claim. Plays can be saved with revisions and lifecycle status, link imported orders and fills, render venue candle charts with drawings and indicators, and keep evidence images; unsaved drafts stay in browser memory. The browser reads committed monitor events and stored state rather than polling venues. Monitor notifications appear in the in-app [Notification Hub](architecture/notification-hub-state.md). See [the monitor plan](architecture/play-monitor-plan.md), [the Plays contract](architecture/plays-workspace-contract.md), [Play lifecycle](architecture/play-lifecycle.md) and [portfolio review](architecture/portfolio-review.md).
 
 These HTTP addresses are loopback development endpoints. A real self-hosted deployment needs HTTPS and deliberate proxy/authentication policy.
 
 Outside `Development`, the API refuses to start unless `ConnectionStrings__Vessel` is set, `Vessel__Auth__OwnerId` is a non-default GUID and every `Vessel__Identity__Origins__…` entry is an `https://` origin. A leftover `Vessel__Auth__Token`, or a `Vessel__Auth__Mode` other than `Wallet`, refuses startup in every environment. `/health/live` reports the process; `/health/ready` (anonymous, no details) returns 200 only when the database answers, every migration is applied and, unless registration is `Open`, an active operator has a bound wallet. Sign-in attempts are rate-limited per client and process (see the [deployment guide](../deploy/README.md)). Only loopback proxies may set `X-Forwarded-For`/`X-Forwarded-Proto`; put the TLS-terminating proxy on the same host or configure trusted proxies before relying on them. API responses carry `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` unless an endpoint sets its own policy. The existing LAN prototype at `10.1.0.219:5173` remains separate; the scaffold does not automatically open firewall ports.
-
-## Current LAN review
-
-October 1, 2026: the owner requested the actual frontend/backend preview on the LAN and explicitly requested a development-only authentication token.
-
-October 25, 2026: Token sign-in was removed. The preview now needs a wallet bound to its owner (`pnpm dev:identity bind-wallet …` with the preview's environment), and `pnpm dev:lan` allows sign-in from `http://10.1.0.219:5180`. `.env.lan-preview` must not set `Vessel__Auth__Token`; the API refuses to start while it is set.
-
-- Application URL: **http://10.1.0.219:5180/**
-- Frontend listener: `10.1.0.219:5180`, not all interfaces.
-- API listener remains `127.0.0.1:5080`; the frontend's same-origin `/api` and `/health` proxy reaches it.
-- PostgreSQL remains loopback-only at `127.0.0.1:55432`.
-- User service: `vessel-lan-preview.service`.
-- A subnet-specific NixOS firewall rule allows TCP 5180 on `ens18` from `10.1.0.0/24` to `10.1.0.219`.
-
-The preview's private settings live in ignored `.env.lan-preview`, mode 600. They are used only by the server processes, not compiled into the frontend or copied into documentation. The development token the owner received on October 1 no longer signs anyone in, and that exception never authorized further secret disclosure.
-
-The preview is HTTP development access, not a production deployment. Whoever controls the bound wallet can use this development workspace. Do not reuse the preview's settings for production or expose this service to the internet.
-
-```sh
-systemctl --user status vessel-lan-preview.service
-systemctl --user restart vessel-lan-preview.service
-systemctl --user stop vessel-lan-preview.service
-```
-
-The service is transient and is not configured to return after a host reboot. The firewall rule also disappears after a firewall reload/reboot. Stopping the service does not delete the database volume.
-
-To recreate the service on this machine after it is unloaded, retain the private preview environment file containing `Vessel_DEV_HOST=10.1.0.219`, and a `PATH` containing the user-installed pnpm shim:
-
-```sh
-systemd-run --user --unit=vessel-lan-preview \
-  --description='Vessel actual app LAN development preview' \
-  --property=WorkingDirectory=/home/ops/projects/vessel \
-  --property=EnvironmentFile=/home/ops/projects/vessel/.env.lan-preview \
-  --property=Restart=on-failure --property=RestartSec=3 \
-  --property=TimeoutStopSec=35 \
-  -- "$(command -v python3)" /home/ops/projects/vessel/scripts/dev.py lan
-```
-
-`pnpm dev:lan` uses the same runner but requires an explicit private `Vessel_DEV_HOST` in its process environment. The default `pnpm dev` remains loopback-only. A systemd user manager may not inherit the interactive shell's `~/.local/bin`; without the preview file's explicit `PATH`, pnpm is not found.
-
-Check or add only this rule:
-
-```sh
-sudo iptables -C nixos-fw \
-  -i ens18 -s 10.1.0.0/24 -d 10.1.0.219/32 -p tcp --dport 5180 \
-  -m comment --comment vessel-app-lan-preview -j nixos-fw-accept ||
-sudo iptables -I nixos-fw 1 \
-  -i ens18 -s 10.1.0.0/24 -d 10.1.0.219/32 -p tcp --dport 5180 \
-  -m comment --comment vessel-app-lan-preview -j nixos-fw-accept
-```
-
-To remove it, use the same match with `iptables -D nixos-fw`. This does not change the separate prototype rule on port 5173.
-
-Verification included actual LAN page/liveness HTTP 200, missing/wrong bearer API 401, authenticated system/overview with mounted database 200, and a real T3 browser login into the Overview without synthetic responses. No wallet refresh or order request was made.
-
-### October 5 SL/TP frontend comparison preview
-
-The original `10.1.0.219:5180` frontend still served an October 4 revision when checked on October 5. The current agent host (`10.1.0.230`) has no authorized SSH access to update that service.
-
-An additional transient user service, `vessel-sl-tp-preview.service`, serves the latest-main frontend plus the SL/TP display correction at **`http://10.1.0.230:5180/`** from the `t3code-dcce987b` worktree. Its server-only `VESSEL_API_TARGET=http://10.1.0.219:5180` forwards protected API requests through the existing preview. It was used with the API token, which no longer exists, and has not been checked with wallet sign-in; no token, database configuration or private environment was copied. Stop it with `systemctl --user stop vessel-sl-tp-preview.service`.
-
-This is a frontend comparison preview, **not an upgrade of the original backend**. Newer API capabilities such as sizing suggestions still require updating and migrating the original backend with authorized access. The database, original service and firewall were left unchanged. SL/TP controls were browser-verified separately with a disposable, clearly labeled fixture that made no account/API requests.
 
 ## Checks
 
@@ -314,8 +254,9 @@ resources. The helper never reads `.env`, invokes development Compose, accepts
 an existing database target or reuses containers.
 
 The backend tests migrate unique temporary schemas and drop only those schemas.
-An invalid supplied connection fails. CI supplies a separate ephemeral PostgreSQL
-service; the release workflow is unchanged.
+An invalid supplied connection fails. CI runs only on release tags (D48): the
+Release workflow calls `.github/workflows/checks.yml`, which supplies its own
+ephemeral PostgreSQL service. Run the local checks before merging.
 
 For a deliberate partial check without database tests:
 
@@ -328,6 +269,22 @@ already set. Every backend run reports its skipped count from fresh TRX results,
 and a successful check repeats it on the last line. The count includes any other
 opt-in tests, such as live venue and S3 tests. This is not a substitute
 for the normal database-backed check.
+
+Without the pinned .NET SDK or a full-ICU Node on the host, run the same check in
+containers:
+
+```sh
+pnpm check:docker          # or: pnpm check:docker --no-db
+```
+
+`scripts/check-docker.sh` builds a local `vessel-check:sdk-<version>` image from
+`mcr.microsoft.com/dotnet/sdk` at the version in `global.json`, with Node and
+Corepack copied from `node:24-bookworm-slim` and python3 added. Unless `--no-db`
+is given it starts a throwaway database with `scripts/test-db.sh`, runs
+`scripts/check.sh` in the image with the checkout mounted at its own path, and
+removes the database and its network on exit, also when the check fails. Caches
+(NuGet, Corepack) live under `~/.cache/vessel/check-docker`. It writes build
+outputs and `node_modules` into the checkout like `pnpm check` does.
 
 Node must have full ICU locale data. Before any build, the check verifies that
 `Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })` formats
@@ -381,12 +338,20 @@ build is the slowest step, about 1.5 minutes). A pushed `v*` tag runs
 `python3 scripts/release.py check --tag <tag>` against the tagged commit's files
 and this clone's history.
 
-A check that runs and fails refuses the push. A check whose tool is missing is
-skipped, and the hook says which and why: no `node` or `pnpm`, frontend
-dependencies not installed, or no `dotnet` with the SDK pinned in `global.json`.
-Frontend tests are not run, so the hook does not need a full-ICU Node. A
-skipped check is not a pass; run it another way (for example in a container)
-before merging.
+A check that runs and fails refuses the push. When `dotnet` is missing or is not
+the SDK pinned in `global.json`, and Docker is available, the backend build runs
+in `mcr.microsoft.com/dotnet/sdk:<pinned version>` instead: the checkout (and,
+for a worktree, the shared git directory) is mounted at its own path with
+`--security-opt label=disable`, HOME and the .NET CLI home point at
+`~/.cache/vessel/pre-push` so restores are cached, and rootful Docker runs as
+your user. The hook prints that it is doing this. A cold run takes about a
+minute; a container build that fails refuses the push like a host build.
+
+Any other missing tool skips its check, and the hook says which and why: no
+`node` or `pnpm`, frontend dependencies not installed, or no matching `dotnet`
+and no usable Docker. Frontend tests are not run, so the hook does not need a
+full-ICU Node and has no container fallback. A skipped check is not a pass; run
+it another way (for example `pnpm check:docker`) before merging.
 
 To push without the hook on purpose, use `git push --no-verify`. The selection
 logic is `scripts/pre_push.py`, covered by `scripts/test_pre_push.py`.
@@ -459,13 +424,3 @@ Only the owner can set the matching GitHub repository settings:
   with no bypass for agents' tokens;
 - `.github/CODEOWNERS` naming the owner for `.github/`, `deploy/` and
   `scripts/release.py`, with code-owner review required on `main`.
-
-CI is defined in `.github/workflows/checks.yml`. Local execution does not establish that a remote GitHub run succeeded; no push is implied.
-
-Hyperliquid account detail now has supported stablecoin total/held/available wallet rows, separate from its primary perpetual snapshot. Use Refresh account to populate old snapshots. See [stablecoin wallet limits](architecture/stablecoin-wallet.md).
-
-## Later work
-
-Perpetuals-first and simultaneous active plays are confirmed. The core reader imports recent primary-DEX fills only. Complete backfills, source corrections, order/fill allocation, full Play lifecycle, payoff rules, scheduling, evidence and notification delivery need further specification. See [current core state](architecture/core-workspace-state.md).
-
-See [MVP alignment](architecture/mvp-alignment.md), [the scaffold contract](architecture/scaffold-contract.md), and the per-directory READMEs for implemented boundaries.
