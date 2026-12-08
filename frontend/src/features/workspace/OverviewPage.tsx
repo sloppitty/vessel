@@ -11,7 +11,6 @@ import { OverviewScope } from './OverviewScope'
 import { overviewAccounts } from './overview-scope'
 import { OverviewSummary } from './OverviewSummary'
 import { OverviewOpenRisk } from './OverviewOpenRisk'
-import { openRiskReadable } from '@/features/plays/open-risk'
 import { OverviewPlays } from './OverviewPlays'
 import { OverviewAllocation } from './OverviewAllocation'
 import { OverviewIncidents } from './OverviewIncidents'
@@ -27,7 +26,7 @@ export function OverviewPage({ data, api, monitors = [], incidents = [], overvie
   reloadKey: number; refreshAllAction: ReactNode; refreshing: string | null
   onAddAccount: () => void; onCreatePortfolio: () => void; onAccounts: () => void; onActivity: () => void
   viewAccount: (id: string) => void; sync: (id: string) => Promise<void>; manageAccount: (account: BrokerAccount) => void
-  browsePlays: (view: PlayView) => void; viewPlay: (id: string, signal: AbortSignal) => Promise<void>; reload: () => void
+  browsePlays: (view: PlayView) => void; viewPlay: (id: string) => void; reload: () => void
 }) {
   const { accounts, portfolios } = data
   const enabledAccounts = accounts.filter(account => account.isEnabled)
@@ -38,10 +37,10 @@ export function OverviewPage({ data, api, monitors = [], incidents = [], overvie
       accounts={accounts} portfolios={portfolios} />
     {/* Above the metric tiles and only while an incident is open; Allocation stays between the tiles and Summary. */}
     <OverviewIncidents incidents={incidents} more={incidentsBeyondCap(monitors)} accounts={accounts} onOpenAccount={viewAccount}
-      onOpenPlay={id => { void viewPlay(id, new AbortController().signal) }} />
+      onOpenPlay={viewPlay} />
     <OverviewSummary api={api} query={overviewQuery} onQuery={setOverviewQuery} reloadGeneration={reloadKey}
       fallback={data} accountCount={scopedAccounts.length} workspaceNote={data.scopeNote}
-      {...(api.tradingMode === 'paper' || !openRiskReadable(api) ? {} : { extraMetric: <OverviewOpenRisk api={api} scope={overviewQuery.scope} reloadKey={reloadKey} /> })}
+      {...(api.tradingMode === 'paper' ? {} : { extraMetric: <OverviewOpenRisk api={api} scope={overviewQuery.scope} reloadKey={reloadKey} /> })}
       beforeSummary={<OverviewAllocation accounts={accounts} portfolios={portfolios} scope={overviewQuery.scope}
         onScope={scope => setOverviewQuery(query => ({ ...query, scope }))} />} />
     {!accounts.length ? <section className="shell-panel workspace-start">

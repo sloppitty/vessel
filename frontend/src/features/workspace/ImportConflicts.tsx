@@ -13,10 +13,9 @@ const fieldLabels: Record<FillConflictField, string> = {
  * this lists which fields differed and when, never either value. Nothing shows while there are none or the read fails.
  */
 export function ImportConflicts({ api, accountId, reloadKey }: { api: Pick<WorkspaceApi, 'importConflicts'>; accountId: string; reloadKey: string }) {
-  // An optional notice: a failed read leaves it out rather than blocking the account. Clients without the read (older test
-  // doubles) show nothing.
+  // An optional notice: a failed read leaves it out rather than blocking the account.
   const conflicts: FillConflicts | null = useApiRead(api, accountId, (client, signal) => client.importConflicts(accountId, signal),
-    { fallback: '', reloadKey, enabled: typeof api.importConflicts === 'function' }).data
+    { fallback: '', reloadKey }).data
   if (!conflicts || conflicts.total === 0) return null
   return <section className="shell-panel" aria-labelledby={`import-conflicts-${accountId}`}>
     <header className="shell-panel-heading"><div className="heading-with-tip">

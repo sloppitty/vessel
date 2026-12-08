@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ReviewProcess, ReviewProcessPage, ReviewProcessSelection, ReviewQuery, ReviewRule } from '@/api/review'
 import type { WorkspaceApi } from '@/api/workspace'
-import { errorMessage } from '@/api/errors'
 import { useApiRead } from '@/lib/use-api-read'
 import { InfoTip } from '@/components/ui/info-tip'
 import { PlayIdentity } from '@/features/plays/PlayIdentity'
@@ -105,32 +104,18 @@ const adherenceNames = { followed: 'Followed', deviated: 'Deviated', 'not-applic
 
 /** The Plays one process count holds, paged, newest first; each opens its journal. */
 export function ReviewProcessList({ api, query, selection, onOpenPlay }: {
-  api: WorkspaceApi; query: ReviewQuery; selection: ReviewProcessSelection; onOpenPlay: (id: string, signal: AbortSignal) => Promise<void>
+  api: WorkspaceApi; query: ReviewQuery; selection: ReviewProcessSelection; onOpenPlay: (id: string) => void
 }) {
   const [offset, setOffset] = useState(0)
   const read = useMemo(() => ({ query: { ...query, offset }, selection }), [query, selection, offset])
   const plays = useApiRead(api, read, (client, signal) => client.reviewProcess(read.query, read.selection, signal),
     { fallback: 'These Plays could not be loaded.' })
-  const [opening, setOpening] = useState<string | null>(null)
-  const [openError, setOpenError] = useState<string | null>(null)
-  const request = useRef<AbortController | null>(null)
-  useEffect(() => () => request.current?.abort(), [api])
-  async function open(id: string) {
-    request.current?.abort()
-    const controller = new AbortController()
-    request.current = controller
-    setOpening(id); setOpenError(null)
-    try { await onOpenPlay(id, controller.signal) }
-    catch (cause) { if (!controller.signal.aborted) setOpenError(errorMessage(cause, 'The Play could not be opened.')) }
-    finally { if (!controller.signal.aborted) setOpening(null) }
-  }
   if (plays.loading) return <p role="status">Loading Plays…</p>
   if (plays.error) return <div role="alert"><p>{plays.error}</p><button className="pr-outline-button" onClick={plays.reload}>Retry</button></div>
   const page: ReviewProcessPage = plays.data!
   return <>
-    {openError && <p role="alert">{openError}</p>}
     <ul className="pr-exclusion-list">{page.items.map(item => <li key={item.id}>
-      <button className="pr-play-link" disabled={opening !== null} onClick={() => { void open(item.id) }}>{item.title || item.instrument}{opening === item.id ? ' · Opening…' : ''}</button>
+      <button className="pr-play-link" onClick={() => onOpenPlay(item.id)}>{item.title || item.instrument}</button>
       <PlayIdentity instrument={item.instrument} venueId={item.venueId} accountName={item.accountName} />
       <small>{statusNames[item.status]} · {item.origin === 'retrospective' ? 'Retrospective' : 'Planned'}{item.direction ? ` · ${item.direction === 'long' ? 'Long' : 'Short'}` : ''} · <Time at={item.atUtc} /></small>
       <p>{item.net === null ? 'Not scored' : <><span className={tone(item.net)}>{reviewMoney(item.net, true)}</span> · {reviewPercent(item.returnPercent)} return{item.rMultiple !== null && <> · {reviewR(item.rMultiple)}</>}</>}

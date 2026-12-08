@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceApi } from '@/api/workspace'
+import { fakeWorkspaceApi } from '@/test/fake-workspace-api'
 import type { MonitorStreamEvent } from '@/api/monitor'
 import { systemFixture } from '@/test/system-fixture'
 import { accountFixture, emptyOverview, idleMarketStream, overviewFixture, playApiStubs } from '@/test/workspace-fixture'
@@ -13,7 +14,7 @@ import { shellIdentityFixture } from '@/test/identity-fixture'
 
 function client(overrides: Partial<WorkspaceApi> = {}) {
   const streams: ((frame: MonitorStreamEvent) => void)[] = []
-  const api = {
+  const api = fakeWorkspaceApi({
     overview: vi.fn().mockResolvedValue(overviewFixture), activity: vi.fn().mockResolvedValue(activityPage([], { scopeNote: 'Fixture history' })),
     snapshot: vi.fn().mockResolvedValue(null), fills: vi.fn().mockResolvedValue([]), accountCredential: vi.fn().mockResolvedValue({ storageConfigured: true, credential: null }),
     marketStream: vi.fn(idleMarketStream), ...playApiStubs(),
@@ -22,7 +23,7 @@ function client(overrides: Partial<WorkspaceApi> = {}) {
       signal.addEventListener('abort', () => resolve(), { once: true })
     })),
     ...overrides,
-  } as unknown as WorkspaceApi
+  })
   return { api, emit: (frame: MonitorStreamEvent) => act(() => { streams.at(-1)!(frame) }) }
 }
 const unreadHead = (unreadCount: number, extra = {}) => ({ ...notificationHeadFixture, unreadCount, ...extra })

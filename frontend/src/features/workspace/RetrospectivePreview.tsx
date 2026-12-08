@@ -14,7 +14,7 @@ import { useApiRead } from '@/lib/use-api-read'
 
 export function RetrospectivePreview({ api, accountId, operationId, onOpenPlay, onCreated }: {
   api: WorkspaceApi; accountId: string; operationId: string
-  onOpenPlay?: (id: string, signal: AbortSignal) => Promise<void>
+  onOpenPlay?: (id: string) => void
   onCreated?: () => void
 }) {
   const zone = useDisplayZone()
@@ -36,12 +36,6 @@ export function RetrospectivePreview({ api, accountId, operationId, onOpenPlay, 
     setAttempt(null); setSaveError(null); setConflict(false)
     read.reload()
   }
-  async function openCreated(id: string, controller: AbortController) {
-    if (!onOpenPlay) return
-    setSaveError(null)
-    try { await onOpenPlay(id, controller.signal) }
-    catch (cause) { if (!controller.signal.aborted) setSaveError(errorMessage(cause, 'The Play could not be opened. Retry the Play action below; no new creation is needed.')) }
-  }
   async function create() {
     const preview: Preview | null = read.data
     if (!preview?.eligible || conflict || saving || createdId) return
@@ -58,7 +52,7 @@ export function RetrospectivePreview({ api, accountId, operationId, onOpenPlay, 
       if (controller.signal.aborted) return
       setCreatedId(saved.summary.id)
       onCreated?.()
-      await openCreated(saved.summary.id, controller)
+      onOpenPlay?.(saved.summary.id)
     } catch (cause) {
       if (!controller.signal.aborted) {
         const stale = cause instanceof ApiError && cause.status === 409
@@ -97,14 +91,8 @@ export function RetrospectivePreview({ api, accountId, operationId, onOpenPlay, 
         <td>{fill.orderId}<small>{fill.playId ? `Play ${fill.playId}` : 'Unassigned'}</small></td></tr>
     })}</tbody></table></div></details>
     {op.omittedFillCount > 0 && <p className="operation-incomplete">{op.omittedFillCount} original fills omitted by the response limit. This operation cannot be confirmed here.</p>}
-    {op.playId && onOpenPlay && <Button variant="outline" onClick={() => {
-      mutation.current?.abort(); const controller = new AbortController(); mutation.current = controller
-      void openCreated(op.playId!, controller)
-    }}>Open linked Play</Button>}
-    {createdId ? <div role="status"><p>Retrospective Play saved. Its original facts remain intact.</p>{onOpenPlay && <Button variant="outline" onClick={() => {
-      mutation.current?.abort(); const controller = new AbortController(); mutation.current = controller
-      void openCreated(createdId, controller)
-    }}>Open saved Play</Button>}</div> : preview.eligible && <>
+    {op.playId && onOpenPlay && <Button variant="outline" onClick={() => onOpenPlay(op.playId!)}>Open linked Play</Button>}
+    {createdId ? <div role="status"><p>Retrospective Play saved. Its original facts remain intact.</p>{onOpenPlay && <Button variant="outline" onClick={() => onOpenPlay(createdId)}>Open saved Play</Button>}</div> : preview.eligible && <>
       <p className="workspace-scope-note">Creates a completed record with the original execution times; no plan, thesis, stop or initial-risk R is invented, and it stays out of the sizing ladder.</p>
       <label className="retrospective-field">Retrospective title<input maxLength={maxPlayTitleLength} value={title ?? fallbackTitle} placeholder={fallbackTitle} disabled={attempt !== null} onChange={e => setTitle(e.target.value)} /></label>
       <label className="retrospective-field">Review note, optional<textarea maxLength={10_000} rows={3} value={review} disabled={attempt !== null} onChange={e => setReview(e.target.value)} /></label>

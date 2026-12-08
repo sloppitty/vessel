@@ -31,12 +31,11 @@ const gapSpan = (gap: HistoryGap) => <Span from={gap.fromUtc} to={gap.toUtc} unk
  * on an initial read failure; a failed reread labels the retained information as stale.
  */
 export function HistoryCoverage({ api, accountId, reloadKey }: {
-  api: Pick<WorkspaceApi, 'historyCoverage'> & Partial<Pick<WorkspaceApi, 'startBackfill'>>; accountId: string; reloadKey: string
+  api: Pick<WorkspaceApi, 'historyCoverage' | 'startBackfill'>; accountId: string; reloadKey: string
 }) {
   // Each answer names its account, so the last good one is kept for that account only.
   const read = useApiRead(api, accountId, (client, signal) => client.historyCoverage(accountId, signal).then(coverage => ({ accountId, coverage })),
-    // Clients without the read (older test doubles) show nothing.
-    { fallback: '', reloadKey, enabled: typeof api.historyCoverage === 'function' })
+    { fallback: '', reloadKey })
   const [starting, setStarting] = useState<{ gapId: string; error: string | null } | null>(null)
   const coverage = read.latest?.accountId === accountId ? read.latest.coverage : null
   // Shown while the current read runs or after it failed: the last good read.
@@ -50,7 +49,7 @@ export function HistoryCoverage({ api, accountId, reloadKey }: {
     return () => clearTimeout(timer)
   }, [active, loading, reload])
   async function start(gapId: string) {
-    if (!api.startBackfill || starting && !starting.error) return
+    if (starting && !starting.error) return
     setStarting({ gapId, error: null })
     try {
       await api.startBackfill(accountId, gapId)
@@ -60,7 +59,7 @@ export function HistoryCoverage({ api, accountId, reloadKey }: {
     }
     reload()
   }
-  const canBackfill = coverage?.backfillAvailable === true && !!api.startBackfill && !active && !stale
+  const canBackfill = coverage?.backfillAvailable === true && !active && !stale
   if (!coverage || !coverage.available && coverage.recordCount === 0) return null
   const id = `history-coverage-${accountId}`
   return <section className="shell-panel history-coverage" aria-labelledby={id}>

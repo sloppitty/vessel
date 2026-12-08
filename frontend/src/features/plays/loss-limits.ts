@@ -13,8 +13,6 @@ import { exactDecimal, exactFixed } from '@/lib/decimal'
 
 export type LossLimitsLoad = { value: LossLimits } | { failed: true }
 
-export const lossLimitsReadable = (api: WorkspaceApi) => typeof api.lossLimits === 'function'
-
 let generation = 0
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }

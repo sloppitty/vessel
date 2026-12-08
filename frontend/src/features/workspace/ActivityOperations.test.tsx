@@ -101,10 +101,6 @@ describe('operation table', () => {
     // Neither action collapses its row.
     for (const toggle of screen.getAllByRole('button', { name: /^Collapse / })) expect(toggle).toHaveAttribute('aria-expanded', 'true')
 
-    view.rerender(<OperationsTable api={client()} operations={[linked, untitled]} accounts={[accountFixture]} onOpenPlay={openPlay} opening={playId} />)
-    expect(screen.getByRole('button', { name: 'BTC breakout, open Play' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Untitled play, open Play' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('Opening…')
     view.rerender(<OperationsTable api={client()} operations={[linked]} accounts={[accountFixture]} />)
     expect(screen.getByText('BTC breakout')).not.toHaveRole('button')
   })
@@ -124,18 +120,14 @@ describe('operation table', () => {
     expect(screen.getByTitle('No current mark or matching refreshed position')).toHaveTextContent('—')
     expect(screen.getByTitle('No current mark or matching refreshed position').closest('td')).toHaveTextContent('—Unavailable')
   })
-  it('opens a linked Play from the Activity page and reports a failed open', async () => {
+  it('opens a linked Play from the Activity page', async () => {
     const playId = '33345678-1234-1234-1234-123456789abc'
     const linked: ActivityOperation = { ...closed, playId, playAssociation: 'linked', playTitle: 'BTC breakout' }
-    const onOpenPlay = vi.fn().mockRejectedValueOnce(new ApiError('http', 'Play not found.', 404)).mockResolvedValueOnce(undefined)
+    const onOpenPlay = vi.fn()
     render(<ActivityOperations api={client(vi.fn().mockResolvedValue(activityPage([linked])))} accounts={[accountFixture]} onOpenPlay={onOpenPlay} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Expand BTC operation' }))
     await userEvent.click(screen.getByRole('button', { name: 'BTC breakout, open Play' }))
-    expect(onOpenPlay).toHaveBeenCalledWith(playId, expect.any(AbortSignal))
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'BTC breakout, open Play' }))
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-    expect(onOpenPlay).toHaveBeenCalledTimes(2)
+    expect(onOpenPlay).toHaveBeenCalledExactlyOnceWith(playId)
   })
   it('keeps only the size and nonzero remaining quantity in the summary', () => {
     const api = client()

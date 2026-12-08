@@ -19,7 +19,7 @@ function setup(preview: RetrospectivePreview = retrospectiveFixture, overrides: 
     retrospectivePreview: vi.fn().mockResolvedValue(preview),
     createRetrospectivePlay: vi.fn().mockResolvedValue(savedPlayFixture), ...overrides,
   } as unknown as WorkspaceApi
-  const open = vi.fn().mockResolvedValue(undefined), created = vi.fn()
+  const open = vi.fn(), created = vi.fn()
   const view = render(<ActivityOperations api={api} accounts={[{ ...accountFixture, venueId: 'hyperliquid' }]} onOpenPlay={open} onCreated={created} />)
   return { api, open, created, view, user: userEvent.setup() }
 }
@@ -41,7 +41,7 @@ describe('Activity retrospective inspection', () => {
     await user.clear(within(dialog).getByLabelText('Retrospective title')); await user.type(within(dialog).getByLabelText('Retrospective title'), 'After-the-fact record')
     await user.type(within(dialog).getByLabelText('Review note, optional'), 'My review')
     await user.click(within(dialog).getByRole('button', { name: 'Confirm retrospective Play' }))
-    await waitFor(() => expect(open).toHaveBeenCalledWith(savedPlayFixture.summary.id, expect.any(AbortSignal)))
+    await waitFor(() => expect(open).toHaveBeenCalledWith(savedPlayFixture.summary.id))
     expect(created).toHaveBeenCalledOnce()
     expect(api.createRetrospectivePlay).toHaveBeenCalledWith({
       requestId: expect.stringMatching(/^[\da-f-]{36}$/), accountId: accountFixture.id,
@@ -98,7 +98,7 @@ describe('Activity retrospective inspection', () => {
     expect(api.createRetrospectivePlay).not.toHaveBeenCalled()
     if (kind === 'linked') {
       await user.click(within(dialog).getByRole('button', { name: 'Open linked Play' }))
-      expect(open).toHaveBeenCalledWith(savedPlayFixture.summary.id, expect.any(AbortSignal))
+      expect(open).toHaveBeenCalledWith(savedPlayFixture.summary.id)
     }
   })
   it('holds the same request ID and payload after uncertain failure, including exact retry text', async () => {
@@ -125,14 +125,12 @@ describe('Activity retrospective inspection', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Retry preview' }))
     expect(await within(dialog).findByLabelText('Retrospective title')).toBeEnabled()
   })
-  it('recovers failed saved-Play navigation without creating the retrospective record again', async () => {
+  it('reopens the saved Play without creating the retrospective record again', async () => {
     const { api, open, user } = setup()
-    open.mockRejectedValueOnce(new Error('private loader failure'))
     const dialog = await inspect()
     await user.clear(await within(dialog).findByLabelText('Retrospective title')); await user.type(within(dialog).getByLabelText('Retrospective title'), 'Created once')
     await user.click(within(dialog).getByRole('button', { name: 'Confirm retrospective Play' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('no new creation is needed')
-    expect(within(dialog).getByText('Retrospective Play saved. Its original facts remain intact.')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Retrospective Play saved. Its original facts remain intact.')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Open saved Play' }))
     expect(open).toHaveBeenCalledTimes(2)
     expect(api.createRetrospectivePlay).toHaveBeenCalledOnce()

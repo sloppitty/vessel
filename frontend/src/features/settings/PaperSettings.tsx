@@ -32,7 +32,6 @@ const formOf = (read: Settings): Form =>
 export function PaperSettings({ api, onChange }: PaperSettingsProps) {
   const id = useId()
   const settings = useApiRead(api, null, (client, signal) => {
-    if (typeof client.paperSettings !== 'function') throw new Error('Paper settings unavailable')
     return client.paperSettings(signal).then(settings => {
       if (!isPaperSettings(settings)) throw new Error('Invalid paper settings')
       return settings
@@ -68,7 +67,6 @@ export function PaperSettings({ api, onChange }: PaperSettingsProps) {
     // Only the form still on screen takes the answer.
     const live = () => shown.current === current.read
     try {
-      if (typeof api.savePaperSettings !== 'function') throw new Error('Saving paper settings unavailable')
       const settings = await api.savePaperSettings(draft)
       if (!live()) return
       if (!isPaperSettings(settings)) throw new Error('Invalid paper settings')

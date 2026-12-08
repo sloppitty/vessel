@@ -365,10 +365,10 @@ export interface CreateAccount {
   manualAccountValueUsd?: string
 }
 export interface WorkspaceApi {
-  readonly tradingMode?: TradingMode
-  forTradingMode?(mode: TradingMode): WorkspaceApi
+  readonly tradingMode: TradingMode
+  forTradingMode(mode: TradingMode): WorkspaceApi
   /** The API's version from `/api/system`, for the version handshake on stream reconnects. */
-  apiVersion?(signal?: AbortSignal): Promise<string>
+  apiVersion(signal?: AbortSignal): Promise<string>
   paperSettings(signal?: AbortSignal): Promise<PaperSettings>
   savePaperSettings(settings: PaperSettings): Promise<PaperSettings>
   paperState(id: string, signal?: AbortSignal): Promise<PaperPlayState>

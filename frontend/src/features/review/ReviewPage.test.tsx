@@ -129,7 +129,7 @@ describe('Production portfolio review', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Next' }))
     await waitFor(() => expect(review).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 }), expect.any(AbortSignal)))
     await user.click(await within(dialog).findByRole('button', { name: 'Open Play BTC breakout' }))
-    expect(open).toHaveBeenCalledWith(reviewFixture.plays[0]!.id, expect.any(AbortSignal))
+    expect(open).toHaveBeenCalledWith(reviewFixture.plays[0]!.id)
   })
 })
 

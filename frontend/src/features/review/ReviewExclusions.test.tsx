@@ -43,7 +43,7 @@ describe('Review actionable exclusions', () => {
     expect(within(dialog).queryByText(items[0]!.reasons[0]!)).not.toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Next exclusions' })).toBeDisabled()
     await user.click(within(dialog).getByRole('button', { name: 'Open excluded Play Excluded BTC 51' }))
-    expect(open).toHaveBeenCalledWith(items[50]!.playId, expect.any(AbortSignal))
+    expect(open).toHaveBeenCalledWith(items[50]!.playId)
   })
   it('does not show stale records on failures and retries without exposing transport details', async () => {
     const exclusions = vi.fn().mockRejectedValueOnce(new Error('private transport')).mockResolvedValue(page)

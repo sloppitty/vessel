@@ -20,7 +20,7 @@ It talks to one same-origin API (`/api`, proxied by Vite in development and by n
 
 ```text
 frontend/
-  index.html                 the app; review-proposal.html is a standalone design mock
+  index.html                 the app
   vite.config.ts             dev proxy for /api and /health, Vitest settings
   eslint.config.js           TypeScript, React hooks and refresh rules, zero warnings
   Dockerfile, nginx.conf.template, static-security.conf, 19-trusted-proxy.sh   release image
@@ -41,8 +41,7 @@ frontend/
       notifications/         popup notification stack
       ui/                    Button, Input, Dialog, Tabs (shadcn-derived, MIT notice kept)
     lib/                     exact decimal helpers, cross-feature formatters, cn() for class names
-    design/portfolio-review/ standalone mock of the Review proposal (not part of the app)
-    test/                    Vitest setup, render helper and shared fixtures
+    test/                    Vitest setup, render helper, fakeWorkspaceApi and shared fixtures
 ```
 
 Dependencies point downward: `features` use `components`, `api` and `lib`;
@@ -212,7 +211,7 @@ venue. `components/venues/venue-logos.ts` maps accepted keys to local SVG assets
 or an icon; API code never imports that component module. Venue quote-unit
 lookups also come from descriptors, including USDG for Lighter on Robinhood.
 
-**Guards** are hand-written to mirror the C# DTOs: exact decimal strings by regular expression, GUIDs, ISO dates, counts, enumerations, length limits and cross-field invariants (for example an Overview summary's totals must match its rows). `guards.ts` names the differing acceptance profiles, including plain and diary decimals and ISO and strict UTC timestamps. Endpoint guards choose the profile required by their contract. Optional fields marked "older servers" were added during rollouts. When a backend DTO changes, update the TypeScript type, its guard and the fixtures in `src/test/` together.
+**Guards** are hand-written to mirror the C# DTOs: exact decimal strings by regular expression, GUIDs, ISO dates, counts, enumerations, length limits and cross-field invariants (for example an Overview summary's totals must match its rows). `guards.ts` names the differing acceptance profiles, including plain and diary decimals and ISO and strict UTC timestamps. Endpoint guards choose the profile required by their contract. The API and web images ship together, so there are no fallbacks for older servers, and every `WorkspaceApi` member is required: code calls it without checking that it exists. When a backend DTO changes, update the TypeScript type, its guard and the fixtures in `src/test/` together.
 
 **The live stream** (`marketStream`) uses the shared `fetch` transport (same-origin session), never `EventSource` and never a credential in the URL. `SseParser` handles split chunks and bounds memory; each event is validated with the same candle and context guards as the REST endpoints.
 
@@ -309,7 +308,8 @@ existing cleanup, but cannot promise rollback of a request already sent.
 
 **Patterns you will see.**
 
-- *Keyed request state.* A component stores its result with the key it was requested for (API identity, IDs, `reloadGeneration`, a retry counter) and treats any other key as loading. Read effects use `AbortController` cleanup and stale-result guards. Mutation cancellation is not evidence of rollback.
+- *Keyed request state.* Reads go through `useApiRead` (`lib/use-api-read.ts`): it stores each result with the key it was requested for (API identity, IDs, `reloadGeneration`, a retry counter), treats any other key as loading, and aborts the read when the key changes or the component unmounts. Mutations that can outlive their screen keep their own `AbortController` and check `signal.aborted` before setting state. Mutation cancellation is not evidence of rollback.
+- *Opening a Play is synchronous.* `onOpenPlay(id)` and the shell's `viewPlay` only hand the request to the Plays page, which owns draft protection, loading and its errors; callers keep no opening, error or abort state.
 - *Latest refs.* Async work that finishes later reads `latest.current` (updated in an effect) instead of the render's props, so it applies to the current draft, not the one from the click.
 - *Adjusting state during render.* A few components compare a source prop with stored state and call `setState` during render (React's documented pattern for derived resets), for example when a selection must drop rows that are no longer shown.
 
@@ -381,7 +381,7 @@ pnpm --filter vessel-frontend build
 - Vitest with jsdom and Testing Library; tests sit next to the code (`*.test.ts(x)`). The default timeout is 15 seconds for slow CI runners.
 - `src/test/setup.ts` adds jest-dom matchers, stubs `scrollTo` and object URLs, and replaces the Lightweight Charts adapter with a fake, because jsdom has no canvas.
 - `src/test/render.tsx` renders inside the shared `Tooltip.Provider` and `VenuesProvider` with `systemFixture`. Fixtures for accounts, Plays, Activity, Review and the Overview summary are in `src/test/`, along with retrospective fixtures and chart frame helpers.
-- API tests stub `fetch` and check both requests (headers, bodies, paths) and guards. Feature tests usually pass a partial fake `WorkspaceApi`.
+- API tests stub `fetch` and check both requests (headers, bodies, paths) and guards. Feature tests that need a whole client use `fakeWorkspaceApi(overrides)` from `src/test/fake-workspace-api.ts`: a complete, typed `WorkspaceApi` whose members a test does not override reject as unavailable. Components that take a `Pick<WorkspaceApi, …>` can be given just those members.
 - Canvas rendering, real layout and gestures are checked in a browser, not jsdom. Use synthetic data only; see [`docs/product-review/verification/`](../product-review/verification/) and `scripts/release-browser-smoke.cjs`, which intercepts venue market-data routes so no venue is called.
 
 ## Recipes
@@ -389,7 +389,7 @@ pnpm --filter vessel-frontend build
 ### Add a page
 
 1. Add the route ID to `pageIds` in `useHashPage.ts` and `{ id, label, icon, description }` to `pages` in `ApplicationShell.tsx`.
-2. Create the page component in its feature folder. Take `api`, `reloadGeneration` and the shell data it needs as props; keep its own request state with an `AbortController`.
+2. Create the page component in its feature folder. Take `api`, `reloadGeneration` and the shell data it needs as props; read through `useApiRead`.
 3. Render it inside the shell's page error boundary for `page === '<id>'`. Use `lazyPage` with a `Suspense` loading state for a deferred page. Anything that must survive navigation goes into shell memory; do not use a route key to remount an active work owner.
 4. Add a feature CSS file that reads theme tokens, and tests next to the component.
 
@@ -398,7 +398,7 @@ pnpm --filter vessel-frontend build
 1. Add the response type and a guard in the matching `api/*.ts` file. Mirror the C# DTO exactly: decimal strings, nullable fields, limits.
 2. Add the method to the `WorkspaceApi` interface and implement it in `createWorkspaceApi` through the existing request helpers, with a timeout and any endpoint-specific error message.
 3. Test the request shape and the guard in `api/*.test.ts` with a stubbed `fetch`, including a rejected body.
-4. Call it from a component with an `AbortController`, check `signal.aborted` before setting error state, and show `ApiError.message`.
+4. Read it from a component with `useApiRead`, which passes the abort signal and shows `ApiError.message` (or your fallback) as `error`. For a mutation, pass an `AbortController` signal, check `signal.aborted` before setting state, and show `ApiError.message`.
 
 ### Add a theme token
 

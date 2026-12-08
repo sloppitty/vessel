@@ -134,14 +134,11 @@ function TradingWorkspace(props: ShellProps) {
   // Once this API has answered, Paper stays available through later failed checks. Old/unsupported APIs stay real-only;
   // Settings shows its own actionable error.
   const paperCheck = useApiRead(props.api, null, (client, signal) => client.paperSettings(signal).then(() => true),
-    { fallback: '', reloadKey: settingsGeneration, enabled: !!props.api.paperSettings && !!props.api.forTradingMode })
-  const paperClient = useMemo(() => {
-    try { const client = props.api.forTradingMode?.('paper'); return client?.tradingMode === 'paper' ? client : null }
-    catch { return null }
-  }, [props.api])
-  const paperAvailable = paperCheck.latest === true && paperClient !== null && props.system.venues.some(venue => venue.capabilities.paperExecution)
+    { fallback: '', reloadKey: settingsGeneration })
+  const paperClient = useMemo(() => props.api.forTradingMode('paper'), [props.api])
+  const paperAvailable = paperCheck.latest === true && props.system.venues.some(venue => venue.capabilities.paperExecution)
   const tradingMode = paperAvailable ? mode : 'real'
-  const api = tradingMode === 'paper' ? paperClient! : props.api
+  const api = tradingMode === 'paper' ? paperClient : props.api
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
   // The shell is keyed by mode, so a switch remounts it: what it needs afterwards lives here.
   const [modeArrival, setModeArrival] = useState<NotificationArrival | null>(null)
@@ -313,7 +310,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
   // restart forces. A differing release version shows the reload notice; nothing reloads by itself.
   const updatedVersion = useSyncExternalStore(onVersionMismatch, apiVersionMismatch)
   useEffect(() => { reportApiVersion(system.version) }, [system.version])
-  const checkVersion = useCallback(() => { realApi.apiVersion?.().then(reportApiVersion, () => undefined) }, [realApi])
+  const checkVersion = useCallback(() => { realApi.apiVersion().then(reportApiVersion, () => undefined) }, [realApi])
   const monitor = useMonitorEvents(realApi, disconnectedApi !== api, reload, reloadKey, inApp.handlers, tradingMode === 'real', checkVersion)
   // The persistent incident count: stored monitor records only, never notifications. Shared by the Plays entry and Overview.
   const incidents = useMemo(() => monitorIncidents(monitor.summary?.accounts ?? []), [monitor.summary])
@@ -385,8 +382,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
     navigateHash('plays')
     setTrail(history => visitLocations(history, pageLocation('plays')))
   }
-  async function viewPlay(id: string, signal: AbortSignal, restore = false) {
-    if (signal.aborted) return
+  function viewPlay(id: string, restore = false) {
     // PlaysPage owns draft protection and loading. Navigation must not replace the editor session.
     setRequestedPlay({ api, id, origin: trail, restore, token: ++requestTokens.current })
     if (!restore) {
@@ -420,7 +416,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
   function visitCrumb(location: ShellLocation) {
     if (location.kind === 'account') { viewAccount(location.id); return }
     if (location.kind === 'play') {
-      if (location.id) void viewPlay(location.id, new AbortController().signal, true)
+      if (location.id) viewPlay(location.id, true)
       return
     }
     if (location.kind === 'settings-tab') setSettingsTab(location.tab)
@@ -441,7 +437,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
       followed?.()
       if (link.kind === 'play' || link.kind === 'play-execution') {
         // The Plays page opens it (protecting unsaved work) and reports a Play that no longer exists.
-        if (link.playId) void viewPlay(link.playId, new AbortController().signal)
+        if (link.playId) viewPlay(link.playId)
       } else if (link.accountId && accounts.some(account => account.id === link.accountId)) viewAccount(link.accountId)
       else notify({ tone: 'info', message: 'This account is no longer available.' })
     }
@@ -668,23 +664,23 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
           </PageErrorBoundary>
         </div>}
         <PageErrorBoundary key={page}><div className="page-settle">
-        {page === 'review' && cursorReady && <Suspense fallback={<PageLoading />}><ReviewPage api={api} reloadGeneration={reloadKey} onOpenPlay={viewPlay} workspaceAccounts={accounts} /></Suspense>}
+        {page === 'review' && cursorReady && <Suspense fallback={<PageLoading />}><ReviewPage api={api} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} workspaceAccounts={accounts} /></Suspense>}
 
         {page === 'overview' && data && <OverviewPage data={data} api={api} monitors={monitor.summary?.accounts ?? []} incidents={incidents} overviewQuery={overviewQuery} setOverviewQuery={setOverviewQuery}
           reloadKey={reloadKey} refreshAllAction={refreshAllAction} refreshing={refreshing} onAddAccount={() => setAccountDialog(true)}
           onCreatePortfolio={() => setPortfolioDialog(true)} onAccounts={() => navigate('accounts', true)} onActivity={() => navigate('activity', true)}
-          viewAccount={viewAccount} sync={sync} manageAccount={manageAccount} browsePlays={browsePlays} viewPlay={viewPlay} reload={reload} />}
+          viewAccount={viewAccount} sync={sync} manageAccount={manageAccount} browsePlays={browsePlays} viewPlay={id => viewPlay(id)} reload={reload} />}
 
         {page === 'portfolios' && data && <PortfoliosPage portfolios={portfolios} accounts={accounts} onAddAccount={() => setAccountDialog(true)}
           onCreatePortfolio={() => setPortfolioDialog(true)} onOpen={id => { setPortfolioFilter(id); navigate('accounts', true) }}
           onManage={(id, focusAccounts) => { setFocusPortfolioAccounts(focusAccounts); setManagedPortfolioId(id) }} />}
 
-        {page === 'accounts' && data && (selectedAccount ? <AccountDetail key={selectedAccount.id} account={selectedAccount} api={api} monitor={monitor.summary?.accounts.find(item => item.accountId === selectedAccount.id) ?? null} refreshing={refreshing === selectedAccount.id} busy={refreshing !== null} reloadGeneration={reloadKey} onOpenPlay={viewPlay} onCreated={reload} onSync={id => { void sync(id) }} onManage={() => manageAccount(selectedAccount)} onBack={backToAccounts} /> :
+        {page === 'accounts' && data && (selectedAccount ? <AccountDetail key={selectedAccount.id} account={selectedAccount} api={api} monitor={monitor.summary?.accounts.find(item => item.accountId === selectedAccount.id) ?? null} refreshing={refreshing === selectedAccount.id} busy={refreshing !== null} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} onCreated={reload} onSync={id => { void sync(id) }} onManage={() => manageAccount(selectedAccount)} onBack={backToAccounts} /> :
           <AccountsPanel monitors={monitor.summary?.accounts ?? []} api={api} onChanged={managementChanged} onReload={reload} filters={accountFilters} onFiltersChange={setAccountFilters} accounts={accounts} portfolios={portfolios} portfolioFilter={activePortfolioFilter} onPortfolioFilter={setPortfolioFilter}
             refreshing={refreshing} refreshAction={refreshAllAction} onDetail={viewAccount} onSync={id => { void sync(id) }} onManage={manageAccount} onAdd={() => setAccountDialog(true)} />)}
 
 
-        {page === 'activity' && data && <section className="shell-panel"><header className="shell-panel-heading"><h2>Position operations</h2></header><ActivityOperations api={api} accounts={accounts} portfolios={portfolios} filters state={activityState} onStateChange={setActivityState} reloadGeneration={reloadKey} onOpenPlay={viewPlay} onCreated={reload} /></section>}
+        {page === 'activity' && data && <section className="shell-panel"><header className="shell-panel-heading"><h2>Position operations</h2></header><ActivityOperations api={api} accounts={accounts} portfolios={portfolios} filters state={activityState} onStateChange={setActivityState} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} onCreated={reload} /></section>}
 
         {page === 'notifications' && tradingMode === 'paper' && <p className="workspace-scope-note">Real-journal notifications remain active. Switch to Journal to view the notification list.</p>}
         {page === 'notifications' && tradingMode === 'real' && cursorReady && <Suspense fallback={<PageLoading />}><NotificationsPage api={api} inApp={inApp} accounts={accounts}
