@@ -178,9 +178,9 @@ public sealed class MonitorDiscrepancyRound5IntegrationTests : MonitorDiscrepanc
         public Task<CredentialAttempt?> ReadAttemptAsync(Guid accountId, CancellationToken ct) => Task.FromResult<CredentialAttempt?>(null);
         public Task MarkRefusedAsync(Guid accountId, string attemptedRevision, CancellationToken ct) => Task.CompletedTask;
     }
-    private sealed class NoCommands : IMonitorCommandSink
+    private sealed class NoCommands : Vessel.Application.Monitoring.IMonitorWakeSignal
     {
-        public Task EnqueueAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
+        public Task WakeOnCommitAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
 }

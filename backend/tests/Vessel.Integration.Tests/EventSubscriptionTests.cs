@@ -887,8 +887,6 @@ public sealed partial class EventSubscriptionTests
     private sealed class NoOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

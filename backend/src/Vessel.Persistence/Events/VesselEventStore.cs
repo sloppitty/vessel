@@ -2,10 +2,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Vessel.Application.Common;
 using Vessel.Application.Events;
+using Vessel.Application.Monitoring;
 using Vessel.Application.Ownership;
 using Vessel.Domain.Workspace;
 
@@ -16,11 +16,11 @@ namespace Vessel.Persistence.Events;
 /// of the transaction, facts before the events that describe their consequences, under the owner cursor lock.
 /// </summary>
 public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMutationCapture mutations,
-    IVesselEventOutbox outbox, IOptions<VesselEventSettings> settings, ILogger<VesselEventStore> logger)
-    : IVesselEventSink, IUnitOfWorkParticipant, IMonitorCommandSink
+    IVesselEventOutbox outbox, IOptions<VesselEventSettings> settings)
+    : IVesselEventSink, IUnitOfWorkParticipant, IMonitorWakeSignal
 {
     private readonly List<VesselEventDraft> pending = [];
-    private readonly List<MonitorAccountCommand> commands = [];
+    private bool wakeMonitor;
     private Guid runId = Guid.CreateVersion7();
     private string trigger = "owner";
 
@@ -59,13 +59,10 @@ public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMuta
     private static bool ValidIds(string[]? ids) => ids is null ||
         ids.Length <= 200 && ids.All(id => !string.IsNullOrWhiteSpace(id) && id.Length <= 256);
 
-    public Task EnqueueAsync(MonitorAccountCommand command, CancellationToken cancellationToken) => VesselEventSql.ParticipateAsync(db, async () =>
+    public Task WakeOnCommitAsync(CancellationToken cancellationToken) => VesselEventSql.ParticipateAsync(db, () =>
     {
-        if (command.OwnerId != db.CurrentOwnerId || command.RequestId == Guid.Empty ||
-            command.Trigger is not ("manual" or "scheduled") ||
-            !await db.Accounts.AnyAsync(a => a.Id == command.AccountId && a.IsEnabled, cancellationToken))
-            throw new ProblemException(409, "The account is not eligible for monitoring.");
-        commands.Add(command);
+        wakeMonitor = true;
+        return Task.CompletedTask;
     }, cancellationToken);
 
     public Task EnsureMonitoringBaselineAsync(Guid accountId, CancellationToken cancellationToken) => VesselEventSql.ParticipateAsync(db, async () =>
@@ -106,20 +103,15 @@ public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMuta
             foreach (var draft in drafts)
                 await PersistAsync(draft, cancellationToken);
         }
-        foreach (var command in commands) await outbox.StageAsync(command, cancellationToken);
+        if (wakeMonitor) await outbox.StageMonitorWakeAsync(cancellationToken);
         // Every notification is staged on db's actual transaction; PostgreSQL delivers them only with the commit.
     }, cancellationToken);
 
-    public async Task AfterCommitAsync(CancellationToken cancellationToken)
+    /// <summary>PostgreSQL delivered the staged notifications with the commit; only the scoped buffers are reset.</summary>
+    public Task AfterCommitAsync(CancellationToken cancellationToken)
     {
-        try { await outbox.FlushAsync(CancellationToken.None); }
-        catch (Exception error)
-        {
-            // The commit succeeded. Subscriber catch-up and the scheduler tick own recovery.
-            logger.LogWarning("Event dispatch is deferred to durable recovery after a successful commit ({ErrorType}).",
-                error.GetType().Name);
-        }
-        finally { Reset(); }
+        Reset();
+        return Task.CompletedTask;
     }
 
     public Task RollbackAsync(CancellationToken cancellationToken)
@@ -130,7 +122,7 @@ public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMuta
 
     private void Reset()
     {
-        pending.Clear(); commands.Clear(); mutations.Clear(); outbox.Reset();
+        pending.Clear(); wakeMonitor = false; mutations.Clear();
         runId = Guid.CreateVersion7(); trigger = "owner";
     }
 

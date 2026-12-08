@@ -56,7 +56,7 @@ public sealed class VesselEventParticipationTests
         await using var database = await CoreDatabase.CreateAsync();
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
-        var store = new VesselEventStore(db, new(), new Outbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+        var store = new VesselEventStore(db, new(), new Outbox(), Options.Create(new VesselEventSettings()));
         var work = new UnitOfWork(db, [store]);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<Exception>? late = null;
@@ -91,7 +91,7 @@ public sealed class VesselEventParticipationTests
         Task<Exception>? late = null;
         Exception? admissionError = null;
         var outbox = new Outbox { OnStage = async () => { gate.TrySetResult(); admissionError = await late!; } };
-        var store = new VesselEventStore(db, capture, outbox, Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+        var store = new VesselEventStore(db, capture, outbox, Options.Create(new VesselEventSettings()));
         var work = new UnitOfWork(db, [store]);
         var account = new Account(Guid.NewGuid(), owner, "manual", "Original", TradingMode.Real);
         var play = TestPlays.Create(account, new("manual", "BTC"));
@@ -135,8 +135,7 @@ public sealed class VesselEventParticipationTests
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => target.AppendAsync(Draft("rejected"), default));
             await Assert.ThrowsAsync<InvalidOperationException>(() => target.EnsureMonitoringBaselineAsync(Guid.NewGuid(), default));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => target.EnqueueAsync(
-                new(Guid.NewGuid(), Guid.NewGuid(), owner, "manual"), default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => target.WakeOnCommitAsync(default));
             await Assert.ThrowsAsync<InvalidOperationException>(() => target.BeforeCommitAsync(default));
             await Assert.ThrowsAsync<InvalidOperationException>(() => target.SetRunAsync(Guid.NewGuid(), "monitor", default));
         }
@@ -306,7 +305,7 @@ public sealed class VesselEventParticipationTests
     [InlineData("append")]
     [InlineData("run")]
     [InlineData("baseline")]
-    [InlineData("command")]
+    [InlineData("wake")]
     public async Task Event_admission_during_final_save_poisons_transaction_even_when_rejection_is_swallowed(string action)
     {
         await using var database = await CoreDatabase.CreateAsync();
@@ -366,7 +365,6 @@ public sealed class VesselEventParticipationTests
 
     [VesselEventPostgresTheory]
     [InlineData("baseline")]
-    [InlineData("command")]
     public async Task Unawaited_async_event_write_closes_its_lease_and_cannot_escape_rollback(string action)
     {
         await using var database = await CoreDatabase.CreateAsync();
@@ -407,7 +405,7 @@ public sealed class VesselEventParticipationTests
             "run" => store.SetRunAsync(Guid.CreateVersion7(), "monitor", default),
             "append" => store.AppendAsync(Draft("concurrent"), default),
             "baseline" => store.EnsureMonitoringBaselineAsync(account, default),
-            "command" => store.EnqueueAsync(new(Guid.CreateVersion7(), account, owner, "manual"), default),
+            "wake" => store.WakeOnCommitAsync(default),
             _ => throw new ArgumentException("Unknown test action.")
         };
     }
@@ -416,7 +414,7 @@ public sealed class VesselEventParticipationTests
         "info", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, new(), new("owner"),
         JsonSerializer.SerializeToElement(new { current = "live" }));
     private static VesselEventStore Store(VesselDbContext db, VesselEventMutationCapture? capture = null) =>
-        new(db, capture ?? new(), new Outbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+        new(db, capture ?? new(), new Outbox(), Options.Create(new VesselEventSettings()));
     private static VesselDbContext Context(CoreDatabase database, Guid owner, params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
             .AddInterceptors(interceptors).Options, new CoreOwner(owner));
@@ -488,8 +486,6 @@ public sealed class VesselEventParticipationTests
     {
         public Func<Task> OnStage { get; init; } = () => Task.CompletedTask;
         public async Task StageAsync(VesselEvent message, CancellationToken ct) => await OnStage();
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

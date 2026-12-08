@@ -464,8 +464,7 @@ public sealed class FillAllocationEventTests
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
         var store = new Vessel.Persistence.Events.VesselEventStore(db, capture, new NoOutbox(),
-            Microsoft.Extensions.Options.Options.Create(new Vessel.Persistence.Events.VesselEventSettings()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.Events.VesselEventStore>.Instance);
+            Microsoft.Extensions.Options.Options.Create(new Vessel.Persistence.Events.VesselEventSettings()));
         var work = new UnitOfWork(db, [store]);
         var entry = Order(owner, account.Id, "entry", "buy", now);
         var exit = Order(owner, account.Id, "exit", "sell", now);
@@ -526,8 +525,6 @@ public sealed class FillAllocationEventTests
     private sealed class NoOutbox : Vessel.Persistence.Events.IVesselEventOutbox
     {
         public Task StageAsync(Vessel.Application.Events.VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(Vessel.Application.Events.MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

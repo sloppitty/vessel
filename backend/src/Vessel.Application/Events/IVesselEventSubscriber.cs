@@ -20,9 +20,3 @@ public interface IVesselEventSubscriber
 
 /// <summary>A permanent subscription failure. The message is safe, server-authored text.</summary>
 public sealed class TerminalEventException(string message) : Exception(message);
-
-/// <summary>A module's command handler, behind the command queue listener.</summary>
-public interface IVesselCommandHandler<in TCommand>
-{
-    Task HandleAsync(TCommand command, CancellationToken cancellationToken);
-}

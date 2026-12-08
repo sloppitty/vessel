@@ -10,8 +10,8 @@ using Vessel.Persistence.Events;
 namespace Vessel.Messaging;
 
 /// <summary>
-/// One dedicated PostgreSQL connection per host that <c>LISTEN</c>s on the channels of the subscriptions and commands
-/// it runs, and hands each payload to that channel's handler, one at a time per channel. Notifications are hints:
+/// One dedicated PostgreSQL connection per host that <c>LISTEN</c>s on the channels of the subscriptions and monitor
+/// wake-ups it runs, and hands each payload to that channel's handler, one at a time per channel. Notifications are hints:
 /// if this connection is lost, the listener reconnects with backoff (1 s doubling to 30 s), and anything notified
 /// meanwhile is found by catch-up (events) or the scheduler tick (monitor requests). It never starts a transaction.
 /// </summary>
@@ -126,8 +126,8 @@ public sealed class PostgresNotificationListener(MessagingHost host, IConfigurat
         var routes = new List<Route>();
         if (host.RunningSubscriptions.Count != 0)
             routes.Add(new(VesselNotifications.Events, ActivatorUtilities.CreateInstance<EventSubscriptionListener>(services)));
-        foreach (var command in host.ConsumedCommands)
-            routes.Add(new(command.Channel, (INotificationHandler)ActivatorUtilities.CreateInstance(services, command.Handler!)));
+        if (host.RunsMonitor)
+            routes.Add(new(VesselNotifications.MonitorWake, ActivatorUtilities.CreateInstance<Modules.Monitor.MonitorWakeListener>(services)));
         return routes;
     }
 

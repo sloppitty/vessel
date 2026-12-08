@@ -108,7 +108,6 @@ public sealed partial class EventSubscriptionTests
     private sealed class UnhandledModule : IVesselModule
     {
         public string Name => "unhandled";
-        public IReadOnlyList<CommandQueue> Commands { get; } = [];
         public IReadOnlyList<EventSubscription> Subscriptions { get; } = [new("unhandled", "unhandled", ["#"])];
         public void AddRunningServices(IServiceCollection services, IConfiguration configuration) { }
     }

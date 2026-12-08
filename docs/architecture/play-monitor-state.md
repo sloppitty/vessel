@@ -69,6 +69,12 @@ Owner decision D61: RabbitMQ and Wolverine are removed; events and monitor reque
 - Receipt, catch-up and retention tests (`EventSubscriptionTests`, `EventSubscriptionPoisonTests`, `NotificationOwnerTests`, `MultiOwnerEventTests`) pass with their assertions unchanged, apart from settings that no longer exist and dead-letter wording.
 - Operator scripts: `deploy/vessel` leaves a 0.4.2 RabbitMQ container alone and refuses a rollback to 0.4.2 without its Compose files (`scripts/test_deploy_vessel.py`); the release check measures delivery latency, kills the verifier's listening connection, stops the Notification Hub and the verifier, and upgrades the previous release from its own broker deploy files.
 
+## Messaging cleanup, December 8, 2026 (review 2026-12, package `messaging`)
+
+- The broker-era `Vessel:Messaging:Deployments` map is gone. Any `Vessel:Worker:Deployment` records its monitor or notifications heartbeat, and health reads the newest row of the module's own table. Verified by `MultiOwnerMonitorLimitsTests.Any_deployment_name_records_monitor_health` and `NotificationServerStateTests` (deployment names that no setting lists record health; notifications never make monitor health green).
+- The monitor command framework (`CommandQueue`, `IVesselCommandHandler`, `MonitorCommandListener`, `MonitorCommandHandler`, `MonitorAccountCommand`) is replaced by an empty `pg_notify` on `monitor.wake`, staged on commit by `IMonitorWakeSignal`. Verified by `WorkerHostTests.A_monitor_wake_reaches_the_scheduler_only_when_its_pending_row_commits` (rollback sends nothing; API and worker can both wake; any payload only wakes), `VesselEventParticipationTests` (the wake is refused outside a unit and during the final save) and the monitor end-to-end tests, which still see a Check wake the worker without a tick.
+- The worker's three heartbeat-file writers share `HeartbeatFile`; API readiness uses `IdentityCommands.HasActiveOperatorWithWalletAsync`.
+
 ## Current work
 
 - Sol implementers completed the five layers against [the shared API contract](play-monitor-api-contract.md).

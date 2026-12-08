@@ -379,7 +379,7 @@ internal sealed class DiscrepancyDatabaseScope : IAsyncDisposable
         var capture = new VesselEventMutationCapture();
         Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(connection)
             .AddInterceptors(capture).Options, new CoreOwner(owner));
-        Events = new(Db, capture, new DiscrepancyOutbox(), Options.Create(new VesselEventSettings()), NullLogger<VesselEventStore>.Instance);
+        Events = new(Db, capture, new DiscrepancyOutbox(), Options.Create(new VesselEventSettings()));
         Work = new(Db, [Events]); Store = new(Db, Work);
         Service = new(Store, Work, new CoreOwner(owner), Events, new(), f.Clock);
     }
@@ -392,8 +392,6 @@ internal sealed class DiscrepancyDatabaseScope : IAsyncDisposable
     private sealed class DiscrepancyOutbox : IVesselEventOutbox
     {
         public Task StageAsync(VesselEvent message, CancellationToken ct) => Task.CompletedTask;
-        public Task StageAsync(MonitorAccountCommand command, CancellationToken ct) => Task.CompletedTask;
-        public Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
-        public void Reset() { }
+        public Task StageMonitorWakeAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }

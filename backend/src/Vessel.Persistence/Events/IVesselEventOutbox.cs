@@ -11,7 +11,6 @@ public interface IVesselEventOutbox
 {
     /// <summary>Signal one appended event; the outbox knows nothing about subscribers.</summary>
     Task StageAsync(VesselEvent message, CancellationToken cancellationToken);
-    Task StageAsync(MonitorAccountCommand command, CancellationToken cancellationToken);
-    Task FlushAsync(CancellationToken cancellationToken);
-    void Reset();
+    /// <summary>Wake the monitor scheduler; the notification carries no payload.</summary>
+    Task StageMonitorWakeAsync(CancellationToken cancellationToken);
 }

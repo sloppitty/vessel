@@ -269,7 +269,6 @@ internal sealed class ScriptedModule : IVesselModule
     }
 
     public string Name { get; }
-    public IReadOnlyList<CommandQueue> Commands { get; } = [];
     public IReadOnlyList<EventSubscription> Subscriptions { get; }
     public ScriptedSubscriber Subscriber { get; } = new();
     public void AddRunningServices(IServiceCollection services, IConfiguration configuration) =>

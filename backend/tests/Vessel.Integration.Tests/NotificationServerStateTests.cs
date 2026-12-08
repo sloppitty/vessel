@@ -17,33 +17,26 @@ namespace Vessel.Tests;
 public sealed class NotificationServerStateTests
 {
     [VesselEventPostgresFact]
-    public async Task Notification_health_is_per_configured_deployment_and_never_makes_monitor_health_green()
+    public async Task Notification_health_records_any_deployment_and_never_makes_monitor_health_green()
     {
         await using var database = await CoreDatabase.CreateAsync();
         await using var data = NpgsqlDataSource.Create(database.ConnectionString);
-        var notifications = new NotificationWorkerState(data, new(["alerts"]));
-        var unrelated = new NotificationWorkerState(data, new(["other"]));
-        var monitor = new ServerStateStore(data, new(["checks"]));
+        var notifications = new NotificationWorkerState(data);
+        var monitor = new ServerStateStore(data);
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         Assert.Null(await notifications.HeartbeatAsync(default));
-        await unrelated.RecordAsync("other", now, default);
-        Assert.Null(await notifications.HeartbeatAsync(default));
+        // F4: a deployment name that no setting lists records notification health.
+        await notifications.RecordAsync("never-mapped-alerts", now.AddMinutes(-2), default);
         Assert.Null(await monitor.HeartbeatAsync(default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => notifications.RecordAsync("checks", now, default));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => monitor.RecordHeartbeatAsync("alerts", now, default));
         await monitor.RecordHeartbeatAsync("checks", now, default);
-        Assert.Null(await notifications.HeartbeatAsync(default));
+        Assert.Equal(now.AddMinutes(-2), await notifications.HeartbeatAsync(default));
         await notifications.RecordAsync("alerts", now, default);
         await notifications.RecordAsync("alerts", now.AddMinutes(-1), default);
         Assert.Equal(now, await notifications.HeartbeatAsync(default));
         Assert.Equal("checks", (await monitor.HeartbeatAsync(default))!.Deployment);
         foreach (var owner in new[] { Guid.NewGuid(), Guid.NewGuid() })
         {
-            await using var factory = new CoreApiFactory(owner, connection: database.ConnectionString, settings: new()
-            {
-                ["Vessel:Messaging:Deployments:alerts:0"] = "notifications",
-                ["Vessel:Messaging:Deployments:checks:0"] = "monitor"
-            });
+            await using var factory = new CoreApiFactory(owner, connection: database.ConnectionString);
             using var client = factory.AuthorizedClient();
             var head = (await client.GetFromJsonAsync<NotificationHeadDto>("/api/notifications/head"))!;
             Assert.True(head.WorkerOnline);
@@ -127,14 +120,15 @@ public sealed class NotificationServerStateTests
             Assert.True(await maintenance.RunCatchUpPassAsync(default));
             Assert.Equal(runtime.Clock.GetUtcNow(), await state.HeartbeatAsync(default));
             Assert.True(File.Exists(file));
-            var monitor = new ServerStateStore(runtime.Services.GetRequiredService<NpgsqlDataSource>(), new(["monitor"]));
+            var monitor = new ServerStateStore(runtime.Services.GetRequiredService<NpgsqlDataSource>());
             Assert.Null(await monitor.HeartbeatAsync(default));
             var lastProductive = await state.HeartbeatAsync(default);
             runtime.Clock.Advance(TimeSpan.FromSeconds(30));
-            worker.Deployment = "not-notifications";
-            Assert.False(await maintenance.RunCatchUpPassAsync(default));
-            Assert.Equal(lastProductive, await state.HeartbeatAsync(default));
-            Assert.False(File.Exists(file));
+            // F4: a renamed deployment that no setting lists still records notification health.
+            worker.Deployment = "renamed-alerts";
+            Assert.True(await maintenance.RunCatchUpPassAsync(default));
+            Assert.Equal(lastProductive!.Value.AddSeconds(30), await state.HeartbeatAsync(default));
+            Assert.True(File.Exists(file));
         }
         finally { File.Delete(file); }
     }

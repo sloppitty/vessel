@@ -26,7 +26,7 @@ internal sealed class CoreApiFactory(Guid owner, IWorkspaceStore? store = null, 
                 ["Vessel:Identity:Origins:0"] = TestAuthentication.Origin,
                 ["ConnectionStrings:Vessel"] = connection
             }));
-        // Startup-bound settings (auth schemes, deployment maps, notification cooldown) are read before
+        // Startup-bound settings (auth schemes, notification cooldown) are read before
         // ConfigureAppConfiguration runs on a minimal host. Explicit settings override synthetic defaults.
         if (settings is not null)
             builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(settings));

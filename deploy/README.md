@@ -228,7 +228,7 @@ can suspend everyone. Wallet removal checks `last-wallet` before step-up. User
 wallet linking/removal requires a fresh, action-bound step-up from a linked
 wallet, with a single-use five-minute grant; at most 20 wallets are linked.
 
-### Shared limits and deployment maps
+### Shared limits
 
 The API enforces these **per API process**, in memory: four market
 streams per user (eight total); four event streams per user (`MaxStreams` total,
@@ -249,9 +249,9 @@ deadlines. Lighter's adapter semaphore **remains per process**. Manual Check
 queues even at capacity; the claim waits for capacity. `WorkerConcurrency`
 (default 2) bounds the worker process, not a deployment-wide venue total.
 
-`Vessel:Messaging:Deployments` must be **identical on API and worker hosts**,
-including any custom module map; the API filters monitor and notification
-heartbeat health by its own map. Heartbeats are per deployment, not per user.
+Heartbeats are per deployment (`Vessel__Worker__Deployment`), not per user, and
+each module writes its own: any deployment that runs the monitor makes monitor
+health green, and any that runs notifications makes notification health green.
 `retry-event-receipts` requires `--owner <guid>` **or** `--all-owners`; with
 `--all-owners`, `--limit` is **per owner**, not a global work bound. Registration
 and deregistration of a subscriber are server-wide; handling/progress/receipts
@@ -439,7 +439,7 @@ event usually reaches its subscriber within a second. The receipt in PostgreSQL
 is the subscriber's record: delivery is at least once, a repeated notification
 changes nothing, and failed attempts are retried by catch-up with the receipt's
 attempt limit. A Check works the same way: the API writes the pending request to
-`monitor_accounts` and notifies `vessel.commands.monitor:<schema>`; the monitor
+`monitor_accounts` and notifies `vessel.monitor.wake:<schema>`; the monitor
 worker wakes its scheduler.
 
 A notification is only a hint. When a listening connection is lost, the worker
@@ -812,9 +812,7 @@ age past `Vessel__Events__RetentionDays`. A notifications worker that ran and th
 stopped can leave pending receipts, which hold event retention until they settle;
 start it again, or stop it for good with
 `docker compose run --rm --no-deps --entrypoint dotnet migrate /app/Vessel.Api.dll deregister-event-subscription notifications`
-(the next provisioning registers it again while the module is compiled in). An
-explicit `Vessel__Messaging__Deployments` configuration needs a `notifications`
-entry.
+(the next provisioning registers it again while the module is compiled in).
 
 ### Optional paper worker
 
