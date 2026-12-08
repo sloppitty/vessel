@@ -394,9 +394,11 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
         _ => VenueOrderStatus.Other
     };
 
-    private static decimal OptionalDecimal(JsonElement item, string name) =>
-        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
-            ? Json.ParseDecimal(text) : 0m;
+    /// <summary>
+    /// A decimal string field that RISEx may leave out or send empty: then unknown (null), never zero. A JSON number is
+    /// refused like every other RISEx decimal, which keeps exact decimal strings intact.
+    /// </summary>
+    internal static decimal? OptionalDecimal(JsonElement item, string name) => Json.OptionalAmount(item, name);
 
     private static DateTimeOffset? OptionalNanoseconds(JsonElement item, string name, DateTimeOffset latest) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text && text != "0"
@@ -442,13 +444,19 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
             var stopType = Json.Text(Json.Property(item, "stop_type"), 32);
             var size = OptionalDecimal(item, "size");
             var filled = OptionalDecimal(item, "filled_size");
-            var wholePosition = size == 0 && item.TryGetProperty("size_percent_bps", out var share) &&
+            var wholePosition = size is null or 0m && item.TryGetProperty("size_percent_bps", out var share) &&
                 (share.ValueKind == JsonValueKind.Number ? share.GetRawText() : share.ValueKind == JsonValueKind.String ? share.GetString() : null) == "10000";
+            // A whole-position TP/SL has no size of its own (zero, as on Hyperliquid). Otherwise a size of zero or none
+            // (a percentage TP/SL) is unknown, never zero, so its retained executions cannot prove it complete.
+            var original = wholePosition ? 0m : size is > 0m ? size : null;
+            decimal? remaining = original is { } known && filled is { } done ? Math.Max(0, known - done) : null;
             var raw = Json.Text(Json.Property(item, "status"), 64);
             var placed = Nanoseconds(Json.Property(item, "created_at"), latest);
             orders.Add(new VenueOrder(Json.Text(Json.Property(item, "order_id")), market.Key, Side(Json.Property(item, "side")),
-                stopType == "TAKE_PROFIT" ? "Take Profit Market" : "Stop Market", OptionalDecimal(item, "limit_price"),
-                Json.Positive(Json.Property(item, "stop_price")), true, wholePosition, size, Math.Max(0, size - filled), placed,
+                // A market TP/SL has no limit price ("" from RISEx); it acts at its stop price, as LimitPrice 0 does for
+                // RISEx's own market orders (price "0").
+                stopType == "TAKE_PROFIT" ? "Take Profit Market" : "Stop Market", OptionalDecimal(item, "limit_price") ?? 0m,
+                Json.Positive(Json.Property(item, "stop_price")), true, wholePosition, original, remaining, placed,
                 Status(raw), raw, OptionalNanoseconds(item, "triggered_at", latest) ?? placed, marketId));
         }
         return orders;

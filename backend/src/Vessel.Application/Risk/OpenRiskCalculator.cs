@@ -22,7 +22,7 @@ public sealed record RiskExecution(OrderLinkRole Role, string? EntryId, string? 
 /// quantity of its own retained executions. Open risk reads it only for a stop that has executed, to know what that stop
 /// still rests for; it never derives a resting quantity from the plan.
 /// </summary>
-public sealed record RiskOrder(string EntryId, string LevelId, string Status, decimal OriginalSize, decimal RemainingSize,
+public sealed record RiskOrder(string EntryId, string LevelId, string Status, decimal? OriginalSize, decimal? RemainingSize,
     bool IsPositionTpsl, decimal Executed);
 
 /// <summary>
@@ -192,8 +192,10 @@ public static class OpenRiskCalculator
         var rests = Ratio.Zero;
         foreach (var order in own)
         {
-            var original = Ratio.From(order.OriginalSize);
-            var left = Ratio.From(order.RemainingSize);
+            // A size the venue did not report leaves what still rests unknown.
+            if (order.OriginalSize is not { } originalSize || order.RemainingSize is not { } remainingSize) return null;
+            var original = Ratio.From(originalSize);
+            var left = Ratio.From(remainingSize);
             if (left.Sign < 0 || left > original) return null;
             switch (order.Status)
             {

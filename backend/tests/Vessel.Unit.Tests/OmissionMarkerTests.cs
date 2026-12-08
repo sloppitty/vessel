@@ -29,6 +29,22 @@ public sealed class OmissionMarkerTests
         Assert.True(ExecutionIntegrity.MissingExecutions(Order(status, omitted: true), fills));
     }
 
+    [Fact]
+    public void A_filled_order_without_a_reported_size_is_missing_executions_unless_it_is_whole_position()
+    {
+        // Review F8: a percentage TP/SL whose size the venue did not report cannot be proven complete by its fills.
+        var fills = new[] { new ImportedFill { Quantity = 2 } };
+        var unknown = Order("filled");
+        unknown.OriginalSize = null;
+        unknown.RemainingSize = null;
+        Assert.True(ExecutionIntegrity.MissingExecutions(unknown, fills));
+        unknown.IsPositionTpsl = true;
+        Assert.False(ExecutionIntegrity.MissingExecutions(unknown, fills));
+        unknown.IsPositionTpsl = false;
+        unknown.Status = "open";
+        Assert.False(ExecutionIntegrity.MissingExecutions(unknown, fills));
+    }
+
     private static ImportedOrder On(string contract, string? native, string id = "o") => new()
     {
         Id = Guid.NewGuid(), ContractId = contract, VenueContractId = native, ExternalOrderId = id, Side = "sell", OrderType = "Limit",

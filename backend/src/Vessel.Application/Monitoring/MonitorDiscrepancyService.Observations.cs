@@ -355,28 +355,34 @@ public sealed partial class MonitorDiscrepancyService
             var shared = siblingWholeStop && position!.Opposing is false && agrees == true;
             var established = single && agrees == true;
             var structural = agrees is not null;
-            var stopCoverageKnown = (ownWholeStop ? established : !siblingWholeStop) && mechanicsKnown;
-            var stopExcessKnown = (!ownWholeStop || established) && ownMechanicsKnown;
-            var targetCoverageKnown = !ownWholeTarget || established;
+            // A fixed-size order whose size the venue did not report leaves the quantity it covers unknown.
+            static bool SizesKnown(IEnumerable<(PlayOrderLink Link, VenueOrder? Order)> rows) =>
+                rows.All(x => x.Order!.IsPositionTpsl || x.Order.RemainingSize is not null);
+            var stopSizesKnown = SizesKnown(stops);
+            var targetSizesKnown = SizesKnown(targets);
+            var stopCoverageKnown = (ownWholeStop ? established : !siblingWholeStop) && mechanicsKnown && stopSizesKnown;
+            var stopExcessKnown = (!ownWholeStop || established) && ownMechanicsKnown && stopSizesKnown;
+            var targetCoverageKnown = (!ownWholeTarget || established) && targetSizesKnown;
             // Reduce-only orders cannot exceed the only Open Play's position (e.g. a stop left at full size after a
             // partial target). With other Open Plays on the instrument they could close those, so they still count.
             ExactAmount Covered(IEnumerable<(PlayOrderLink Link, VenueOrder? Order)> rows, bool whole, bool excess) =>
                 rows.Where(x => !x.Order!.IsPositionTpsl && !(excess && single && x.Order.ReduceOnly))
-                    .Aggregate(whole && established ? guarded.Quantity : default, (sum, x) => sum + ExactAmount.From(x.Order!.RemainingSize));
+                    .Aggregate(whole && established ? guarded.Quantity : default, (sum, x) => sum + ExactAmount.From(x.Order!.RemainingSize ?? 0m));
             var stopQuantity = Covered(stops, ownWholeStop, false);
             var stopPresenceKnown = completeOrders && freshQuantity;
             var stopQuantityKnown = stopPresenceKnown && stopCoverageKnown;
             var details = new { playIds = new[] { play.Id }, nativeContractId = Native(p.Instrument), quantity = guarded.Valid ? guarded.Quantity.ToString() : null,
-                stopQuantity = Covered(stops, false, false).ToString(), targetQuantity = Covered(targets, false, false).ToString(),
+                stopQuantity = stopSizesKnown ? Covered(stops, false, false).ToString() : null,
+                targetQuantity = targetSizesKnown ? Covered(targets, false, false).ToString() : null,
                 stopCoverage = ownWholeStop || siblingWholeStop ? stopCoverageKnown ? "whole-position" : "unknown" : "orders",
                 orders = scoped.Where(x => x.Link.Role is OrderLinkRole.Stop or OrderLinkRole.Target).Select(x => new { orderId = External(x.Link), role = x.Link.Role.ToString(), level = x.Link.LevelKey,
                     status = x.Order?.Status.ToString(), resting = Resting(x.Order),
-                    remainingQuantity = x.Order is null ? null : ExactAmount.From(x.Order.RemainingSize).ToString(),
+                    remainingQuantity = ExactOrNull(x.Order?.RemainingSize),
                     wholePosition = x.Order?.IsPositionTpsl, price = x.Order is null ? null : ExactAmount.From(x.Order.ActingPrice).ToString() }).ToArray() };
             // The fingerprint covers the quantities and orders involved, not prices or display fields.
             object Identity(OrderLinkRole[] roles) => new { quantity = details.quantity, orders = scoped.Where(x => roles.Contains(x.Link.Role))
                 .Select(x => new { orderId = External(x.Link), role = x.Link.Role.ToString(), status = x.Order?.Status.ToString(), resting = Resting(x.Order),
-                    remainingQuantity = x.Order is null ? null : ExactAmount.From(x.Order.RemainingSize).ToString(), wholePosition = x.Order?.IsPositionTpsl }).ToArray() };
+                    remainingQuantity = ExactOrNull(x.Order?.RemainingSize), wholePosition = x.Order?.IsPositionTpsl }).ToArray() };
             var protection = Identity([OrderLinkRole.Stop, OrderLinkRole.Target]);
             // Every per-Play kind depends on the current book; without one it does not run (structural, never missing).
             void Add(string kind, bool? present, bool undecidable = false, object? data = null, object? identity = null, bool onCondition = false,
@@ -475,7 +481,7 @@ public sealed partial class MonitorDiscrepancyService
             var entryDetails = new { playIds = new[] { play.Id }, nativeContractId = Native(p.Instrument),
                 orders = scoped.Where(x => x.Link.Role == OrderLinkRole.Entry).Select(x => new { orderId = External(x.Link), level = x.Link.LevelKey,
                     status = x.Order?.Status.ToString(), resting = Resting(x.Order),
-                    remainingQuantity = x.Order is null ? null : ExactAmount.From(x.Order.RemainingSize).ToString(),
+                    remainingQuantity = ExactOrNull(x.Order?.RemainingSize),
                     price = x.Order is null ? null : ExactAmount.From(x.Order.ActingPrice).ToString() }).ToArray() };
             Add("entry.orphaned", knownOrders && terminal && play.EndedAtUtc <= at && entries.Length > 0 ? true :
                 completeOrders && (!terminal || play.EndedAtUtc <= at) ? false : null, data: entryDetails, identity: Identity([OrderLinkRole.Entry]));
@@ -487,7 +493,7 @@ public sealed partial class MonitorDiscrepancyService
                 Planned: levels.TryGetValue(x.Link.LevelKey, out var level) ? level.Price : null)).ToArray();
             var levelRows = priced.Select(x => new { orderId = External(x.Link), actualPrice = ExactAmount.From(x.Order.ActingPrice).ToString(),
                 plannedPrice = x.Planned is { } price ? ExactAmount.From(price).ToString() : null,
-                remainingQuantity = ExactAmount.From(x.Order.RemainingSize).ToString() }).ToArray();
+                remainingQuantity = ExactOrNull(x.Order.RemainingSize) }).ToArray();
             var drift = priced.Any(x => x.Planned is { } price && !ExecutionMatcher.Near(x.Order.ActingPrice, price, PriceRules.MinimumStep(p.Instrument)));
             var undecided = priced.Any(x => x.Planned is null);
             Add("level.drift", knownOrders && drift ? true : completeOrders && !undecided ? false : null, completeOrders && undecided,
@@ -550,6 +556,7 @@ public sealed partial class MonitorDiscrepancyService
     }
 
     private static string Native(VenueInstrument i) => i.VenueContractId ?? i.ContractId;
+    private static string? ExactOrNull(decimal? value) => value is { } known ? ExactAmount.From(known).ToString() : null;
     private static VenueOrder? RetainedOrder(ImportedOrder? order) => order is null ? null : new(order.ExternalOrderId, order.ContractId,
         order.Side, order.OrderType, order.LimitPrice, order.TriggerPrice, order.ReduceOnly, order.IsPositionTpsl, order.OriginalSize,
         order.RemainingSize, order.PlacedAtUtc, Enum.TryParse<VenueOrderStatus>(order.Status, true, out var status) ? status : VenueOrderStatus.Other,

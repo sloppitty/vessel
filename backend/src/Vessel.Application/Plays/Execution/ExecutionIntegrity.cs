@@ -41,8 +41,9 @@ public static class ExecutionIntegrity
     }
 
     /// <summary>
-    /// A filled fixed-size order whose retained executions fall short of its size. Cancellation, rejection and trigger
-    /// size changes are not executions, and a position TP/SL has no fixed size, so they never prove a missing fill.
+    /// A filled fixed-size order whose retained executions fall short of its size, or whose size the venue did not report
+    /// (retained executions cannot then prove it complete). Cancellation, rejection and trigger size changes are not
+    /// executions, and a position TP/SL has no fixed size, so they never prove a missing fill.
     /// </summary>
     public static bool MissingExecutions(ImportedOrder order, decimal retained) =>
         MissingExecutions(order, ExactAmount.From(retained));
@@ -56,7 +57,8 @@ public static class ExecutionIntegrity
     /// </summary>
     private static bool MissingExecutions<TOrder>(TOrder order, ExactAmount retained) where TOrder : IMissingExecutionsInputs =>
         order.ExecutionsOmitted ||
-        order.Status == "filled" && !order.IsPositionTpsl && ExactAmount.From(order.OriginalSize).CompareTo(retained) > 0;
+        order.Status == "filled" && !order.IsPositionTpsl &&
+        (order.OriginalSize is not { } size || ExactAmount.From(size).CompareTo(retained) > 0);
 
     /// <summary>
     /// The order properties the rule reads, by name: the members of <see cref="IMissingExecutionsInputs"/>, the only type it

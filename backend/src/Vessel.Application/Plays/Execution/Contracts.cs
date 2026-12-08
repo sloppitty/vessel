@@ -30,7 +30,7 @@ public sealed record RebindLevelRequest(
     [property: JsonRequired] string Reason);
 
 public sealed record ExecutionOrderDto(string OrderId, string Side, string OrderType, string LimitPrice, string? TriggerPrice,
-    bool ReduceOnly, bool IsPositionTpsl, string OriginalSize, string RemainingSize, DateTimeOffset PlacedAtUtc,
+    bool ReduceOnly, bool IsPositionTpsl, string? OriginalSize, string? RemainingSize, DateTimeOffset PlacedAtUtc,
     string Status, string VenueStatus, DateTimeOffset StatusAtUtc)
 {
     /// <summary>
