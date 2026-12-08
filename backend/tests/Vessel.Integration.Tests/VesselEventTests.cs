@@ -532,6 +532,63 @@ public sealed class VesselEventTests : VesselEventTestsValues
         Assert.DoesNotContain(events, e => e.Type == "execution.filled");
     }
 
+    // F7 (review 2026-12): a cancellation carries the API's reason name, "changed-mind", never the enum's lowercase text.
+    [VesselEventPostgresFact]
+    public async Task Cancellation_status_change_carries_the_api_reason_name()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        await using var scope = new EventScope(database, owner);
+        await scope.ExecuteAsync(() =>
+        {
+            var account = new Account(Guid.NewGuid(), owner, "hyperliquid", "Synthetic", TradingMode.Real);
+            var play = TestPlays.Create(account, new("hyperliquid", "BTC"));
+            scope.Db.Accounts.Add(account); scope.Db.Plays.Add(play);
+            scope.Db.StatusChanges.Add(play.Cancel(CancelReason.ChangedMind, null, DateTimeOffset.UtcNow));
+            return Task.FromResult(true);
+        }, default);
+        var changed = Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events);
+        Assert.Equal("play.status-changed", changed.Type);
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(
+            """{"previous":"draft","current":"cancelled","source":"owner","reason":"changed-mind"}"""),
+            System.Text.Json.Nodes.JsonNode.Parse(changed.Data.GetRawText())), changed.Data.GetRawText());
+    }
+
+    // F6a (review 2026-12): an unknown manual fee is left out of the fees by token, never a known zero under a blank token,
+    // and the close says its fees are incomplete. A known fee keeps its exact amount.
+    [VesselEventPostgresFact]
+    public async Task Manual_close_with_an_unknown_fee_never_reports_it_as_a_known_zero()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await using var scope = new EventScope(database, owner);
+        await scope.ExecuteAsync(() =>
+        {
+            var account = new Account(Guid.NewGuid(), owner, "manual", "Synthetic", TradingMode.Real);
+            var play = TestPlays.Create(account, new("manual", "BTC"));
+            scope.Db.Accounts.Add(account); scope.Db.Plays.Add(play);
+            var planned = play.MarkPlanned(now.AddHours(-3));
+            scope.Db.StatusChanges.Add(planned.Change); scope.Db.PlanRevisions.Add(planned.Revision);
+            foreach (var role in new[] { "entry", "exit" })
+                scope.Db.ManualExecutions.Add(new()
+                {
+                    Id = Guid.NewGuid(), OwnerId = owner, PlayId = play.Id, Role = role,
+                    Side = role == "entry" ? "buy" : "sell", Quantity = "1", Price = role == "entry" ? "100" : "101.50", Source = "owner",
+                    // The entry's fee is unknown; the exit's is a known 0.10 USDC.
+                    Fee = role == "entry" ? null : "0.10", FeeCurrency = role == "entry" ? null : "USDC",
+                    OccurredAtUtc = now.AddHours(role == "entry" ? -2 : -1), CreatedAtUtc = now, UpdatedAtUtc = now
+                });
+            scope.Db.StatusChanges.Add(play.RecordManualOpen(now));
+            scope.Db.StatusChanges.Add(play.RecordManualClose(now.AddHours(-1), now));
+            return Task.FromResult(true);
+        }, default);
+        var closed = Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events, e => e.Type == "play.closed");
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(System.Text.Json.Nodes.JsonNode.Parse(
+            """{"enteredQuantity":"1","exitedQuantity":"1","closedPnlUsd":"1.5","closedPnlBasis":"gross","fees":[{"token":"USDC","amount":"0.1"}],"feesComplete":false}"""),
+            System.Text.Json.Nodes.JsonNode.Parse(closed.Data.GetRawText())), closed.Data.GetRawText());
+    }
+
     private static void AddOrder(VesselDbContext db, Play play, string id, OrderLinkRole role,
         decimal size, decimal remaining, string status, DateTimeOffset now)
     {

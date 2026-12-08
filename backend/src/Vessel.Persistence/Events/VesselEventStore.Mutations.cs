@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Vessel.Application.Common;
 using Vessel.Application.Events;
@@ -38,11 +37,7 @@ public sealed partial class VesselEventStore
                 ?? throw new InvalidOperationException("Captured link Play not found.");
             var subject = new VesselEventSubject(link.AccountId, account.VenueId, play.ContractId, link.PlayId, link.EntryId, link.LevelId);
             var source = new VesselEventSource(link.Source == OrderLinkSource.Owner ? "owner" : trigger, [order.ExternalOrderId]);
-            var data = VesselEventJson.Element(new
-            {
-                linkId = link.LinkId, previous = link.Previous, current = link.Current,
-                role = link.Role.ToString().ToLowerInvariant(), source = link.Source.ToString().ToLowerInvariant()
-            });
+            var data = VesselEventJson.Element(VesselEventPayloads.LinkChanged(link.LinkId, link.Previous, link.Current, link.Role, link.Source));
             OrderLinkState? finalState = finalStates.TryGetValue(link.LinkId, out var state) ? state : null;
             var relevance = (finalState?.ToString().ToLowerInvariant() ?? "unlinked") == link.Current ? "current" : "superseded";
             if (link.Current == "suggested")
@@ -66,14 +61,8 @@ public sealed partial class VesselEventStore
                 ? $"play:{play.Id}:closed" : $"status-change:{change.Id}";
             var account = await lookups.AccountAsync(play.AccountId, ct);
             var (occurred, historical) = await LifecycleSourceTimeAsync(play, change, ct);
-            // A declaration and the return to Open that undoes it both carry its reason on the change itself.
-            var unresolved = change.UnresolvedReason;
-            var data = type == "play.closed" ? await ClosedDataAsync(play, ct) : VesselEventJson.Element(new
-            {
-                previous = change.From.ToString().ToLowerInvariant(), current = change.To.ToString().ToLowerInvariant(),
-                source = change.Source.ToString().ToLowerInvariant(),
-                reason = unresolved is { } declared ? PlayUnresolved.ReasonName(declared) : change.Reason?.ToString().ToLowerInvariant()
-            });
+            var data = type == "play.closed" ? VesselEventJson.Element(await ClosedDataAsync(play, ct))
+                : VesselEventJson.Element(VesselEventPayloads.StatusChanged(change));
             drafts.Add(new(type, runId, key, change.From == PlayStatus.Paused && change.To == PlayStatus.Open
                 ? "warning" : "info", occurred, detected,
                 new(play.AccountId, account.VenueId, play.ContractId, play.Id), new(historical ? VesselEventSources.History : trigger), data,
@@ -100,10 +89,11 @@ public sealed partial class VesselEventStore
         var pairs = links.SelectMany(l => fills[OrderKey.Of(orderOf[l.ImportedOrderId])].Select(f => (l, f))).ToList();
         // The allocation read rule (Phase 2, item 11): an allocated fill counts only through the Play's own line.
         var allocations = await AllocatedFills.ForAsync(db, [play.Id], pairs.Select(x => x.f.Id).ToList(), ct);
-        var facts = FillAllocations.For(play.Id, pairs, allocations).Select(f => f.Linked).ToList();
+        var ledger = FillAllocations.Ledger(play.Id, pairs, allocations);
+        var facts = ledger.All;
         if (facts.Any(f => f.Fill.Quantity <= 0)) return (fallback, false);
         var side = ExecutionIntegrity.EntrySide(PlayDocuments.Read(play.Plan));
-        var counted = facts.Where(f => !ExecutionIntegrity.Contradicts(f.Role, side, f.Fill)).ToList();
+        var counted = ledger.Counted(side);
         var entries = counted.Where(f => f.Role == OrderLinkRole.Entry).ToList();
         if (entries.Count == 0) return (fallback, false);
         var incompleteOrders = orders.Where(o => ExecutionIntegrity.MissingExecutions(o, fills[OrderKey.Of(o)])).ToList();
@@ -209,23 +199,14 @@ public sealed partial class VesselEventStore
             var account = await lookups.AccountAsync(accountId, ct);
             var side = ExecutionIntegrity.EntrySide(PlayDocuments.Read(play.Plan));
             var counted = fills.Where(f => !ExecutionIntegrity.Contradicts(link.Role, side, f)).ToList();
-            var cumulative = VesselEventValues.Sum(counted.Select(f => f.Quantity));
+            var cumulative = VesselEventPayloads.CumulativeQuantity(counted);
             var occurred = newlyClaimed.Max(f => f.OccurredAtUtc);
-            var data = VesselEventJson.Element(new
-            {
-                role = link.Role.ToString().ToLowerInvariant(), side = newlyClaimed[0].Side,
-                filledQuantity = VesselEventValues.Sum(newlyClaimed.Select(f => f.Quantity)), cumulativeQuantity = cumulative,
-                remainingQuantity = VesselEventValues.Exact(order.RemainingSize),
-                averagePrice = VesselEventValues.AveragePrice(counted.Select(f => (f.Price, f.Quantity))),
-                sourceFillCount = newlyClaimed.Count, sourceFillIdsComplete = newlyClaimed.Count <= 200,
-                // A venue's "filled" status alone does not prove all executions are retained.
-                complete = order.Status == "filled" && !ExecutionIntegrity.MissingExecutions(order, counted)
-            });
+            var data = VesselEventJson.Element(VesselEventPayloads.Filled(link.Role, order, newlyClaimed, counted));
             // The external ID alone collides across contracts, so the dedup key uses the internal order ID.
             drafts.Add(new("execution.filled", runId, $"order:{accountId}:{order.Id}:filled:{cumulative}",
                 link.Role == OrderLinkRole.Stop ? "warning" : "info", occurred, detected,
                 new(accountId, account.VenueId, play.ContractId, play.Id, link.EntryId, link.LevelId),
-                new(trigger, [order.ExternalOrderId], newlyClaimed.Take(200).Select(f => f.SourceFillId).ToArray()), data,
+                new(trigger, [order.ExternalOrderId], newlyClaimed.Take(VesselEventPayloads.MaxSourceFillIds).Select(f => f.SourceFillId).ToArray()), data,
                 Timeliness(occurred, detected), play.Status is PlayStatus.Closed or PlayStatus.Cancelled ? "superseded" : "current"));
         }
         return drafts;
@@ -259,34 +240,22 @@ public sealed partial class VesselEventStore
         return claimed;
     }
 
-    private async Task<JsonElement> ClosedDataAsync(Play play, CancellationToken ct)
+    private async Task<PlayClosedData> ClosedDataAsync(Play play, CancellationToken ct)
     {
         var linkedRows = await db.LinkedFills(db.OrderLinks.Where(l => l.PlayId == play.Id && l.State == OrderLinkState.Linked))
             .Where(x => x.Fill.AccountId == play.AccountId).Select(x => new { x.Link, x.Fill }).ToListAsync(ct);
         // The allocation read rule (Phase 2, item 11): the Play's lines count, and the venue's closed P&L of a split fill is unknown.
         List<AllocatedFill> allocations = play.InstrumentSource == InstrumentSource.Manual ? []
             : await AllocatedFills.ForAsync(db, [play.Id], linkedRows.Select(x => x.Fill.Id).ToList(), ct);
-        var own = FillAllocations.For(play.Id, linkedRows.Select(x => (x.Link, x.Fill)), allocations);
-        var allocated = own.Any(f => f.Allocated);
-        var facts = own.Select(f => (f.Role, f.Fill)).ToList();
+        var own = FillAllocations.Ledger(play.Id, linkedRows.Select(x => (x.Link, x.Fill)), allocations);
+        var facts = own.All;
         if (play.InstrumentSource == InstrumentSource.Manual)
         {
             var rows = await db.ManualExecutions.Where(f => f.PlayId == play.Id).ToListAsync(ct);
-            var ledger = ManualLedger.Calculate(play, rows);
-            facts = ledger.Projection.Select(x => (x.Role, x.Fill)).ToList();
+            facts = ManualLedger.Calculate(play, rows).Projection;
         }
-        var counted = facts.Where(f => !ExecutionIntegrity.Contradicts(f.Role,
-            ExecutionIntegrity.EntrySide(PlayDocuments.Read(play.Plan)), f.Fill)).ToList();
-        var basis = counted.Select(f => f.Fill.PnlBasis).Distinct(StringComparer.Ordinal).ToList();
-        return VesselEventJson.Element(new
-        {
-            enteredQuantity = VesselEventValues.Sum(counted.Where(f => f.Role == OrderLinkRole.Entry).Select(f => f.Fill.Quantity)),
-            exitedQuantity = VesselEventValues.Sum(counted.Where(f => f.Role != OrderLinkRole.Entry).Select(f => f.Fill.Quantity)),
-            closedPnlUsd = allocated ? null : VesselEventValues.Sum(counted.Select(f => f.Fill.ClosedPnlUsd)),
-            closedPnlBasis = basis.Count == 1 ? basis[0] : basis.Count == 0 ? ExecutionFacts.PnlGross : "mixed",
-            fees = counted.GroupBy(f => f.Fill.FeeToken).OrderBy(g => g.Key, StringComparer.Ordinal)
-                .Select(g => new { token = g.Key, amount = VesselEventValues.Sum(g.Select(f => f.Fill.Fee)) }).ToArray()
-        });
+        var counted = FillAllocations.Counted(facts, ExecutionIntegrity.EntrySide(PlayDocuments.Read(play.Plan)));
+        return VesselEventPayloads.Closed(counted, own.Allocated);
     }
 
     /// <summary>Account and Play reads shared by one capture; a missing Play stays missing.</summary>

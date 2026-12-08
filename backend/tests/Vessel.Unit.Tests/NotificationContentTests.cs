@@ -29,6 +29,23 @@ public sealed class NotificationContentTests
         Assert.False(content.Late);
     }
 
+    // F6a (review 2026-12): a close with an unknown fee lists only the known fees and says the rest is unknown; one recorded
+    // before the fix (a blank-token zero) is not read as a known fee either. Tokens past the fourth are counted, not dropped.
+    [Theory]
+    [InlineData("""{"fees":[{"token":"USDC","amount":"0.1"}],"feesComplete":false}""", "Fees 0.1 USDC; some fees are unknown")]
+    [InlineData("""{"fees":[],"feesComplete":false}""", "Fees unknown")]
+    [InlineData("""{"fees":[{"token":"","amount":"0"},{"token":"USDC","amount":"0.1"}]}""", "Fees 0.1 USDC; some fees are unknown")]
+    [InlineData("""{"fees":[{"token":"","amount":"0"}]}""", "Fees unknown")]
+    [InlineData("""{"fees":[{"token":"USDC","amount":"0.1"}],"feesComplete":true}""", "Fees 0.1 USDC")]
+    [InlineData("""{"fees":[{"token":"A","amount":"1"},{"token":"B","amount":"2"},{"token":"C","amount":"3"},{"token":"D","amount":"4"},{"token":"E","amount":"5"}],"feesComplete":true}""",
+        "Fees 1 A, 2 B, 3 C, 4 D and 1 more tokens")]
+    [InlineData("""{"fees":[],"feesComplete":true}""", null)]
+    public void A_fees_line_never_passes_a_partial_list_off_as_the_whole_cost(string data, string? line)
+    {
+        var lines = NotificationComposer.Compose([Event("play.closed", 1, JsonSerializer.Deserialize<JsonElement>(data))], Context).Lines;
+        if (line is null) Assert.Empty(lines); else Assert.Equal([line], lines);
+    }
+
     [Theory]
     [InlineData("net-of-fee", "Realized 5 USD after fees.")]
     [InlineData("mixed", "Realized 5 USD (mixed fee basis).")]

@@ -43,4 +43,11 @@ describe('Play-local result', () => {
     expect(isPlayExecution({ ...execution, totals: { ...totals, venueNetUsd: 2.9 } })).toBe(false)
     expect(isPlayExecution({ ...execution, totals: { ...totals, local: { ...known, reason: 'x' } } })).toBe(false)
   })
+
+  it('accepts an unknown closed PnL only beside an allocated fill', () => {
+    const { totals } = execution
+    expect(isPlayExecution({ ...execution, totals: { ...totals, closedPnlUsd: null, venueNetUsd: null, venueNotAllocated: true } })).toBe(true)
+    expect(isPlayExecution({ ...execution, totals: { ...totals, closedPnlUsd: null, venueNotAllocated: false } })).toBe(false)
+    expect(isPlayExecution({ ...execution, totals: { ...totals, closedPnlUsd: 5 } })).toBe(false)
+  })
 })
