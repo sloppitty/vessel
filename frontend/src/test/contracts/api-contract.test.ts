@@ -24,7 +24,7 @@ function load<K extends string>(raw: string, names: readonly K[]): Record<K, Exc
 }
 const plays = load(playsRaw, ['listAll', 'listProgress', 'counts', 'closedPlay', 'openPlay', 'closedExecution', 'openExecution', 'history'])
 const activity = load(activityRaw, ['page', 'accountPage', 'linkedFills', 'openFills'])
-const review = load(reviewRaw, ['document', 'exclusions', 'unanswered'])
+const review = load(reviewRaw, ['document', 'exclusions', 'unanswered', 'currentWeek'])
 const overview = load(overviewRaw, ['byPortfolio', 'byAccount'])
 const notifications = load(notificationsRaw, ['head', 'unreadPage', 'claim', 'read', 'allPage', 'preferences', 'readAll'])
 // Stream frames carry no request path of their own.
@@ -107,6 +107,11 @@ describe('Review API contract fixture', () => {
     expect(isReviewDocument(review.document.body)).toBe(true)
     expect(isReviewExclusions(review.exclusions.body)).toBe(true)
     expect(isReviewProcessPage(review.unanswered.body)).toBe(true)
+    expect(reviewPath({ ...query, week: 'current' })).toBe(review.currentWeek.path)
+    expect(isReviewDocument(review.currentWeek.body)).toBe(true)
+    // The guard accepts a missing `week`; the recording must carry it, so a renamed field cannot pass unnoticed.
+    expect(review.currentWeek.body).toHaveProperty('week')
+    expect(review.currentWeek.body.week).toMatchObject({ start: expect.any(String), data: expect.any(String) })
   })
   it('records the golden journal figures', () => {
     expect(review.document.body).toMatchObject({ tradingMode: 'real', period: 'all', currency: 'USD',

@@ -78,6 +78,8 @@ public sealed class ApiContractFixtureTests
             ["document"] = await Get("/api/review?period=all&portfolio=all"),
             ["exclusions"] = await Get("/api/review/exclusions?period=all&portfolio=all"),
             ["unanswered"] = await Get("/api/review/process?period=all&portfolio=all&lane=unanswered"),
+            // `week` is optional in the browser guard: record a reporting week so a rename of it fails the frontend test.
+            ["currentWeek"] = await Get("/api/review?period=all&portfolio=all&week=current"),
         }, fixedClock: true);
 
         await ContractFixtures.AssertMatchesAsync("overview-summary-api.json", new JsonObject

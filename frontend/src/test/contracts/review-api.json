@@ -915,5 +915,224 @@
       "offset": 0,
       "nextOffset": null
     }
+  },
+  "currentWeek": {
+    "path": "/api/review?period=all&portfolio=all&week=current",
+    "body": {
+      "asOfUtc": "2026-11-10T12:00:00+00:00",
+      "fromUtc": "2026-11-09T00:00:00+00:00",
+      "period": "all",
+      "currency": "USD",
+      "options": {
+        "portfolios": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Swing"
+          }
+        ],
+        "accounts": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Gross",
+            "portfolioId": "00000000-0000-4000-8000-000000000001",
+            "venueId": "hyperliquid",
+            "lastSyncedAtUtc": null,
+            "syncStatus": "not-synced",
+            "historyNotice": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "name": "Net",
+            "portfolioId": null,
+            "venueId": "risex",
+            "lastSyncedAtUtc": null,
+            "syncStatus": "not-synced",
+            "historyNotice": null
+          }
+        ],
+        "instruments": [
+          "BTC",
+          "ETH"
+        ]
+      },
+      "periods": [
+        {
+          "id": "day",
+          "count": 0,
+          "net": null,
+          "positions": 0
+        },
+        {
+          "id": "week",
+          "count": 2,
+          "net": "-10.4",
+          "positions": 0
+        },
+        {
+          "id": "month",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        },
+        {
+          "id": "year",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        },
+        {
+          "id": "all",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        }
+      ],
+      "metrics": {
+        "count": 0,
+        "wins": 0,
+        "losses": 0,
+        "scratches": 0,
+        "net": null,
+        "batting": null,
+        "averageGain": null,
+        "averageLoss": null,
+        "payoff": null,
+        "profitFactor": null,
+        "averageWin": null,
+        "averageLossUsd": null,
+        "expectancy": null,
+        "averageR": null,
+        "riskCount": 0,
+        "reviewed": 0,
+        "drawdown": null,
+        "maxWins": 0,
+        "maxLosses": 0,
+        "signDiffers": 0,
+        "localUnknown": 0,
+        "feeOnlyLosses": 0,
+        "unknownGrossLosses": 0,
+        "positions": 0
+      },
+      "series": [],
+      "bucketDays": 1,
+      "groups": {
+        "portfolios": [],
+        "accounts": [],
+        "assets": [],
+        "origins": [],
+        "directions": []
+      },
+      "coverage": {
+        "closedCandidates": 0,
+        "incompleteFees": 0,
+        "incompleteExecutions": 0,
+        "openPlays": 1,
+        "unassignedFills": 2,
+        "firstFillAtUtc": "2026-10-25T12:00:00+00:00",
+        "notice": "Saved closed Plays only, from linked imported executions or explicit owner-entered manual facts. Manual facts are estimates, not venue balance reconciliation or imported Activity. Retrospective Plays have no contemporaneous plan or initial-risk R and are excluded from the sizing ladder. Return percent is net/executed entry notional, not return on margin. Unassigned imported fills are not Plays. Retained venue history can be incomplete; All is not lifetime history. Results are nominal USD and include reported execution fees once. Stablecoin fees and amounts count at nominal 1:1 (USDC, USDG, USDT, USDT0, USDE/USDe, USDH); no FX or depeg valuation. Venues with different quote stablecoins are pooled nominally. Separate funding cashflows are not added; whether RISEx reported realized P&L includes funding remains unverified. Balanced retained fills are not proof of full venue history. Accounts use current portfolio membership; disabled accounts are excluded. Open-play counts are current, not a historical cohort. Unresolved Plays, declared by the owner because their executions cannot settle them, have no result and are excluded. Cancelled Plays had no fill, so they have no result and are listed with the exclusions.",
+        "unresolved": 0,
+        "cancelled": 0,
+        "notAllocated": 0
+      },
+      "plays": [],
+      "offset": 0,
+      "nextOffset": null,
+      "tradingMode": "real",
+      "positions": {
+        "mode": "exclude",
+        "included": false,
+        "minPlays": 5,
+        "plays": 0,
+        "positions": null,
+        "omitted": null,
+        "playWeight": "2"
+      },
+      "preflight": {
+        "recorded": 0,
+        "notRecorded": 0,
+        "skipped": [
+          {
+            "code": "priced-stops",
+            "count": 0
+          },
+          {
+            "code": "allocations",
+            "count": 0
+          },
+          {
+            "code": "thesis",
+            "count": 0
+          },
+          {
+            "code": "risk",
+            "count": 0
+          },
+          {
+            "code": "liquidation",
+            "count": 0
+          },
+          {
+            "code": "loss-limit",
+            "count": 0
+          }
+        ]
+      },
+      "process": {
+        "followed": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0
+        },
+        "deviated": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0
+        },
+        "retrospective": 0,
+        "unscored": 0,
+        "unanswered": 0,
+        "notApplicable": 0,
+        "mistakeTags": [],
+        "mistakeTagCount": 0
+      },
+      "rule": {
+        "carried": 0,
+        "acknowledged": 0,
+        "exceptions": 0,
+        "notAcknowledged": 0,
+        "followed": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "deviated": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "notApplicable": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "unanswered": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        }
+      },
+      "week": {
+        "start": "2026-11-09",
+        "fromUtc": "2026-11-09T00:00:00+00:00",
+        "toUtc": "2026-11-16T00:00:00+00:00",
+        "timeZone": "UTC",
+        "weekStart": "monday",
+        "data": "empty"
+      }
+    }
   }
 }

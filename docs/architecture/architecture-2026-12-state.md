@@ -168,7 +168,7 @@ exclusions, a process lane), `overview-summary-api.json` (by portfolio and by ac
 the request path. They are written and compared through the monitor fixture's mechanism, now shared as
 `ContractFixtures.AssertMatchesAsync` (`VESSEL_UPDATE_CONTRACT_FIXTURES=1` regenerates). Venue marks are fixed and
 every venue HTTP request is refused and counted (asserted zero): without that the host read live Hyperliquid and RISEx
-marks. `api-contract.test.ts` rebuilds each path with the `api/*` path functions, parses each body with the real guards,
+marks. `api-contract.test.ts` rebuilds the paths that have `api/*` path functions (inline-built routes are not compared), parses each body with the real guards,
 asserts key values and checks that a renamed field is rejected. Verified: the recordings were identical across three
 runs. Backend Release build 0 warnings; Unit 948, UseCases 738 (1 skipped), Venues 1079 (5 live skipped), Api 428,
 Integration 1590 (2 S3 skipped) passed with the throwaway database. Frontend typecheck, lint and build pass; the full
