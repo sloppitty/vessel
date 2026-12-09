@@ -215,7 +215,7 @@ Not started.
 
 ### #192 Split PlayExecutionService
 
-PR: PR_URL. `PlayExecutionService` (1,052 lines) is split without a behaviour change: `ExecutionReconciler` (Monitoring's
+PR: https://github.com/sloppitty/vessel/pull/186. `PlayExecutionService` (1,052 lines) is split without a behaviour change: `ExecutionReconciler` (Monitoring's
 `IMonitorImporter`: retain, match, transitions), `PlayExecutionQueries` (execution view, allocated-fill pages, link record),
 `PlayLinkCommands` (link, reject, unlink, rebind, declare Unresolved, return to Open) and `FillAllocationService`. The
 settlement rules and transitions they share are in the internal static `PlaySettlement`. Units of work, account and Play
