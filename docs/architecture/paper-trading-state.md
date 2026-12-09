@@ -1112,3 +1112,19 @@ condition and the isolation of Paper data are unchanged. See the trading mode
 lockup subsection of the
 [core workspace contract](core-workspace-contract.md#trading-mode-lockup). No
 backend, deployment or migration is included.
+
+## December 9, 2026: venue by account, exact candle text
+
+trk #187 (D63). `PaperScheduler` no longer names Hyperliquid. `PaperAccountCandidate`
+carries the account's `VenueId`; the tick groups accounts by venue and checks that
+venue's deadline, capability, candle reader, real-monitor capacity and advisory
+keys. A venue in backoff, at capacity or without a paper-capable reader skips only
+its own accounts, and candle windows are shared only within a venue; a missing reader
+or capability still fails the tick after the other venues run, so no heartbeat is
+written. `ParseCandle` reads prices (and a reported no-trade candle's volume) with
+`ExactDecimal.TryParseVenue` (nonnegative): over-precise
+or out-of-range text is a deterministic malformed-candle failure with the usual
+five-minute recovery, not a rounded price. Hyperliquid-only installs behave as before;
+the Hyperliquid-only rule and `CK_accounts_paper` are unchanged, so no migration.
+Verified with synthetic two-venue tests (`PaperWorkerPostgresTests`, constraint lifted
+only in the throwaway database) and parse tests (`PaperWorkerTests`).

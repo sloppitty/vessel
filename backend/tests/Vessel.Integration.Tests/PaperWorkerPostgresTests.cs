@@ -126,6 +126,118 @@ public sealed class PaperWorkerPostgresTests
         Assert.Equal(0, exit.Code);
     }
 
+    [PostgresFact]
+    public async Task Each_paper_venue_is_evaluated_against_its_own_candles()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true);
+        // Same contract on both venues: a shared window would hand the second account Hyperliquid's touching candles.
+        f.Second.Away = true;
+        await f.Scheduler.TickAsync(default);
+        Assert.Equal(1, f.Reader.Reads);
+        Assert.Equal(1, f.Second.Reads);
+        Assert.Equal("BTC", f.Reader.Last!.Value.Contract);
+        Assert.Equal("BTC", f.Second.Last!.Value.Contract);
+        await using var first = f.Database.Context(f.Owners[0]);
+        await using var second = f.Database.Context(f.Owners[1]);
+        Assert.Equal(2, await first.PaperExecutions.CountAsync());
+        Assert.Empty(await second.PaperExecutions.ToListAsync());
+        Assert.All(await second.PaperSimulations.ToListAsync(), s => Assert.Equal(Open.AddMinutes(2), s.CheckpointUtc));
+    }
+
+    [PostgresFact]
+    public async Task A_venue_without_its_reader_fails_the_tick_after_the_other_venues_progress()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true, secondReaderMissing: true);
+        // A missing reader is a server configuration fault: the tick throws, so the scheduler writes no heartbeat.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Scheduler.TickAsync(default));
+        Assert.Equal(1, f.Reader.Reads);
+        await using var first = f.Database.Context(f.Owners[0]);
+        await using var held = f.Database.Context(f.Owners[1]);
+        Assert.Equal(2, await first.PaperExecutions.CountAsync());
+        Assert.Empty(await held.PaperExecutions.ToListAsync());
+        Assert.All(await held.PaperSimulations.ToListAsync(), s => Assert.Equal(Open, s.CheckpointUtc));
+    }
+
+    [PostgresFact]
+    public async Task A_venue_in_backoff_does_not_hold_another_paper_venue()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true);
+        var server = f.Services.GetRequiredService<IServerStateStore>();
+        await server.DeferVenueAsync("hyperliquid", f.Clock.GetUtcNow().AddMinutes(5), f.Clock.GetUtcNow(), default);
+        await f.Scheduler.TickAsync(default);
+        Assert.Equal(0, f.Reader.Reads);
+        Assert.Equal(1, f.Second.Reads);
+        await using var held = f.Database.Context(f.Owners[0]);
+        await using var other = f.Database.Context(f.Owners[1]);
+        Assert.Empty(await held.PaperExecutions.ToListAsync());
+        Assert.All(await held.PaperSimulations.ToListAsync(), s => Assert.Equal(Open, s.CheckpointUtc));
+        Assert.Equal(2, await other.PaperExecutions.CountAsync());
+        Assert.Null(await server.VenueRetryAtAsync(Fixture.SecondVenueId, default));
+    }
+
+    [PostgresFact]
+    public async Task A_rate_limit_defers_only_its_own_venue()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true);
+        var retryAt = f.Clock.GetUtcNow().AddMinutes(5);
+        f.Reader.FailingContract = "BTC";
+        f.Reader.Failure = new VenueRateLimitException(retryAt);
+        await f.Scheduler.TickAsync(default);
+        var server = f.Services.GetRequiredService<IServerStateStore>();
+        Assert.Equal(retryAt, await server.VenueRetryAtAsync("hyperliquid", default));
+        Assert.Null(await server.VenueRetryAtAsync(Fixture.SecondVenueId, default));
+        await using var limited = f.Database.Context(f.Owners[0]);
+        await using var other = f.Database.Context(f.Owners[1]);
+        Assert.Empty(await limited.PaperExecutions.ToListAsync());
+        Assert.Equal(2, await other.PaperExecutions.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Full_real_capacity_on_one_venue_does_not_hold_another_paper_venue()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true);
+        await using (var db = f.Database.Context(f.Owners[0]))
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var account = new Account(Guid.NewGuid(), f.Owners[0], "hyperliquid", "Running real monitor", TradingMode.Real);
+                db.AddRange(account, new MonitorAccount
+                {
+                    OwnerId = account.OwnerId, AccountId = account.Id, ManualState = "running",
+                    RequestId = Guid.NewGuid(), LeaseHolder = "real-worker", LeaseUntilUtc = f.Clock.GetUtcNow().AddMinutes(5), Generation = 1
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+        await f.Scheduler.TickAsync(default);
+        Assert.Equal(0, f.Reader.Reads);
+        Assert.Equal(1, f.Second.Reads);
+        await using var other = f.Database.Context(f.Owners[1]);
+        Assert.Equal(2, await other.PaperExecutions.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_candle_price_a_decimal_cannot_hold_exactly_is_rejected_not_rounded()
+    {
+        await using var f = await Fixture.CreateAsync();
+        // 29 fractional digits: decimal.Parse would silently round this to 101 and simulate on it.
+        f.Reader.High = "101.00000000000000000000000000001";
+        await f.Scheduler.TickAsync(default);
+        Assert.Null(await f.Services.GetRequiredService<IServerStateStore>().VenueRetryAtAsync("hyperliquid", default));
+        foreach (var owner in f.Owners)
+        {
+            await using var db = f.Database.Context(owner);
+            Assert.Empty(await db.PaperExecutions.ToListAsync());
+            Assert.All(await db.PaperSimulations.ToListAsync(), s =>
+            {
+                Assert.Equal(Open, s.CheckpointUtc);
+                // A deterministic source failure: the five-minute recovery timer starts, as for other malformed candles.
+                Assert.Equal(f.Clock.GetUtcNow(), s.SourceFailureSinceUtc);
+                Assert.Contains("candle read failed", s.IssuesJson);
+            });
+        }
+    }
+
     private sealed class StoppingLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
     {
         public bool Stopped;
@@ -393,7 +505,11 @@ public sealed class PaperWorkerPostgresTests
     }
     private sealed class Reader : ICandleReader
     {
-        public string VenueId => "hyperliquid";
+        public string VenueId { get; init; } = "hyperliquid";
+        /// <summary>Prices 20 above the plan's entry, so nothing touches.</summary>
+        public bool Away;
+        /// <summary>Venue text for every candle's high, when set.</summary>
+        public string? High;
         public int Reads;
         public Action? BeforeReturn;
         public bool CrossInstrumentLoss;
@@ -411,8 +527,9 @@ public sealed class PaperWorkerPostgresTests
             IReadOnlyList<VenueCandle> candles = Enumerable.Range(0, 2).Select(i =>
             {
                 var loss = CrossInstrumentLoss && contractId == "BTC" && i == 1;
+                var (open, high, low) = loss ? ("70", "71", "69") : Away ? ("120", "121", "119") : ("100", "101", "99");
                 return new VenueCandle(Open.AddMinutes(i).ToUnixTimeMilliseconds(), Open.AddMinutes(i + 1).ToUnixTimeMilliseconds() - 1,
-                    loss ? "70" : "100", loss ? "71" : "101", loss ? "69" : "99", loss ? "70" : "100", "1", 1);
+                    open, High ?? high, low, open, "1", 1);
             }).ToArray();
             if (Hold is not { } hold) return Task.FromResult(candles);
             Started.TrySetResult();
@@ -422,13 +539,20 @@ public sealed class PaperWorkerPostgresTests
         public TaskCompletionSource? Hold;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
-    private sealed class Fixture(CoreDatabase database, ServiceProvider services, Guid[] owners, Reader reader,
+    private sealed class Fixture(CoreDatabase database, ServiceProvider services, Guid[] owners, Reader reader, Reader second,
         Directory directory, Clock clock, string heartbeat, PaperScheduler scheduler, WorkerProgress progress) : IAsyncDisposable
     {
+        public const string SecondVenueId = "paper-second";
+        /// <summary>A second paper-capable venue with its own public candles, standing in for any future adapter.</summary>
+        public static readonly VenueDescriptor SecondVenue = new(SecondVenueId, "Second", "read-only", VenueSources.EvmAddress,
+            VenueCapabilities.None with { Candles = true, PaperExecution = true });
+
         public CoreDatabase Database { get; } = database;
         public ServiceProvider Services { get; } = services;
         public Guid[] Owners { get; } = owners;
         public Reader Reader { get; } = reader;
+        /// <summary>The second venue's candle reader; the second owner's account is on it when the fixture asks.</summary>
+        public Reader Second { get; } = second;
         public Directory Directory { get; } = directory;
         public Clock Clock { get; } = clock;
         public string Heartbeat { get; } = heartbeat;
@@ -436,15 +560,25 @@ public sealed class PaperWorkerPostgresTests
         public WorkerProgress Progress { get; } = progress;
 
         public static async Task<Fixture> CreateAsync(int maxPlaysPerTick = 200, bool crossInstrumentLoss = false,
-            bool failFirstOwnerCapital = false, bool separateOwnerSymbols = false)
+            bool failFirstOwnerCapital = false, bool separateOwnerSymbols = false, bool secondVenue = false,
+            bool secondReaderMissing = false)
         {
             var database = await CoreDatabase.CreateAsync();
+            if (secondVenue)
+            {
+                // The schema still holds the owner's Hyperliquid-only paper rule. This throwaway copy lifts it to stand in
+                // for a future second paper venue; the scheduler itself must not depend on which venue that is.
+                await using var admin = NpgsqlDataSource.Create(database.ConnectionString);
+                await using var drop = admin.CreateCommand("""ALTER TABLE accounts DROP CONSTRAINT "CK_accounts_paper" """);
+                await drop.ExecuteNonQueryAsync();
+            }
             var owners = new[] { Guid.NewGuid(), Guid.NewGuid() }.Order().ToArray();
             foreach (var owner in owners)
             {
                 await using var db = database.Context(owner);
                 var portfolio = new Portfolio(Guid.NewGuid(), owner, "Paper", tradingMode: TradingMode.Paper);
-                var account = new Account(Guid.NewGuid(), owner, "hyperliquid", "Paper", TradingMode.Paper, 4000);
+                var venue = secondVenue && owner == owners[1] ? SecondVenueId : "hyperliquid";
+                var account = new Account(Guid.NewGuid(), owner, venue, "Paper", TradingMode.Paper, 4000);
                 account.Configure(portfolio.Id, null, null);
                 db.AddRange(portfolio, account, PaperLedgerEntry.Seed(owner, account.Id, 4000, Open.AddHours(-1)),
                     new PaperSettings { OwnerId = owner, Enabled = true, CheckIntervalMinutes = 1 });
@@ -457,7 +591,7 @@ public sealed class PaperWorkerPostgresTests
                             crossInstrumentLoss ? [] : [new("t", "price", "110", "100")])],
                         new("", "", "", ""));
                     var contract = separateOwnerSymbols && owner == owners[1] || crossInstrumentLoss && i == 1 ? "ETH" : "BTC";
-                    var play = new Play(Guid.NewGuid(), account, new PerpetualInstrument("hyperliquid", contract),
+                    var play = new Play(Guid.NewGuid(), account, new PerpetualInstrument(venue, contract),
                         InstrumentSource.Venue, PlayDocuments.Serialize(plan), Open.AddMinutes(-1));
                     var planned = play.MarkPlanned(Open.AddMinutes(-1));
                     db.AddRange(play, planned.Change, planned.Revision,
@@ -471,6 +605,7 @@ public sealed class PaperWorkerPostgresTests
             }
             var directory = new Directory(owners);
             var reader = new Reader { CrossInstrumentLoss = crossInstrumentLoss };
+            var second = new Reader { VenueId = SecondVenueId };
             var clock = new Clock();
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["ConnectionStrings:Vessel"] = database.ConnectionString }).Build();
@@ -479,7 +614,9 @@ public sealed class PaperWorkerPostgresTests
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IJournalOwnerDirectory>(directory);
             services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
-            services.AddScoped<IVenueRegistry>(_ => TestVenues.With(reader));
+            services.AddScoped<IVenueRegistry>(_ => new VenueRegistry(
+                [VenueDescriptor.Manual, Vessel.Infrastructure.Venues.Hyperliquid.HyperliquidPerpetualReader.Descriptor, SecondVenue],
+                [new FixtureReader()], [], secondReaderMissing ? [reader] : [reader, second], [], [], [], []));
             services.AddVesselPersistence(config);
             services.AddPaperTrading();
             // The monitor store (venue capacity reads) takes the default monitor settings, as a host binds them.
@@ -500,7 +637,7 @@ public sealed class PaperWorkerPostgresTests
                 provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IServerStateStore>(),
                 new() { HeartbeatFile = heartbeat, MaxPlaysPerTick = maxPlaysPerTick }, clock, NullLogger<PaperScheduler>.Instance,
                 progress);
-            return new(database, provider, owners, reader, directory, clock, heartbeat, scheduler, progress);
+            return new(database, provider, owners, reader, second, directory, clock, heartbeat, scheduler, progress);
         }
         public async ValueTask DisposeAsync()
         {
