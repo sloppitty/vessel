@@ -75,7 +75,16 @@ Not started.
 
 ### #188 Event-scoped invalidation
 
-Not started.
+In review: [#176](https://github.com/sloppitty/vessel/pull/176). Monitor events reload only the read areas their
+type can change, for their account and Play (`features/workspace/invalidation.ts`). Unknown types, resets, missed
+windows and an unknown head reload everything. Stream reloads use a 1 s trailing window. A new reload generation lets
+the read in flight finish and then reads once more (`lib/generation-reads.ts`), in `useApiRead`, the shell's Overview
+read, the monitor summary and `usePlayExecution`. Unmount, sign-out, disconnect, API replacement and key changes still
+abort. Verified by tests for a burst of fills (one coalesced reload of only the fill areas, also at shell level),
+unknown types, resets, slow reads that are not aborted, and unmount aborts. Frontend typecheck, lint and build pass.
+The final full test run passed (216 files, 4554 tests); `PaperSettings` flaked under load in 3 of 7 runs and passes
+alone. Not converted: the Plays editor's stored-Play reread and the Paper settings effect still abort on a new
+generation. Upgrade step: none.
 
 ### #189 Recorded backend fixtures for API contracts
 
