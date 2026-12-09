@@ -25,7 +25,7 @@ At most two agents run at a time. Tasks with a migration run one after another.
 
 ### #177 Template database for PostgreSQL tests
 
-PR: see branch `arch/177-template-test-database`. `JournalTemplate` (Integration tests) migrates one
+PR: https://github.com/sloppitty/vessel/pull/178. `JournalTemplate` (Integration tests) migrates one
 `vessel_template_<uuid>` database per test process; every fully migrated `CoreDatabase`, `DiscrepancyDatabase` and
 `PostgresTests` journal is its own `CREATE DATABASE vessel_test_<uuid> TEMPLATE …` copy, dropped `WITH (FORCE)` on
 disposal, and the template is dropped at process exit. GUID names make template creation race-free across parallel
