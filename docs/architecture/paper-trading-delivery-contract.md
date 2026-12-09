@@ -212,8 +212,20 @@ shared schema/connectivity failures must still fail health. Ordinary candle
 read/validation failures have local retry consequences, not a server-wide
 real-venue deadline. Only genuine venue rate limits share that deadline.
 
+The scheduler takes the venue from each paper account, never a fixed name
+(trk #187, D63). The venue's `paperExecution` capability and candle reader,
+its server-wide deadline, its real-monitor read capacity and its
+`vessel-venue-budget:{venue}`/`vessel-venue-paper-read:{venue}` keys apply only
+to that venue's accounts; a venue in backoff, at capacity or without a reader
+leaves its accounts' checkpoints in place and does not hold another venue's.
+Hyperliquid is still the only paper venue: the capability and the
+`CK_accounts_paper` constraint both say so, and a second one needs an owner
+decision and a migration. Candle prices and volume must be exact venue decimal
+text (`ExactDecimal.TryParseVenue`, nonnegative); text a decimal cannot hold
+exactly is a malformed candle, never rounded.
+
 Each complete account derives a bounded read window from its own oldest
-active frontier. Tick-local sharing may reuse an identical native-contract/
+active frontier. Tick-local sharing may reuse an identical venue/native-contract/
 from/through window, but a lagging account must not cap another account's
 progress. Fetch the account's required symbols before locking/applying its
 atomic timeline; do not advance through unavailable evidence.
