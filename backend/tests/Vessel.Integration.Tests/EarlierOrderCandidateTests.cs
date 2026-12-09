@@ -33,7 +33,7 @@ public sealed class EarlierOrderCandidateTests
         ClosedPnlUsd = 0, OccurredAtUtc = at, TransactionHash = "",
     };
 
-    private static PlayExecutionService Service(VesselDbContext db, PlayExecutionOptions? options = null) =>
+    private static ExecutionServices Service(VesselDbContext db, PlayExecutionOptions? options = null) =>
         new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System,
             TestUnitOfWork.For(db), executionOptions: options ?? new PlayExecutionOptions(), credentials: TestCollaborators.NoCredentials, activity: TestCollaborators.NoActivity(TimeProvider.System), diary: TestCollaborators.NoDiary);
 

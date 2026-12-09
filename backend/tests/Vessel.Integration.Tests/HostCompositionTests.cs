@@ -41,7 +41,8 @@ public sealed class HostCompositionTests
 
     private static readonly Type[] SharedServices =
     [
-        typeof(WorkspaceService), typeof(PlayExecutionService), typeof(IAccountCredentialReader), typeof(AccountCredentialReader),
+        typeof(WorkspaceService), typeof(PlayExecutionQueries), typeof(PlayLinkCommands), typeof(FillAllocationService),
+        typeof(ExecutionReconciler), typeof(IAccountCredentialReader), typeof(AccountCredentialReader),
         typeof(IUnitOfWork), typeof(IWorkspaceStore)
     ];
 
@@ -60,8 +61,8 @@ public sealed class HostCompositionTests
             var fromWorker = workerScope.ServiceProvider.GetRequiredService(type);
             Assert.True(fromApi.GetType() == fromWorker.GetType(), $"{type.Name}: API {fromApi.GetType().Name}, worker {fromWorker.GetType().Name}");
         }
-        // The monitor importer is the scope's own execution service, not a second instance.
-        Assert.Same(workerScope.ServiceProvider.GetRequiredService<PlayExecutionService>(),
+        // The monitor importer is the scope's own execution reconciler, not a second instance.
+        Assert.Same(workerScope.ServiceProvider.GetRequiredService<ExecutionReconciler>(),
             workerScope.ServiceProvider.GetRequiredService<IMonitorImporter>());
         Assert.Same(workerScope.ServiceProvider.GetRequiredService<MonitorDiscrepancyService>(),
             workerScope.ServiceProvider.GetRequiredService<IMonitorEvaluator>());

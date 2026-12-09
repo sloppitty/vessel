@@ -210,7 +210,7 @@ public sealed class ResultBasisExecutionTests
         store = new MemoryExecutionStore(plays);
     }
 
-    private PlayExecutionService Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
+    private ExecutionServices Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private Play Planned(string entry)
     {

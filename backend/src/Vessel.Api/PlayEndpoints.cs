@@ -78,7 +78,7 @@ public static class PlayEndpoints
             Results.Ok(await service.AddNoteAsync(id, request, ct)));
         api.MapGet("/{id:guid}/history", async (Guid id, PlayService service, CancellationToken ct) =>
             Results.Ok(await service.HistoryAsync(id, ct)));
-        api.MapGet("/{id:guid}/execution", async (Guid id, PlayExecutionService service, MonitorExecutionView monitor, CancellationToken ct) =>
+        api.MapGet("/{id:guid}/execution", async (Guid id, PlayExecutionQueries service, MonitorExecutionView monitor, CancellationToken ct) =>
             Results.Ok(await monitor.ComposeAsync(await service.GetAsync(id, ct), ct)));
         // Documented API alias (play-monitor-api-contract.md): requests the Play account's monitor run.
         // The browser uses POST /api/accounts/{id}/monitor/run; backend tests still cover this route.
@@ -87,30 +87,30 @@ public static class PlayEndpoints
             try { return Results.Accepted(value: await monitor.RequestAsync(id, ct)); }
             catch (MonitorAdmissionException ex) { return MonitorEndpoints.Busy(context, ex); }
         });
-        api.MapPost("/{id:guid}/execution/links", async (Guid id, LinkOrderRequest request, PlayExecutionService service,
+        api.MapPost("/{id:guid}/execution/links", async (Guid id, LinkOrderRequest request, PlayLinkCommands service,
             MonitorExecutionView monitor, CancellationToken ct) =>
             Results.Ok(await monitor.ComposeAsync(await service.LinkAsync(id, request, ct), ct)));
         // Phase 1.6d: "Not this play" for a whole order, in one step.
-        api.MapPost("/{id:guid}/execution/rejections", async (Guid id, RejectOrderRequest request, PlayExecutionService service,
+        api.MapPost("/{id:guid}/execution/rejections", async (Guid id, RejectOrderRequest request, PlayLinkCommands service,
             MonitorExecutionView monitor, CancellationToken ct) =>
             Results.Ok(await monitor.ComposeAsync(await service.RejectOrderAsync(id, request, ct), ct)));
-        api.MapDelete("/{id:guid}/execution/links/{linkId:guid}", async (Guid id, Guid linkId, PlayExecutionService service,
+        api.MapDelete("/{id:guid}/execution/links/{linkId:guid}", async (Guid id, Guid linkId, PlayLinkCommands service,
             MonitorExecutionView monitor, CancellationToken ct) =>
             Results.Ok(await monitor.ComposeAsync(await service.UnlinkAsync(id, linkId, ct), ct)));
         // Phase 2, item 11: the owner splits one fill between Plays (a shared exit or a flip), replaces or removes the split.
-        api.MapPost("/{id:guid}/execution/allocations", async (Guid id, AllocateFillRequest request, PlayExecutionService service,
+        api.MapPost("/{id:guid}/execution/allocations", async (Guid id, AllocateFillRequest request, FillAllocationService service,
             MonitorExecutionView monitor, CancellationToken ct) =>
             Results.Ok(await monitor.ComposeAsync(await service.AllocateAsync(id, request, ct), ct))).RealOnly();
         // Sol round 1 on item 11: a further page of the Play's allocated fills, so every one stays reachable for editing.
-        api.MapGet("/{id:guid}/execution/allocations", async (Guid id, int? offset, PlayExecutionService service, CancellationToken ct) =>
+        api.MapGet("/{id:guid}/execution/allocations", async (Guid id, int? offset, PlayExecutionQueries service, CancellationToken ct) =>
             Results.Ok(await service.SharedFillsAsync(id, offset ?? 0, ct))).RealOnly();
         // Answers level.drift: one plan revision moves the linked level to the observed order's price. Returns the Play.
         api.MapPost("/{id:guid}/execution/links/{linkId:guid}/rebind", async (Guid id, Guid linkId, RebindLevelRequest request,
-            PlayExecutionService service, CancellationToken ct) => Results.Ok(await service.RebindAsync(id, linkId, request, ct)));
+            PlayLinkCommands service, CancellationToken ct) => Results.Ok(await service.RebindAsync(id, linkId, request, ct)));
         // Phase 1.3a: the owner declares a stuck Open Play unresolved, or returns it to Open. Returns the Play.
-        api.MapPost("/{id:guid}/unresolved", async (Guid id, DeclareUnresolvedRequest request, PlayExecutionService service,
+        api.MapPost("/{id:guid}/unresolved", async (Guid id, DeclareUnresolvedRequest request, PlayLinkCommands service,
             CancellationToken ct) => Results.Ok(await service.DeclareUnresolvedAsync(id, request, ct)));
-        api.MapPost("/{id:guid}/return-to-open", async (Guid id, ReturnToOpenRequest request, PlayExecutionService service,
+        api.MapPost("/{id:guid}/return-to-open", async (Guid id, ReturnToOpenRequest request, PlayLinkCommands service,
             CancellationToken ct) => Results.Ok(await service.ReturnToOpenAsync(id, request, ct)));
         api.MapDelete("/{id:guid}", async (Guid id, PlayService service, CancellationToken ct) =>
         {

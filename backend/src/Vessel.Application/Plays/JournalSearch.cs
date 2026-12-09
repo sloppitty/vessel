@@ -159,7 +159,7 @@ public static class JournalSearch
 
     /// <summary>
     /// An ended Play's outcome by Review's own rules (F-07). A Closed Play gets its latest actual exit execution and, when
-    /// Review scores it (<see cref="ReviewService.Score"/>), its venue result and estimated R; an excluded one keeps the reason
+    /// Review scores it (<see cref="ReviewScoring.Score"/>), its venue result and estimated R; an excluded one keeps the reason
     /// code and no figures. Cancelled and Unresolved Plays have no result; Draft, Planned, Paused and Open are active. Nothing
     /// unknown is zero. <paramref name="facts"/> are the facts Review and sizing read, needed for a Closed Play only.
     /// </summary>
@@ -175,7 +175,7 @@ public static class JournalSearch
         var exit = facts.Paper is { } paper
             ? paper.Executions.Where(e => e.Role != "entry").Select(e => (DateTimeOffset?)e.OccurredAtUtc).Max()
             : PlayExitTime.LatestExit(facts.Fills);
-        var score = ReviewService.Score(facts, now, facts.IncompleteOrders is { Count: > 0 });
+        var score = ReviewScoring.Score(facts, now, facts.IncompleteOrders is { Count: > 0 });
         if (score.Result is not { } result || score.Exclusion is not null)
         {
             // Review leaves out an execution dated after now, so that exclusion holds only until the latest one is past
@@ -183,7 +183,7 @@ public static class JournalSearch
             var latest = facts.Paper is { } simulated ? simulated.Executions.Select(e => (DateTimeOffset?)e.OccurredAtUtc).Max()
                 : facts.Fills.Select(f => (DateTimeOffset?)f.Fill.OccurredAtUtc).Max();
             return score.Exclusion == "fees" ? new(PlaySearchStates.Fees, exit, null, null, null)
-                : score.Exclusion == ReviewService.NotAllocated ? new(PlaySearchStates.NotAllocated, exit, null, null, null)
+                : score.Exclusion == ReviewScoring.NotAllocated ? new(PlaySearchStates.NotAllocated, exit, null, null, null)
                 : new(PlaySearchStates.Executions, exit, null, null, null, latest > now ? latest : null);
         }
         string? reason = null;

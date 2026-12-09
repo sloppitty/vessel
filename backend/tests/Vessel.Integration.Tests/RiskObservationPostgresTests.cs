@@ -164,7 +164,7 @@ public sealed class RiskObservationPostgresTests
         }
         await using (var db = database.Context(owner))
         {
-            PlayExecutionService Service() => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
+            ExecutionServices Service() => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
                 TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
             var execution = await Service().GetAsync(playId, default);
             Assert.Equal(("80", Start.AddMinutes(4)), (execution.RiskAtFirstFill!.LiquidationPrice, execution.RiskAtFirstFill.ObservedAtUtc));

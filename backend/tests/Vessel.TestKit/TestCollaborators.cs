@@ -81,7 +81,7 @@ internal static class TestCollaborators
     /// Play execution over one database context and its shared unit of work, on the system clock, with no usable
     /// credential, the default settings and Activity read from the same journal.
     /// </summary>
-    public static PlayExecutionService Execution(VesselDbContext db, IVenueRegistry venues, ActivityService? activity = null)
+    public static ExecutionServices Execution(VesselDbContext db, IVenueRegistry venues, ActivityService? activity = null)
     {
         var unit = TestUnitOfWork.For(db);
         var time = TimeProvider.System;

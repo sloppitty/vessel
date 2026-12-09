@@ -172,7 +172,7 @@ title/instrument search are unchanged.
   2 item 11, whose venue result cannot be split), the latest actual exit
   execution of a Closed Play, Review's scored result and its estimated R, and
   why a scored Play has no R. They come from Review's own rules
-  (`ReviewService.Score` over the facts sizing and Review read, and
+  (`ReviewScoring.Score` over the facts sizing and Review read, and
   `PlayExitTime.LatestExit`). Unknown stays null, never zero. A Play's own
   figures do not depend on whether its account is enabled; Review still
   leaves disabled accounts out.

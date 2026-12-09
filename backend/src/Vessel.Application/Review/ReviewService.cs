@@ -158,7 +158,7 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
                 {
                     Local = e.Local!.ToDto(e.Result.NetResult), PlannedAfterExecution = PlayReceipts.PlannedAfterExecution(play),
                     Adherence = play.Play.ReviewAdherence, MistakeTag = play.Play.ReviewMistakeTag, Direction = play.Play.Direction,
-                    ReviewCompletion = PlayService.CompletionName(play.Play.ReviewCompletion),
+                    ReviewCompletion = PlayMapping.CompletionName(play.Play.ReviewCompletion),
                 }
                 : new ReviewPlayDto(null, $"{e.ContractId} {(e.Position!.Direction == "short" ? "Short" : "Long")}", e.AccountId,
                     accounts[e.AccountId].Name, e.VenueId, e.ContractId, e.ClosedAt, ExactDecimal.Format(e.Result!.NetResult),
@@ -182,7 +182,7 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
             new ReviewCoverageDto(candidates.Count, candidates.Count(e => e.Exclusion == "fees"),
                 candidates.Count(e => e.Exclusion == "executions"), facts.OpenPlays, facts.UnassignedFills, facts.FirstFillAtUtc,
                 query.Mode == TradingMode.Paper ? PaperNotice : include ? Notice + PositionNotice : Notice)
-            { Unresolved = unresolved, Cancelled = cancelled, NotAllocated = candidates.Count(e => e.Exclusion == NotAllocated) },
+            { Unresolved = unresolved, Cancelled = cancelled, NotAllocated = candidates.Count(e => e.Exclusion == ReviewScoring.NotAllocated) },
             page, query.Offset, query.Offset + page.Count < current.Count ? query.Offset + page.Count : null, query.Mode)
         {
             Preflight = Preflight(cases),
@@ -421,10 +421,10 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
             : cases.Where(c => PreflightApplies(c) && c.Preflight?.Any(p => p.Code == request.SkippedCheck && p.Outcome == "skipped") == true))
             .OrderByDescending(c => c.At).ThenBy(c => c.Play.Id).ToList();
         var items = selected.Skip(query.Offset).Take(PageSize).Select(c => new ReviewProcessPlayDto(c.Play.Id, c.Play.Title, c.Play.AccountId,
-            accounts[c.Play.AccountId].Name, c.Play.VenueId, c.Play.ContractId ?? "", PlayService.StatusName(c.Play.Status), OriginName(c.Play),
+            accounts[c.Play.AccountId].Name, c.Play.VenueId, c.Play.ContractId ?? "", PlayMapping.StatusName(c.Play.Status), OriginName(c.Play),
             c.Play.Direction, c.At, ExactDecimal.Format(c.Result?.NetResult), ExactDecimal.Format(c.Result?.ReturnPercent),
             ExactDecimal.Format(c.Result?.RMultiple), c.Play.ReviewAdherence, c.Play.ReviewMistakeTag, c.PostHoc,
-            PlayService.CompletionName(c.Play.ReviewCompletion))).ToList();
+            PlayMapping.CompletionName(c.Play.ReviewCompletion))).ToList();
         return new(items, selected.Count, query.Offset, query.Offset + items.Count < selected.Count ? query.Offset + items.Count : null);
     }
 
@@ -507,7 +507,7 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
             csv.Text(kind).Text(playId?.ToString()).Text(operationId).Text(title).Text(accounts[accountId].Name).Text(venue).Text(instrument)
                 .Text(direction).Text(origin).Text(source).Text(status).Time(at).Number(net).Number(returnPercent).Number(local?.NetUsd)
                 .Text(local?.Basis).Text(local?.Reason).Flag(local is null ? null : local.SignDiffers).Text(fees).Number(r).Text(rReason)
-                .Flag(postHoc).Text(play?.ReviewAdherence).Text(play?.ReviewMistakeTag).Text(PlayService.CompletionName(play?.ReviewCompletion))
+                .Flag(postHoc).Text(play?.ReviewAdherence).Text(play?.ReviewMistakeTag).Text(PlayMapping.CompletionName(play?.ReviewCompletion))
                 .Text(reasons).End();
         }
         csv.Text("notice");
@@ -588,7 +588,7 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
             paper.Outcome(now, out var problem);
             return DiaryService.BoundedReasons(paper.Issues.Concat(problem is null ? [] : new[] { problem }));
         }
-        if (exclusion == NotAllocated) return [FillAllocations.NotAllocatedReason];
+        if (exclusion == ReviewScoring.NotAllocated) return [FillAllocations.NotAllocatedReason];
         // Fills arrive in whatever order the store's query returns them, which depends on the plan and the scope read. Reasons
         // follow fill time, then the fill's own identity, so the same facts always give the same list before it is bounded.
         var fills = facts.Fills.OrderBy(f => f.Fill.OccurredAtUtc).ThenBy(f => f.Fill.SourceFillId, StringComparer.Ordinal)
@@ -620,12 +620,6 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
         return DiaryService.BoundedReasons(reasons);
     }
 
-    /// <summary>Review's verdict on one Play: placed at <paramref name="ClosedAt"/>, scored, or excluded with a reason code.</summary>
-    public sealed record PlayScore(DateTimeOffset ClosedAt, PlayOutcome? Result, string? Exclusion);
-
-    /// <summary>The exclusion code of a settled Play with an allocated fill: its venue result is not allocated (Phase 2, item 11).</summary>
-    public const string NotAllocated = "not-allocated";
-
     /// <summary>
     /// One closed Play or imported position; an accepted Play also has its Play-local result beside the scored venue result.
     /// </summary>
@@ -642,72 +636,13 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
 
     private Evaluated Evaluate(ClosedPlayFacts facts, DateTimeOffset now, bool incompleteOrders)
     {
-        var score = Score(facts, now, incompleteOrders);
+        var score = ReviewScoring.Score(facts, now, incompleteOrders);
         return new Evaluated(facts, score.ClosedAt, score.Result, score.Exclusion)
         {
             Local = score.Exclusion is not null ? null : facts.Play.TradingMode == TradingMode.Paper
                 ? PaperPlayFacts.Local(score.Result!)
                 : PlayLocalResult.From(facts, venues.Descriptor(facts.Play.VenueId)?.QuoteAsset),
         };
-    }
-
-    /// <summary>
-    /// Review's verdict on one Play, shared with the Play's own receipt: its scored outcome, whose R is known only with a
-    /// complete initial stop, or why it is excluded (<c>executions</c> or <c>fees</c>). <paramref name="incompleteOrders"/>
-    /// says a linked order is known to miss executions. A paper Play is scored from its simulated executions only.
-    /// </summary>
-    public static PlayScore Score(ClosedPlayFacts facts, DateTimeOffset now, bool incompleteOrders)
-    {
-        if (facts.Play.TradingMode == TradingMode.Paper)
-        {
-            var paper = facts.Paper;
-            var outcome = paper?.Outcome(now, out _);
-            if (outcome is not null && !HasCompleteInitialRisk(facts, default, ""))
-                outcome = outcome with { PlannedRisk = null };
-            return new PlayScore(paper?.ClosedAt ?? facts.Play.EndedAtUtc ?? facts.Play.UpdatedAtUtc, outcome,
-                outcome is null ? "executions" : null);
-        }
-        var fills = facts.Fills;
-        var entries = fills.Where(f => f.Role == OrderLinkRole.Entry).ToList();
-        var exits = fills.Where(f => f.Role != OrderLinkRole.Entry).ToList();
-        // EndedAtUtc records when sync detected closure, not necessarily when it happened. Review places every Play, excluded
-        // ones too, at its unvalidated latest exit without the detection clamp sizing applies (PlayExitTime.LatestValidExit).
-        var close = PlayExitTime.LatestExit(fills) ?? facts.Play.EndedAtUtc ?? facts.Play.UpdatedAtUtc;
-        var incomplete = new PlayScore(close, null, "executions");
-        if (incompleteOrders || facts.Play.Status != PlayStatus.Closed || facts.Play.ContractId is null || entries.Count == 0 || exits.Count == 0 ||
-            fills.Select(f => f.Fill.Id).Distinct().Count() != fills.Count ||
-            fills.Any(f => f.Fill.AccountId != facts.Play.AccountId || f.Fill.ContractId != facts.Play.ContractId ||
-                f.Fill.OccurredAtUtc > now || f.Fill.Quantity <= 0 || f.Fill.Price <= 0) ||
-            entries.Any(f => f.Fill.PositionEffect != ExecutionFacts.Open) ||
-            exits.Any(f => f.Fill.PositionEffect != ExecutionFacts.Close) ||
-            !ExecutionIntegrity.Settled(facts))
-            return incomplete;
-        // Phase 2, item 11: the venue's average-cost P&L of a fill allocated between Plays cannot be split, so a Play with
-        // one has no venue result to score (decision 1). Its Play-local result is still shown.
-        if (fills.Any(f => f.Allocated)) return new PlayScore(close, null, NotAllocated);
-        var side = ExecutionIntegrity.EntrySide(facts.CurrentPlan);
-        var result = PlayOutcomeCalculator.Outcome(facts);
-        if (result is not null && !HasCompleteInitialRisk(facts, entries.Min(f => f.Fill.OccurredAtUtc), side))
-            result = result with { PlannedRisk = null };
-        return result is null ? incomplete : !result.FeesComplete ? incomplete with { Exclusion = "fees" } : new PlayScore(close, result, null);
-    }
-
-    private static bool HasCompleteInitialRisk(ClosedPlayFacts facts, DateTimeOffset entryAt, string side)
-    {
-        // Review never treats a retrospective or partially specified plan as known initial risk.
-        // The sizing assistant retains its existing fallback/partial-plan estimate.
-        var revision = facts.Revisions.Where(r => r.CreatedAtUtc <= entryAt).OrderBy(r => r.Number).LastOrDefault();
-        if (facts.Play.Origin == PlayOrigin.Retrospective || facts.Paper is null && revision is null) return false;
-        var plan = facts.Paper?.InitialPlan ?? (revision is null ? null : facts.ParsedPlan(revision.Plan));
-        if (plan is null || facts.Paper is null && (plan.Direction == "long" ? ExecutionFacts.Buy : ExecutionFacts.Sell) != side) return false;
-        static decimal Positive(string value) =>
-            decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number > 0 ? number : 0;
-        if (plan.Entries.Count == 0 || plan.Entries.Sum(e => Positive(e.Share)) != 100) return false;
-        var levels = ExecutionMatcher.Levels(plan).Where(l => l.Role == OrderLinkRole.Stop).ToLookup(l => l.EntryId);
-        return plan.Entries.All(e => Positive(e.Share) > 0 && Positive(e.Price) > 0 && e.Stops.Count > 0 &&
-            e.Stops.Sum(s => Positive(s.Share)) == 100 && e.Stops.All(s => Positive(s.Share) > 0 &&
-                levels[e.Id].FirstOrDefault(l => l.LevelId == s.Id)?.Price is > 0 and var stop &&
-                (plan.Direction == "long" ? stop < Positive(e.Price) : stop > Positive(e.Price))));
     }
 
     /// <summary>The closed Plays, their linked fills and the enabled accounts: what decides which positions a Play claims.</summary>

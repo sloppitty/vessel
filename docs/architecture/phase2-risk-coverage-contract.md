@@ -233,7 +233,7 @@ Covers G-02 step 2. Builds on 1.5's list and copy.
 Covers D-20. No decision.
 
 - **Retention is unchanged.** Every order an order read returns is already
-  retained (`PlayExecutionService.RetainAsync`). The cut at the Play's
+  retained (`ExecutionReconciler.RetainAsync`). The cut at the Play's
   creation is in the reconciliation, matching and Execution-panel reads,
   which load and offer only orders placed at or after it. Nothing narrows the
   existing retention.
@@ -514,7 +514,7 @@ No decision.
 | --- | --- | --- |
 | G-06 | Three 1.25% longs: nothing shows the combined risk | Long 3.75%, short 0% |
 | Round 3, managed stop | A stop at 105 on a 100 long counted as a $5 loss | Adds 0 risk |
-| D-20, `PlayExecutionService.cs:376` | An entry placed before the Play was saved is retained but excluded from automatic matching and the Execution panel's candidate reads | Offered as an earlier-order candidate |
+| D-20, the earlier-order cut in `PlayExecutionQueries` and `ExecutionReconciler` (formerly `PlayExecutionService.cs:376`) | An entry placed before the Play was saved is retained but excluded from automatic matching and the Execution panel's candidate reads | Offered as an earlier-order candidate |
 | `correctness-dotnet/Activity.cs` C6 | Buy, omitted liquidation, buy 2, sell 2 → phantom short | "Direction unknown: executions omitted" |
 | `verify-new-dotnet/NewVerify.cs` (Lighter) | A liquidation is only counted | Kept as an unscored forced event |
 | V4 | 720 hourly funding rows against a 500-row budget | Resumed over Refreshes until covered |

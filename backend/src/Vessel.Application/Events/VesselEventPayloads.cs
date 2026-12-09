@@ -43,7 +43,7 @@ public static class VesselEventPayloads
     public static StatusChangedData StatusChanged(PlayStatusChange change) => new(
         change.From.ToString().ToLowerInvariant(), change.To.ToString().ToLowerInvariant(), change.Source.ToString().ToLowerInvariant(),
         change.UnresolvedReason is { } declared ? PlayUnresolved.ReasonName(declared)
-            : change.Reason is { } reason ? PlayService.ReasonName(reason) : null);
+            : change.Reason is { } reason ? PlayMapping.ReasonName(reason) : null);
 
     /// <summary>
     /// <paramref name="newlyClaimed"/> are the fills this event announces (not empty), <paramref name="counted"/> every fill of

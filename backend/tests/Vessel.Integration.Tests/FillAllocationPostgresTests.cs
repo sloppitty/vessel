@@ -19,7 +19,7 @@ namespace Vessel.Tests;
 public sealed partial class ExecutionPostgresTests
 {
     /// <summary>The execution service with the diary's request store, which allocation requests are idempotent through.</summary>
-    private static PlayExecutionService Allocating(Harness h) => new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db), TimeProvider.System),
+    private static ExecutionServices Allocating(Harness h) => new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db), TimeProvider.System),
         new ExecutionStore(h.Db, TestUnitOfWork.For(h.Db)), TestVenues.With(h.Orders), TimeProvider.System, TestUnitOfWork.For(h.Db),
         diary: new DiaryStore(h.Db, TestUnitOfWork.For(h.Db)), credentials: TestCollaborators.NoCredentials, executionOptions: new Vessel.Application.Plays.Execution.PlayExecutionOptions(), activity: TestCollaborators.NoActivity(TimeProvider.System));
 
@@ -440,7 +440,7 @@ public sealed partial class ExecutionPostgresTests
         Assert.Equal((21, (int?)20), (execution.SharedFillCount, execution.SharedFillsNextOffset));
         Assert.Equal(20, execution.SharedFills.Count(f => f.Lines.Count > 0));
         Assert.Equal(9, execution.SharedFills.Count(f => f.Lines.Count == 0));
-        Assert.True(execution.SharedFills.Count <= 2 * PlayExecutionService.MaxSharedFills);
+        Assert.True(execution.SharedFills.Count <= 2 * PlayExecutionQueries.MaxSharedFills);
         var page = await h.Execution.SharedFillsAsync(a, 20, default);
         Assert.Equal((21, 20, (int?)null), (page.Total, page.Offset, page.NextOffset));
         var oldest = Assert.Single(page.Items);

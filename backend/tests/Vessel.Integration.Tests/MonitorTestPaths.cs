@@ -12,7 +12,7 @@ namespace Vessel.Tests;
 
 /// <summary>
 /// The production account Refresh and Play Check paths over a test context: monitor admission, the lease, the
-/// fenced venue reads and the guarded apply, with a real <see cref="PlayExecutionService"/> as the importer.
+/// fenced venue reads and the guarded apply, with a real <see cref="ExecutionReconciler"/> as the importer.
 /// </summary>
 internal static class MonitorTestPaths
 {
@@ -23,7 +23,7 @@ internal static class MonitorTestPaths
 
     public static MonitorOptions Options() => new() { ManualCooldown = TimeSpan.Zero };
 
-    public static PlayExecutionService Execution(VesselDbContext db, IVenueRegistry venues,
+    public static ExecutionServices Execution(VesselDbContext db, IVenueRegistry venues,
         IAccountCredentialReader? credentials = null, TimeProvider? time = null) =>
         new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), venues,
             time ?? TimeProvider.System, TestUnitOfWork.For(db), credentials ?? TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
@@ -34,7 +34,7 @@ internal static class MonitorTestPaths
         var work = TestUnitOfWork.For(db);
         var options = Options();
         time ??= TimeProvider.System;
-        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), time), new WorkspaceStore(db, work, TimeProvider.System), Execution(db, venues, credentials, time), venues,
+        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), time), new WorkspaceStore(db, work, TimeProvider.System), Execution(db, venues, credentials, time).Reconciler, venues,
             credentials ?? new NoCredentials(), work, new NoEvents(), new NoCommands(), new CoreOwner(owner), options, time, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
     }
 
