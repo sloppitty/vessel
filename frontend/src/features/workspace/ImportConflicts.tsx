@@ -4,7 +4,7 @@ import { InfoTip } from '@/components/ui/info-tip'
 import { Time } from '@/components/ui/time'
 
 const fieldLabels: Record<FillConflictField, string> = {
-  side: 'side', price: 'price', quantity: 'quantity', fee: 'fee', feeToken: 'fee asset', closedPnl: 'closed P&L', time: 'time',
+  contract: 'contract', side: 'side', price: 'price', quantity: 'quantity', fee: 'fee', feeToken: 'fee asset', closedPnl: 'closed P&L', time: 'time',
   orderId: 'order ID', transactionHash: 'transaction', venueContract: 'venue market', leverage: 'leverage', direction: 'direction',
 }
 

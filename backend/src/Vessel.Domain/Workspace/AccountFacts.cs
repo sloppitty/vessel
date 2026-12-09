@@ -82,6 +82,27 @@ public sealed class AccountPosition : IOwned
     public string? MarginMode { get; set; }
 }
 
+/// <summary>
+/// Issue #186: an imported fill's identity within its account is the venue trade ID on the venue-native market. The
+/// native market is <see cref="ImportedFill.VenueContractId"/>, or the canonical <see cref="ImportedFill.ContractId"/>
+/// where an adapter states none because the two are equal (Hyperliquid coins without an alias). Every adapter has stored
+/// it that way since it first imported fills, so the derived name never takes part and a remapped canonical key cannot
+/// import a trade twice, while a trade ID repeated on two native markets stays two fills.
+/// </summary>
+public static class FillIdentity
+{
+    public static string NativeContract(string contractId, string? venueContractId) => venueContractId ?? contractId;
+
+    /// <summary>
+    /// Whether two copies of one trade ID are the same trade: on the same native market, or, where either copy states no
+    /// venue contract, under the same canonical contract. A venue contract newly stated where none was is not a new trade,
+    /// whatever it names.
+    /// </summary>
+    public static bool SameTrade(string contractId, string? venueContractId, string otherContractId, string? otherVenueContractId) =>
+        NativeContract(contractId, venueContractId) == NativeContract(otherContractId, otherVenueContractId) ||
+        (venueContractId is null || otherVenueContractId is null) && contractId == otherContractId;
+}
+
 public sealed class ImportedFill : IOwned
 {
     public Guid Id { get; set; }
@@ -183,19 +204,20 @@ public sealed class FillImportConflict : IOwned
 }
 
 /// <summary>
-/// The venue facts compared when a retained fill ID is reported again. Vessel's own readings (canonical label, direction
-/// text, position effect, fee and P&amp;L bases) are left out: they follow Vessel's rules, not the venue's report. The
-/// venue contract and leverage count only when both copies state one; a value newly reported where none was is not a
-/// change.
+/// The venue facts compared when a retained fill ID is reported again. Vessel's own readings (position effect, fee and
+/// P&amp;L bases) are left out: they follow Vessel's rules, not the venue's report. The canonical contract is compared
+/// (issue #186): the fill's identity (<see cref="FillIdentity"/>) uses the native market instead, so a trade reported
+/// under another canonical key keeps its first copy and is a conflict. The venue contract and leverage count only when
+/// both copies state one; a value newly reported where none was is not a change.
 /// </summary>
 public static class FillConflictFields
 {
-    public const string Side = "side", Price = "price", Quantity = "quantity", Fee = "fee", FeeToken = "feeToken",
+    public const string Contract = "contract", Side = "side", Price = "price", Quantity = "quantity", Fee = "fee", FeeToken = "feeToken",
         ClosedPnl = "closedPnl", Time = "time", OrderId = "orderId", TransactionHash = "transactionHash",
         VenueContract = "venueContract", Leverage = "leverage", Direction = "direction";
 
     public static readonly IReadOnlyList<string> All =
-        [Side, Direction, Price, Quantity, Fee, FeeToken, ClosedPnl, Time, OrderId, TransactionHash, VenueContract, Leverage];
+        [Contract, Side, Direction, Price, Quantity, Fee, FeeToken, ClosedPnl, Time, OrderId, TransactionHash, VenueContract, Leverage];
 }
 
 /// <summary>

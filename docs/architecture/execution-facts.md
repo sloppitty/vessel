@@ -37,6 +37,55 @@ Matching, lifecycle and sizing used to read Hyperliquid's encoding directly: `"B
 
 Migration `NormalizedExecutionFacts` adds `PositionEffect`, `FeeBasis` and `PnlBasis` to `imported_fills`, converts existing rows (`B`→`buy`, `A`→`sell`, effect from the stored direction; fees `reported`, PnL `gross`) and only then adds check constraints for all four columns and for `imported_orders.Side`. `Down` converts sides back before dropping the columns.
 
+## Fill identity (December 9, 2026)
+
+Issue #186. An imported fill is unique on `(OwnerId, AccountId,
+NativeContractId, SourceFillId)`: the venue's trade ID on the venue-native
+market within the account (migration `FillSourceIdentity`).
+`NativeContractId` is a stored generated column,
+`COALESCE("VenueContractId", "ContractId")`, and the store uses the same rule
+(`FillIdentity`). The canonical `ContractId` is Vessel's derived reading of the
+native market (for example Hyperliquid `kPEPE` → `1000PEPE`), so it is not part
+of the identity. Under the earlier key `(…, ContractId, SourceFillId)`, a changed
+native-to-canonical mapping imported the same trade again as a second fill.
+
+The coalesce is the native market for every row ever stored. RISEx and Lighter
+have set `VenueContractId` to the venue market ID on every fill since each
+adapter's first commit (both added after the column, migration
+`VenueContractIds`). Hyperliquid sets it to the native coin only when the
+canonical name differs (`HyperliquidInstruments.Canonical`), and otherwise
+`ContractId` is the native coin itself; migration
+`HyperliquidCanonicalInstruments` set it on every row it remapped. So a stored
+copy without a venue contract and a later report naming one compare as the same
+market, and no stored fact is rewritten.
+
+| Venue | Fill ID | Evidence for its scope | Key |
+| --- | --- | --- | --- |
+| Hyperliquid | `tid` | Exchange-wide trade ID. The adapter reads primary and builder perpetuals only (spot is out of scope), and Hyperliquid documents self-trade prevention, so one address never holds both sides of a trade. Repo evidence covers the scope filter; the self-trade rule is the venue's documentation. | Native coin and `tid` |
+| Lighter, Robinhood Lighter | `trade_id` (exact string) | Exchange-wide trade ID read account-wide. A self-trade, the only row where one account holds both roles, is dropped by the adapter (`LighterReader.Account.cs`, `if (ask && bid)`). Each account index lives on one exchange. | Market ID and `trade_id` |
+| RISEx | `id` | No evidence in the repo that the ID is unique across markets: orders reuse an ID across markets (`RisexOrderIdentityTests`), and a retired and a live market can share a canonical key. Uncertain, so the market stays in the key. | Market ID and `id` |
+| Manual | — | Manual executions are Play-owned records, never `imported_fills`. | — |
+
+The native market costs nothing for Hyperliquid and Lighter, whose trade IDs do
+not repeat across markets, and keeps two RISEx fills with one `id` on two
+markets as two facts instead of silently keeping one. Refresh and backfill load
+the retained fills by trade ID and skip any report of a trade already stored
+(`FillIdentity.SameTrade`): the same native market, or, where either copy states
+no venue contract, the same canonical contract, so a venue contract newly stated
+where none was is never a second fill. The unique index enforces the native-market
+identity. A trade reported again under another canonical
+contract on the same native market keeps its first copy and is a fill conflict
+on `contract` (see below); it is never stored twice or rewritten. A venue that
+renamed its own native market for past trades would import them again, as under
+the earlier key; no supported venue is known to do so.
+
+The migration refuses to run when a trade is already stored more than once on
+one native market of an account (from past mapping changes). It names the count,
+changes nothing, and leaves the repair to the owner (`deploy/README.md`,
+"Duplicate imported fills"). Its rollback refuses, changing nothing, when one
+trade ID is stored on two native markets that share a canonical contract, which
+the earlier index cannot hold.
+
 ## API
 
 - `FillDto` (account activity) adds `positionEffect`, `feeBasis` and `pnlBasis`; `side` is `buy`/`sell`.
@@ -138,12 +187,14 @@ its first stored copy, which is never overwritten. The report is recorded in
 `fill_import_conflicts` (migration `20261021180627_FillImportConflicts`): one
 row per fill, the names of the fields that differed, first and last seen, and a
 report count. Neither value and no payload is stored.
-- **Compared.** Side, the adapter's wording of the venue's direction
+- **Compared.** The canonical contract (issue #186: the fill identity uses
+  the native market instead, so a remapped contract shows here), side, the
+  adapter's wording of the venue's direction
   (Hyperliquid's `dir`, RISEx's position side), price, quantity, fee and its
   asset, closed P&L, time at stored precision, order ID and transaction. A
   venue contract or leverage counts only when both copies state one.
-- **Not compared.** What Vessel derives: the canonical label, position effect
-  and fee and P&L bases.
+- **Not compared.** What Vessel derives: position effect and fee and P&L
+  bases.
 - **Within one read.** A changed later copy of a fill new in that read is
   compared with the copy stored from it (Sol round 1 on 14c). Adapters collapse
   only identical copies, so a changed one reaches the store.
