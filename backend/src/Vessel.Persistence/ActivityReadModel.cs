@@ -15,6 +15,7 @@ using Vessel.Application.Common;
 using Vessel.Application.Venues;
 using Vessel.Domain.Accounts;
 using Vessel.Domain.Common;
+using Vessel.Domain.Numerics;
 using Vessel.Domain.Workspace;
 using Vessel.Persistence.Events;
 
@@ -262,6 +263,140 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     }
 
     /// <summary>
+    /// Issue #183: reads <paramref name="read"/> from current parts only, in one repeatable-read snapshot. A part that is not
+    /// current is rebuilt first, waiting for another builder (summaries are never served from an out-of-date build, so they
+    /// equal the in-memory aggregate's). Null when writes kept racing the read; the caller then falls back to the aggregate.
+    /// </summary>
+    private async Task<T?> SettledAsync<T>(IReadOnlySet<Guid>? scope, Func<ActivityObservations, Dictionary<Guid, Part>, Task<T>> read,
+        CancellationToken ct) where T : class
+    {
+        for (var attempt = 0; attempt < Attempts; attempt++)
+        {
+            List<Guid> stale;
+            await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
+            {
+                (var observed, var parts, stale) = await CurrentAsync(scope, ct);
+                if (stale.Count == 0)
+                {
+                    var result = await read(observed, parts);
+                    await transaction.CommitAsync(ct);
+                    return result;
+                }
+                await transaction.CommitAsync(ct);
+            }
+            foreach (var id in stale) await RefreshAsync(id, ct);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Issue #183: the operations, among a <c>candidates (account_id, operation_id)</c> CTE, holding an execution of an order
+    /// with known missing executions (<see cref="Vessel.Application.Plays.Execution.ExecutionIntegrity"/>'s rule, by the
+    /// shared <c>OrderKey</c>): executions omitted by an import, or a filled order other than a position TP/SL whose size is
+    /// unreported or larger than its retained executions. Read from the stored order keys, so only those orders and their
+    /// fills are read. Appended to a <c>WITH</c> list; yields the <c>missing</c> CTE.
+    /// </summary>
+    private const string MissingSql = """
+        keys AS (
+            SELECT DISTINCT c.account_id, k.contract, k.external FROM candidates c
+            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = c.account_id AND r.operation_id = c.operation_id
+            CROSS JOIN LATERAL unnest(r.order_contracts, r.order_ids) AS k(contract, external)),
+        suspect AS (
+            SELECT k.account_id, k.contract, k.external FROM keys k
+            JOIN imported_orders io ON io."OwnerId" = @owner AND io."AccountId" = k.account_id AND io."ContractId" = k.contract
+                AND io."ExternalOrderId" = k.external
+            WHERE io."ExecutionsOmitted" OR io."Status" = 'filled' AND NOT io."IsPositionTpsl" AND (io."OriginalSize" IS NULL OR
+                io."OriginalSize" > coalesce((SELECT sum(f."Quantity") FROM imported_fills f WHERE f."OwnerId" = @owner
+                    AND f."AccountId" = io."AccountId" AND f."ContractId" = io."ContractId" AND f."ExternalOrderId" = io."ExternalOrderId"), 0))),
+        missing AS (
+            SELECT DISTINCT c.account_id, c.operation_id FROM candidates c
+            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = c.account_id AND r.operation_id = c.operation_id
+            CROSS JOIN LATERAL unnest(r.order_contracts, r.order_ids) AS k(contract, external)
+            JOIN suspect s ON s.account_id = c.account_id AND s.contract = k.contract AND s.external = k.external)
+        """;
+
+    /// <summary>
+    /// Issue #183: Overview's realized-result inputs for these accounts from current parts: per account, the closed and
+    /// incomplete operations placed in the period by their exit (else their last execution), counted and summed in SQL with
+    /// the missing-execution rule; and the observations, retained fill counts and coverage the totals read beside them.
+    /// </summary>
+    public Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct) => SettledAsync(accountIds.ToHashSet(), async (observed, parts) =>
+    {
+        var accounts = observed.Accounts;
+        var ids = accounts.Select(a => a.Id).ToArray();
+        var states = accounts.ToDictionary(a => a.Id, a => parts[a.Id].State);
+        var (forced, forcedCounts) = await ActivityStore.ForcedAsync(db, ids, ct);
+        var coverage = ActivityProjection.Coverage(accounts, states, forced, forcedCounts, observed.FundingStates);
+        var results = new Dictionary<Guid, ActivityAccountResult>();
+        await using (var command = Command($"""
+            WITH ops AS (
+                SELECT account_id, operation_id, status, closed_at, net_result FROM activity_operations
+                WHERE owner_id = @owner AND account_id = ANY(@accounts) AND status IN ('closed', 'incomplete')
+                    AND coalesce(closed_at, last_occurred_at) <= @to AND coalesce(closed_at, last_occurred_at) >= coalesce(@from, '-infinity')),
+            candidates AS (SELECT account_id, operation_id FROM ops WHERE status = 'closed' AND closed_at IS NOT NULL AND net_result IS NOT NULL),
+            {MissingSql}
+            SELECT o.account_id,
+                count(*) FILTER (WHERE o.status = 'incomplete'),
+                count(*) FILTER (WHERE o.status = 'closed' AND (o.net_result IS NULL OR o.closed_at IS NULL)),
+                count(*) FILTER (WHERE o.status = 'closed' AND o.net_result IS NOT NULL AND o.closed_at IS NOT NULL AND m.operation_id IS NULL),
+                count(m.operation_id),
+                (sum(o.net_result::numeric) FILTER (WHERE o.status = 'closed' AND o.net_result IS NOT NULL AND o.closed_at IS NOT NULL
+                    AND m.operation_id IS NULL))::text
+            FROM ops o LEFT JOIN missing m ON m.account_id = o.account_id AND m.operation_id = o.operation_id
+            GROUP BY o.account_id
+            """, [new("owner", db.CurrentOwnerId), new("accounts", ids), Time("to", FloorMicros(asOf)),
+                Time("from", from is { } start ? CeilingMicros(start) : null)]))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+                results[reader.GetGuid(0)] = new(reader.GetGuid(0), (int)reader.GetInt64(1), (int)reader.GetInt64(2), (int)reader.GetInt64(3),
+                    (int)reader.GetInt64(4), reader.IsDBNull(5) ? null : ExactAmount.Parse(reader.GetString(5)).ToString());
+        return new ActivityResultFacts(observed.Snapshots, coverage, observed.FundingStates,
+            states.ToDictionary(p => p.Key, p => p.Value.FillCount), results);
+    }, ct);
+
+    /// <summary>
+    /// Issue #183: the closed operations with an exit time (status closed or incomplete) of these enabled real accounts (all of
+    /// the owner's when null) from current parts, as list rows with their exact entry notional, newest first, each with whether
+    /// it holds an execution of an order with known missing executions and whether it holds one of
+    /// <paramref name="allocatedFillIds"/>. What the sizing fallback and Review score, without aggregating any fill.
+    /// </summary>
+    public Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds,
+        IReadOnlySet<Guid> allocatedFillIds, CancellationToken ct) => SettledAsync<IReadOnlyList<ActivityClosedOperation>>(
+        accountIds?.ToHashSet(), async (observed, _) =>
+    {
+        var result = new List<ActivityClosedOperation>();
+        await using var command = Command($"""
+            WITH ops AS (
+                SELECT account_id, operation_id, status, net_result, last_occurred_at FROM activity_operations
+                WHERE owner_id = @owner AND account_id = ANY(@accounts) AND status IN ('closed', 'incomplete') AND closed_at IS NOT NULL),
+            candidates AS (SELECT account_id, operation_id FROM ops WHERE status = 'closed' AND net_result IS NOT NULL),
+            {MissingSql}
+            SELECT r.summary, r.contract_identity, r.contract_native, r.basis_notional, r.basis_quantity, r.entry_notional,
+                m.operation_id IS NOT NULL, r.fill_ids && @allocated
+            FROM ops o
+            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = o.account_id AND r.operation_id = o.operation_id
+            LEFT JOIN missing m ON m.account_id = o.account_id AND m.operation_id = o.operation_id
+            ORDER BY o.last_occurred_at DESC, o.account_id, o.operation_id
+            """, [new("owner", db.CurrentOwnerId), new("accounts", observed.Accounts.Select(a => a.Id).ToArray()),
+                new("allocated", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = allocatedFillIds.ToArray() }]);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result.Add(new(ActivityProjection.Operation(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.IsDBNull(5) ? null : reader.GetString(5)),
+                reader.GetBoolean(6), reader.GetBoolean(7)));
+        return result;
+    }, ct);
+
+    // PostgreSQL keeps microseconds: an instant at or before asOf is at or before its whole microsecond, and one at or after
+    // the period start is at or after the next whole microsecond, so the SQL period is the in-memory one.
+    private static DateTimeOffset FloorMicros(DateTimeOffset at) => new(at.UtcTicks - at.UtcTicks % 10, TimeSpan.Zero);
+
+    private static DateTimeOffset CeilingMicros(DateTimeOffset at) => at.UtcTicks % 10 == 0 ? at.ToUniversalTime()
+        : new(at.UtcTicks - at.UtcTicks % 10 + 10, TimeSpan.Zero);
+
+    /// <summary>
     /// Rebuilds one account's part when it is not current, waiting while another refresh holds the account: a read of an
     /// account that was never built, and <c>activity-rebuild --apply</c>. True when it wrote a part.
     /// </summary>
@@ -339,31 +474,35 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     private async Task<bool> UpdateAsync(ActivityProjectedAccount part, long revision, Func<NpgsqlParameter> Account,
         Func<NpgsqlParameter> Owner, CancellationToken ct)
     {
-        var narrow = new Dictionary<string, (long At, string Contract, string? Direction, string Status, bool Partial)>(StringComparer.Ordinal);
+        var narrow = new Dictionary<string, (long At, string Contract, string? Direction, string Status, bool Partial, long? ClosedAt,
+            string? Net)>(StringComparer.Ordinal);
         await using (var command = Command("""
-            SELECT operation_id, last_occurred_at, contract_id, direction, status, partial FROM activity_operations
+            SELECT operation_id, last_occurred_at, contract_id, direction, status, partial, closed_at, net_result FROM activity_operations
             WHERE owner_id = @owner AND account_id = @account
             """, [Owner(), Account()]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct))
                 narrow[reader.GetString(0)] = (Micros(reader.GetFieldValue<DateTimeOffset>(1)), reader.GetString(2),
-                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), reader.GetBoolean(5));
-        var rows = new Dictionary<string, (long At, string Identity, bool Native, string? Notional, string? Quantity, string Hash)>(StringComparer.Ordinal);
-        await using (var command = Command("""
+                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), reader.GetBoolean(5),
+                    reader.IsDBNull(6) ? null : Micros(reader.GetFieldValue<DateTimeOffset>(6)), reader.IsDBNull(7) ? null : reader.GetString(7));
+        var rows = new Dictionary<string, (long At, string Identity, bool Native, string? Notional, string? Quantity, string Hash, string? Entry,
+            string Facts)>(StringComparer.Ordinal);
+        await using (var command = Command($"""
             SELECT operation_id, last_occurred_at, contract_identity, contract_native, basis_notional, basis_quantity,
-                encode(sha256(convert_to(summary, 'UTF8')), 'hex')
+                encode(sha256(convert_to(summary, 'UTF8')), 'hex'), entry_notional, {FactsKeySql}
             FROM activity_operation_rows WHERE owner_id = @owner AND account_id = @account
             """, [Owner(), Account()]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct))
                 rows[reader.GetString(0)] = (Micros(reader.GetFieldValue<DateTimeOffset>(1)), reader.GetString(2), reader.GetBoolean(3),
-                    reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6));
+                    reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6),
+                    reader.IsDBNull(7) ? null : reader.GetString(7), reader.GetString(8));
         var changed = part.Operations.Where(o =>
         {
             var at = Micros(o.LastOccurredAtUtc);
             return !narrow.TryGetValue(o.Id, out var n) || !rows.TryGetValue(o.Id, out var r) ||
-                n != (at, o.ContractId, o.Direction, o.Status, o.Partial) ||
-                r != (at, o.ContractIdentity, o.ContractNative, o.BasisNotional, o.BasisQuantity, Hash(o.Summary));
+                n != (at, o.ContractId, o.Direction, o.Status, o.Partial, o.ClosedAtUtc is { } closed ? Micros(closed) : null, o.NetResultUsd) ||
+                r != (at, o.ContractIdentity, o.ContractNative, o.BasisNotional, o.BasisQuantity, Hash(o.Summary), o.EntryNotional, o.FactsKey);
         }).ToList();
         var kept = part.Operations.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
         var removed = narrow.Keys.Concat(rows.Keys).Where(id => !kept.Contains(id)).Distinct(StringComparer.Ordinal).ToArray();
@@ -384,32 +523,44 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
             NpgsqlParameter Times() => new("times", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
                 { Value = changed.Select(o => o.LastOccurredAtUtc.ToUniversalTime()).ToArray() };
             await ExecuteAsync("""
-                INSERT INTO activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial)
-                SELECT @account, o.id, @owner, o.at, o.contract, o.direction, o.status, o.partial
-                FROM unnest(@ids, @times, @contracts, @directions, @statuses, @partials) AS o(id, at, contract, direction, status, partial)
+                INSERT INTO activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial,
+                    closed_at, net_result)
+                SELECT @account, o.id, @owner, o.at, o.contract, o.direction, o.status, o.partial, o.closed, o.net
+                FROM unnest(@ids, @times, @contracts, @directions, @statuses, @partials, @closed, @nets)
+                    AS o(id, at, contract, direction, status, partial, closed, net)
                 ON CONFLICT (account_id, operation_id) DO UPDATE SET last_occurred_at = EXCLUDED.last_occurred_at,
-                    contract_id = EXCLUDED.contract_id, direction = EXCLUDED.direction, status = EXCLUDED.status, partial = EXCLUDED.partial
+                    contract_id = EXCLUDED.contract_id, direction = EXCLUDED.direction, status = EXCLUDED.status, partial = EXCLUDED.partial,
+                    closed_at = EXCLUDED.closed_at, net_result = EXCLUDED.net_result
                 """,
             [
                 Account(), Owner(), Ids(), Times(), Texts("contracts", changed.Select(o => o.ContractId)),
                 Texts("directions", changed.Select(o => o.Direction)), Texts("statuses", changed.Select(o => o.Status)),
-                new("partials", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = changed.Select(o => o.Partial).ToArray() }
+                new("partials", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = changed.Select(o => o.Partial).ToArray() },
+                new("closed", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                    { Value = changed.Select(o => o.ClosedAtUtc is { } at ? (object)at.ToUniversalTime() : DBNull.Value).ToArray() },
+                Texts("nets", changed.Select(o => o.NetResultUsd))
             ], ct);
             await ExecuteAsync("""
                 INSERT INTO activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
-                    basis_notional, basis_quantity, summary)
-                SELECT @account, o.id, @owner, o.at, o.identity, o.native, o.notional, o.quantity, o.summary
-                FROM unnest(@ids, @times, @identities, @natives, @notionals, @quantities, @summaries)
-                    AS o(id, at, identity, native, notional, quantity, summary)
+                    basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, fill_ids)
+                SELECT @account, o.id, @owner, o.at, o.identity, o.native, o.notional, o.quantity, o.summary, o.entry,
+                    ARRAY(SELECT e FROM jsonb_array_elements_text(o.facts::jsonb -> 'c') WITH ORDINALITY AS x(e, n) ORDER BY n),
+                    ARRAY(SELECT e FROM jsonb_array_elements_text(o.facts::jsonb -> 'o') WITH ORDINALITY AS x(e, n) ORDER BY n),
+                    ARRAY(SELECT e::uuid FROM jsonb_array_elements_text(o.facts::jsonb -> 'f') WITH ORDINALITY AS x(e, n) ORDER BY n)
+                FROM unnest(@ids, @times, @identities, @natives, @notionals, @quantities, @summaries, @entries, @facts)
+                    AS o(id, at, identity, native, notional, quantity, summary, entry, facts)
                 ON CONFLICT (account_id, operation_id) DO UPDATE SET last_occurred_at = EXCLUDED.last_occurred_at,
                     contract_identity = EXCLUDED.contract_identity, contract_native = EXCLUDED.contract_native,
-                    basis_notional = EXCLUDED.basis_notional, basis_quantity = EXCLUDED.basis_quantity, summary = EXCLUDED.summary
+                    basis_notional = EXCLUDED.basis_notional, basis_quantity = EXCLUDED.basis_quantity, summary = EXCLUDED.summary,
+                    entry_notional = EXCLUDED.entry_notional, order_contracts = EXCLUDED.order_contracts, order_ids = EXCLUDED.order_ids,
+                    fill_ids = EXCLUDED.fill_ids
                 """,
             [
                 Account(), Owner(), Ids(), Times(), Texts("identities", changed.Select(o => o.ContractIdentity)),
                 new("natives", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = changed.Select(o => o.ContractNative).ToArray() },
                 Texts("notionals", changed.Select(o => o.BasisNotional)), Texts("quantities", changed.Select(o => o.BasisQuantity)),
-                Texts("summaries", changed.Select(o => o.Summary))
+                Texts("summaries", changed.Select(o => o.Summary)), Texts("entries", changed.Select(o => o.EntryNotional)),
+                Texts("facts", changed.Select(FactsJson))
             ], ct);
         }
         await ExecuteAsync("""
@@ -426,6 +577,14 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     private static long Micros(DateTimeOffset at) => at.UtcTicks / 10;
 
     private static string Hash(string summary) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(summary)));
+
+    /// <summary>Issue #183: <see cref="ActivityProjectedOperation.FactsKey"/> computed from a stored row's arrays.</summary>
+    private const string FactsKeySql = "encode(sha256(convert_to(array_to_string(order_contracts, chr(31)) || chr(30) || " +
+        "array_to_string(order_ids, chr(31)) || chr(30) || array_to_string(fill_ids, ','), 'UTF8')), 'hex')";
+
+    // One operation's order keys and fill IDs, passed per row to an unnest of the changed operations (arrays of unequal length).
+    private static string FactsJson(ActivityProjectedOperation o) =>
+        JsonSerializer.Serialize(new { c = o.OrderContracts, o = o.OrderIds, f = o.FillIds });
 
     private static NpgsqlParameter[] PartValues(ActivityProjectedAccount part, long revision) =>
     [
@@ -449,8 +608,8 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
             """, [Account(), Owner(), .. PartValues(part, revision)], ct);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await using (var copy = await connection.BeginBinaryImportAsync("""
-            COPY activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial)
-            FROM STDIN (FORMAT BINARY)
+            COPY activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial,
+                closed_at, net_result) FROM STDIN (FORMAT BINARY)
             """, ct))
         {
             foreach (var o in part.Operations)
@@ -464,12 +623,15 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 await WriteNullableAsync(copy, o.Direction, ct);
                 await copy.WriteAsync(o.Status, NpgsqlDbType.Text, ct);
                 await copy.WriteAsync(o.Partial, NpgsqlDbType.Boolean, ct);
+                if (o.ClosedAtUtc is { } closed) await copy.WriteAsync(closed.ToUniversalTime(), NpgsqlDbType.TimestampTz, ct);
+                else await copy.WriteNullAsync(ct);
+                await WriteNullableAsync(copy, o.NetResultUsd, ct);
             }
             await copy.CompleteAsync(ct);
         }
         await using (var copy = await connection.BeginBinaryImportAsync("""
             COPY activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
-                basis_notional, basis_quantity, summary) FROM STDIN (FORMAT BINARY)
+                basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, fill_ids) FROM STDIN (FORMAT BINARY)
             """, ct))
         {
             foreach (var o in part.Operations)
@@ -484,6 +646,10 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 await WriteNullableAsync(copy, o.BasisNotional, ct);
                 await WriteNullableAsync(copy, o.BasisQuantity, ct);
                 await copy.WriteAsync(o.Summary, NpgsqlDbType.Text, ct);
+                await WriteNullableAsync(copy, o.EntryNotional, ct);
+                await copy.WriteAsync(o.OrderContracts.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text, ct);
+                await copy.WriteAsync(o.OrderIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text, ct);
+                await copy.WriteAsync(o.FillIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid, ct);
             }
             await copy.CompleteAsync(ct);
         }
@@ -565,18 +731,21 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
 
     private async Task<Dictionary<Guid, Dictionary<string, ActivityProjectedOperation>>> OperationsAsync(Guid[] ids, CancellationToken ct)
     {
-        var narrow = new Dictionary<(Guid, string), (DateTimeOffset Last, string Contract, string? Direction, string Status, bool Partial)>();
+        var narrow = new Dictionary<(Guid, string), (DateTimeOffset Last, string Contract, string? Direction, string Status, bool Partial,
+            DateTimeOffset? ClosedAt, string? Net)>();
         await using (var command = Command("""
-            SELECT account_id, operation_id, last_occurred_at, contract_id, direction, status, partial
+            SELECT account_id, operation_id, last_occurred_at, contract_id, direction, status, partial, closed_at, net_result
             FROM activity_operations WHERE owner_id = @owner AND account_id = ANY(@accounts)
             """, [new("owner", db.CurrentOwnerId), new("accounts", ids)]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct))
                 narrow[(reader.GetGuid(0), reader.GetString(1))] = (reader.GetFieldValue<DateTimeOffset>(2), reader.GetString(3),
-                    reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5), reader.GetBoolean(6));
+                    reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5), reader.GetBoolean(6),
+                    reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7), reader.IsDBNull(8) ? null : reader.GetString(8));
         var result = new Dictionary<Guid, Dictionary<string, ActivityProjectedOperation>>();
         await using (var command = Command("""
-            SELECT account_id, operation_id, last_occurred_at, contract_identity, contract_native, basis_notional, basis_quantity, summary
+            SELECT account_id, operation_id, last_occurred_at, contract_identity, contract_native, basis_notional, basis_quantity, summary,
+                entry_notional, order_contracts, order_ids, fill_ids
             FROM activity_operation_rows WHERE owner_id = @owner AND account_id = ANY(@accounts)
             """, [new("owner", db.CurrentOwnerId), new("accounts", ids)]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
@@ -586,16 +755,23 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 var id = reader.GetString(1);
                 if (!result.TryGetValue(account, out var rows)) result[account] = rows = new(StringComparer.Ordinal);
                 // A row without its narrow twin (or with another time) never equals the aggregate's operation.
-                var n = narrow.Remove((account, id), out var found) ? found : (reader.GetFieldValue<DateTimeOffset>(2), "", null, "", false);
+                var n = narrow.Remove((account, id), out var found) ? found
+                    : (reader.GetFieldValue<DateTimeOffset>(2), "", null, "", false, null, null);
                 rows[id] = new ActivityProjectedOperation(id, reader.GetFieldValue<DateTimeOffset>(2) == n.Last ? n.Last : DateTimeOffset.MinValue,
                     n.Contract, n.Direction, n.Status, n.Partial, reader.GetString(3), reader.GetBoolean(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetString(7));
+                    reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetString(7))
+                {
+                    ClosedAtUtc = n.ClosedAt, NetResultUsd = n.Net, EntryNotional = reader.IsDBNull(8) ? null : reader.GetString(8),
+                    OrderContracts = reader.GetFieldValue<string[]>(9), OrderIds = reader.GetFieldValue<string[]>(10),
+                    FillIds = reader.GetFieldValue<Guid[]>(11)
+                };
             }
         // Narrow rows without a list row are extra operations to the comparison.
         foreach (var ((account, id), n) in narrow)
         {
             if (!result.TryGetValue(account, out var rows)) result[account] = rows = new(StringComparer.Ordinal);
-            rows[id] = new ActivityProjectedOperation(id, n.Last, n.Contract, n.Direction, n.Status, n.Partial, "", false, null, null, "");
+            rows[id] = new ActivityProjectedOperation(id, n.Last, n.Contract, n.Direction, n.Status, n.Partial, "", false, null, null, "")
+                { ClosedAtUtc = n.ClosedAt, NetResultUsd = n.Net };
         }
         return result;
     }

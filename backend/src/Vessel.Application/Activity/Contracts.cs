@@ -65,20 +65,63 @@ public interface IActivitySummaryReader
 /// never built, and serves an out-of-date one from its last build with a coverage notice. Null means it could not settle
 /// on built rows (writes kept racing), and the caller falls back to the in-memory aggregate.
 /// </summary>
+/// <remarks>
+/// Issue #183: Overview, the sizing fallback and Review read their real-mode summaries from the same stored operations
+/// (<see cref="ResultsAsync"/>, <see cref="ClosedOperationsAsync"/>), always from current parts, so they equal the in-memory
+/// aggregate's figures without reading every retained fill. Null again means the caller falls back to the aggregate.
+/// </remarks>
 public interface IActivityPageReader
 {
     Task<ActivityProjectedPage?> PageAsync(IReadOnlySet<Guid> accountIds, ActivityFilter filter, int page, int pageSize, CancellationToken ct);
+
+    /// <summary>Overview's realized-result inputs for these real accounts, the period being exits (else last executions) in [from, asOf].</summary>
+    Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from, CancellationToken ct);
+
+    /// <summary>
+    /// The closed operations with an exit time of these enabled real accounts (all when null), with the missing-execution
+    /// and allocated-fill rules applied in the store.
+    /// </summary>
+    Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds, IReadOnlySet<Guid> allocatedFillIds,
+        CancellationToken ct);
 }
 
 /// <summary>
-/// <c>Vessel:Activity:ReadModel=Memory</c>: no read model, so every page comes from the in-memory aggregate. Registered
-/// explicitly by that mode in place of the read model.
+/// <c>Vessel:Activity:ReadModel=Memory</c>: no read model, so every page and summary comes from the in-memory aggregate.
+/// Registered explicitly by that mode in place of the read model.
 /// </summary>
 public sealed class AggregateActivityPages : IActivityPageReader
 {
     public Task<ActivityProjectedPage?> PageAsync(IReadOnlySet<Guid> accountIds, ActivityFilter filter, int page, int pageSize,
         CancellationToken ct) => Task.FromResult<ActivityProjectedPage?>(null);
+
+    public Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct) => Task.FromResult<ActivityResultFacts?>(null);
+
+    public Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds,
+        IReadOnlySet<Guid> allocatedFillIds, CancellationToken ct) => Task.FromResult<IReadOnlyList<ActivityClosedOperation>?>(null);
 }
+
+/// <summary>
+/// Issue #183: one account's closed and incomplete operations in an Overview period: <see cref="Incomplete"/> operations,
+/// closed ones whose exit or net result is <see cref="Unknown"/>, closed ones with a known result (<see cref="Known"/>, summed
+/// exactly in <see cref="KnownNetUsd"/>, null when there are none) and known ones left out for known missing executions.
+/// </summary>
+public sealed record ActivityAccountResult(Guid AccountId, int Incomplete, int Unknown, int Known, int Missing, string? KnownNetUsd);
+
+/// <summary>
+/// Issue #183: what Overview reads besides the workspace's accounts: the latest snapshots, the Activity coverage and funding
+/// coverage of the scoped enabled accounts, their retained fill counts, and each account's period results (an account
+/// without a closed or incomplete operation in the period has none).
+/// </summary>
+public sealed record ActivityResultFacts(IReadOnlyList<AccountSnapshot> Snapshots, IReadOnlyList<ActivityCoverageDto> Coverage,
+    IReadOnlyList<AccountFundingState> FundingStates, IReadOnlyDictionary<Guid, int> FillCounts,
+    IReadOnlyDictionary<Guid, ActivityAccountResult> Results);
+
+/// <summary>
+/// Issue #183: a closed operation as the sizing fallback and Review read it: the list row with its exact entry notional, and
+/// whether it holds an execution of an order with known missing executions or an allocated fill.
+/// </summary>
+public sealed record ActivityClosedOperation(ActivityOperationDto Operation, bool MissingExecutions, bool Allocated);
 
 /// <summary>
 /// Issue #108: one read model page, as <see cref="ActivityService.PageAsync"/> builds it from the aggregate: the clamped page,

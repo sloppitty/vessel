@@ -191,6 +191,19 @@ public sealed class ActivityService(IActivityStore store, IWorkspaceStore worksp
         return await summaries.ReadAsync(accountId, tradingMode, ct, accountIds);
     }
 
+    /// <summary>
+    /// Issue #183: Overview's real-mode result inputs from the read model, or null when it cannot answer (no read model, or
+    /// writes kept racing); the caller then aggregates in memory.
+    /// </summary>
+    internal Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct) => accountIds.Count == 0 ? Task.FromResult<ActivityResultFacts?>(null) : pages.ResultsAsync(accountIds, asOf, from, ct);
+
+    /// <summary>Issue #183: the real closed operations the sizing fallback and Review score, from the read model, or null.</summary>
+    internal Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds,
+        IReadOnlySet<Guid> allocatedFillIds, CancellationToken ct) => accountIds is { Count: 0 }
+        ? Task.FromResult<IReadOnlyList<ActivityClosedOperation>?>([])
+        : pages.ClosedOperationsAsync(accountIds, allocatedFillIds, ct);
+
     public static ActivitySummaries Aggregate(ActivityFacts facts, TradingMode tradingMode, Guid? accountId = null,
         IReadOnlySet<Guid>? accountIds = null, IVenueRegistry? venues = null)
     {
