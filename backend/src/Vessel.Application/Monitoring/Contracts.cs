@@ -218,6 +218,8 @@ public interface IMonitorStore
     Task AddAsync(AccountHistoryGap gap, CancellationToken ct);
     /// <summary>Whether any gap of the account is still open, unsaved changes in this unit included.</summary>
     Task<bool> HasOpenGapAsync(Guid accountId, CancellationToken ct);
+    /// <summary>#184: when the account's newest omission marker was first recorded; null when it has none.</summary>
+    Task<DateTimeOffset?> NewestOmissionAtAsync(Guid accountId, CancellationToken ct);
     Task<T> LockedAsync<T>(Guid accountId, Func<Account, MonitorAccount, Task<T>> action, CancellationToken ct);
     Task<IReadOnlyList<MonitorLease>> ClaimDueAsync(string workerId, DateTimeOffset now, int limit, CancellationToken ct);
     /// <param name="protectionOnly">Phase 2, item 6: claim only protection work, leaving a scheduled read for kept history alone.</param>

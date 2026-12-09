@@ -154,6 +154,8 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
         clock.Advance(TimeSpan.FromMinutes(1));
         await MonitorTestPaths.RefreshAsync(db, owner, venues, account.Id, time: clock);
 
+        // Both refreshes start a window at the seeded watermark; only the capped one falls back to the full read.
+        Assert.Equal(["userFillsByTime", "userFillsByTime", "userFills"], handler.FillReads);
         db.ChangeTracker.Clear();
         Assert.True((await db.Set<MonitorAccount>().SingleAsync()).HasHistoryGap);
         var coverage = await db.FillCoverage.SingleAsync(c => c.Truncated == true);
@@ -188,11 +190,13 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
     {
         public bool MetadataAvailable { get; set; } = metadataAvailable;
         public bool Capped { get; set; }
+        public List<string> FillReads { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
             var type = body.RootElement.GetProperty("type").GetString();
+            if (type is "userFills" or "userFillsByTime") FillReads.Add(type);
             if (!MetadataAvailable && type == "allPerpMetas")
                 return new(System.Net.HttpStatusCode.ServiceUnavailable);
             return Json(type switch
@@ -202,7 +206,8 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
                 "perpDexs" => """[null,{"name":"xyz","fullName":"XYZ"}]""",
                 "perpConciseAnnotations" => "[]",
                 "clearinghouseState" => Mutate(State, n => n["assetPositions"] = new JsonArray()),
-                "userFills" when Capped => "[" + string.Join(",", Enumerable.Range(0, 2000).Select(i =>
+                // #184: a window read that starts before the capped fills reaches the same bound, so it falls back to userFills.
+                "userFills" or "userFillsByTime" when Capped => "[" + string.Join(",", Enumerable.Range(0, 2000).Select(i =>
                     Mutate(Fill, n => { n["tid"] = 2000 + i; n["time"] = StateTime - 60_000 - i; }))) + "]",
                 "userFills" or "userFillsByTime" =>
                     $"[{Fill},{Mutate(Fill, n => { n["coin"] = "xyz:GOLD"; n["tid"] = 42; n["oid"] = 43; })}]",

@@ -129,7 +129,23 @@ Not started.
 
 ### #184 Incremental venue refresh
 
-Not started.
+In review: branch `arch/184-incremental-venue-refresh` (PR linked in trk #184). Checks and Refreshes read fills from the
+continuity boundary minus `Vessel:Monitor:FillReadOverlap` (default 10 minutes, 10 minutes to 30 days) through a new
+`IPerpetualVenueReader.ReadAsync(account, fillsFromUtc, ct)` overload: Hyperliquid `userFillsByTime`, RISEx one
+`start_time` page, Lighter paging that stops once newest-first trades reach before the start. The monitor asks for the
+full window on a first import, while a gap is open and right after a new omission marker. A window at the venue's bound
+falls back to the unchanged full read, with the same truncation, boundary, notice and markers. Account reads keep the
+60-second catalogue and reload it once only when a position or fill names an unlisted market; Hyperliquid `spotMeta`
+is cached for 5 minutes. Order, funding and fill-history reads still force a catalogue reload. Details in
+[venue-registry.md](venue-registry.md#incremental-refresh-184-december-9-2026).
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: non-incremental Release build 0 warnings, 0 errors; Unit 962
+passed; UseCases 738 passed, 1 skipped; Venues 1099 passed, 5 skipped (idle window request counts and parameters,
+fallback equal to the full read, catalogue kept when known and reloaded on an unlisted market for all three venues,
+shared `spotMeta`); Api 428 passed; Integration 1614 passed, 2 skipped (S3), including `MonitorIncrementalRefreshTests`
+(first import full, windows from the newest stored fill minus 10 minutes, overlap re-reads stored once, a window past
+the bound falls back and its gap keeps later reads full, one full read after a new omission). The builder continuity
+fixture now answers a capped window like the venue would. Upgrade step: none (no migration).
 
 ### #185 Shared per-venue request budget
 

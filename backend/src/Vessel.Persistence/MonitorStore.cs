@@ -235,6 +235,9 @@ public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, ISer
         return await db.HistoryGaps.AnyAsync(g => g.AccountId == accountId && g.ClosedAtUtc == null, ct);
     }
 
+    public Task<DateTimeOffset?> NewestOmissionAtAsync(Guid accountId, CancellationToken ct) =>
+        db.ExecutionOmissions.Where(m => m.AccountId == accountId).MaxAsync(m => (DateTimeOffset?)m.FirstSeenAtUtc, ct);
+
     public async Task<bool> ProtectionEligibleAsync(Guid accountId, DateTimeOffset now, CancellationToken ct)
     {
         var cutoff = now - settings.WatchLifetime;

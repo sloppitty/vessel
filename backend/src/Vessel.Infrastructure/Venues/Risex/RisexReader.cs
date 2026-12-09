@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Vessel.Application.MarketData;
 using Vessel.Application.Venues;
+using Vessel.Domain.Accounts;
 using Vessel.Domain.Workspace;
 using Vessel.Infrastructure.Venues.Common;
 
@@ -80,12 +81,13 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
     [GeneratedRegex(@"^(?<asset>[A-Za-z0-9]{1,24})/USDC(?<retired> \[deprecated-\d{1,20}\])?$")]
     private static partial Regex MarketName();
 
-    private Task<RisexCatalogue> CatalogueAsync(CancellationToken ct, bool refresh = false) => catalogueCache.GetAsync(token =>
+    /// <param name="loaded">Called when this call starts the catalogue read, so the catalogue is as new as the read.</param>
+    private Task<RisexCatalogue> CatalogueAsync(CancellationToken ct, bool refresh = false, Action? loaded = null) => catalogueCache.GetAsync(token =>
         Http.ReadBoundedAsync(async bounded =>
         {
             using var document = await GetAsync("/v1/markets", bounded);
             return ReadCatalogue(Data(document));
-        }, token), ct, refresh);
+        }, token), ct, refresh, loaded);
 
     internal static RisexCatalogue ReadCatalogue(JsonElement data)
     {
@@ -131,49 +133,123 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
 
     private static string Address(string? publicAddress) => EvmAddress.Require(publicAddress).ToLowerInvariant();
 
-    public Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken)
+    public Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken) =>
+        ReadAsync(sourceId, null, cancellationToken);
+
+    public Task<PerpetualVenueReadResult> ReadAsync(Account account, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken) =>
+        ReadAsync(account.SourceId ?? throw new VenueReadException("Account source is unavailable."), fillsFromUtc, cancellationToken);
+
+    private Task<PerpetualVenueReadResult> ReadAsync(string sourceId, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken)
     {
         var address = Address(sourceId);
         var latest = timeProvider.GetUtcNow().AddMinutes(5);
         return Http.ReadBoundedAsync(async token =>
         {
-            // Imports must recognize markets listed since the public catalogue was cached.
-            var catalogue = await CatalogueAsync(token, refresh: true);
+            // #184: the cached catalogue, reloaded below only when this read names a market it does not list.
+            var loaded = false;
+            var catalogue = await CatalogueAsync(token, loaded: () => loaded = true);
             using var portfolio = await GetAsync($"/v1/portfolio/details?account={address}", token);
-            var snapshot = ReadSnapshot(Data(portfolio), catalogue, timeProvider.GetUtcNow(), out var positionsComplete);
-            var fills = new List<VenueFill>();
-            var omitted = new HashSet<(string Market, string Trade)>();
-            // Phase 2, item 7: the markers of every row left out, unrecognized markets and empty P&L (D-22) alike.
-            var omissions = new Dictionary<(string, string), VenueOmission>();
-            var fillCoverage = new RawFillReadCoverage();
-            var hasNextPage = false;
+            var observedAt = timeProvider.GetUtcNow();
             // Phase 2, item 14a (F-13): every page shares one end cut taken before the first, so a trade arriving between
             // pages cannot shift page 2. Later trades are read by the next refresh, whose cut overlaps this one's window.
-            var cut = snapshot.ObservedAtUtc.ToUnixTimeMilliseconds() * 1_000_000;
-            for (var page = 1; page <= MaxFillPages; page++)
+            var cut = observedAt.ToUnixTimeMilliseconds() * 1_000_000;
+            var (pages, hasNextPage) = await TradePagesAsync(address, cut, fillsFromUtc, token);
+            try
             {
-                using var history = await GetAsync($"/v1/trade-history?account={address}&end_time={cut}&limit={PageSize}&page={page}", token);
-                var data = Data(history);
-                var pageOmissions = new List<VenueOmission>();
-                fills.AddRange(ReadFills(data, catalogue, latest, omitted, cut, pageOmissions));
-                foreach (var left in pageOmissions) omissions.TryAdd((left.Kind, left.SourceId), left);
-                fillCoverage.Observe(Json.Property(data, "trades"), row => Nanoseconds(Json.Property(row, "time"), latest));
-                hasNextPage = Json.Boolean(Json.Property(data, "has_next_page"));
-                if (!hasNextPage) break;
+                if (!loaded && (NamesUnknownMarket(OpenPositionMarkets(Data(portfolio)), catalogue) ||
+                    pages.Any(page => NamesUnknownMarket(TradeMarkets(Data(page)), catalogue))))
+                    catalogue = await CatalogueAsync(token, refresh: true);
+                var snapshot = ReadSnapshot(Data(portfolio), catalogue, observedAt, out var positionsComplete);
+                var fills = new List<VenueFill>();
+                var omitted = new HashSet<(string Market, string Trade)>();
+                // Phase 2, item 7: the markers of every row left out, unrecognized markets and empty P&L (D-22) alike.
+                var omissions = new Dictionary<(string, string), VenueOmission>();
+                var fillCoverage = new RawFillReadCoverage();
+                foreach (var page in pages)
+                {
+                    var data = Data(page);
+                    var pageOmissions = new List<VenueOmission>();
+                    fills.AddRange(ReadFills(data, catalogue, latest, omitted, cut, pageOmissions));
+                    foreach (var left in pageOmissions) omissions.TryAdd((left.Kind, left.SourceId), left);
+                    fillCoverage.Observe(Json.Property(data, "trades"), row => Nanoseconds(Json.Property(row, "time"), latest));
+                }
+                return new PerpetualVenueReadResult(snapshot,
+                    catalogue.Markets.Where(m => m.Active).Select(m => m.Instrument).ToList(),
+                    // Identical copies across pages collapse; a changed copy is kept for the store to record as a conflict (14c).
+                    fills.Distinct().OrderByDescending(f => f.OccurredAtUtc).ToList(),
+                    OmissionNotice(omitted.Count, Count(omissions.Values, ExecutionOmission.MissingPnl), Count(omissions.Values, ExecutionOmission.Fee),
+                        Count(omissions.Values, ExecutionOmission.UnrecognizedRow)) is { } omission ? HistoryNotice + " " + omission : HistoryNotice,
+                    PositionsComplete: positionsComplete,
+                    // An incremental window is one page below the page size with no next page (TradePagesAsync): not truncated.
+                    FillHistoryTruncated: hasNextPage || fillCoverage.Count == MaxFillPages * PageSize,
+                    OldestRawFillAtUtc: fillCoverage.OldestAtUtc,
+                    OmittedExecutions: omitted.Count + omissions.Values.Count(o => o.Kind != ExecutionOmission.UnrecognizedMarket))
+                { Omissions = omissions.Values.ToList() };
             }
-            return new PerpetualVenueReadResult(snapshot,
-                catalogue.Markets.Where(m => m.Active).Select(m => m.Instrument).ToList(),
-                // Identical copies across pages collapse; a changed copy is kept for the store to record as a conflict (14c).
-                fills.Distinct().OrderByDescending(f => f.OccurredAtUtc).ToList(),
-                OmissionNotice(omitted.Count, Count(omissions.Values, ExecutionOmission.MissingPnl), Count(omissions.Values, ExecutionOmission.Fee),
-                    Count(omissions.Values, ExecutionOmission.UnrecognizedRow)) is { } omission ? HistoryNotice + " " + omission : HistoryNotice,
-                PositionsComplete: positionsComplete,
-                FillHistoryTruncated: hasNextPage || fillCoverage.Count == MaxFillPages * PageSize,
-                OldestRawFillAtUtc: fillCoverage.OldestAtUtc,
-                OmittedExecutions: omitted.Count + omissions.Values.Count(o => o.Kind != ExecutionOmission.UnrecognizedMarket))
-            { Omissions = omissions.Values.ToList() };
+            finally
+            {
+                foreach (var page in pages) page.Dispose();
+            }
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// The trade-history pages of one read, all cut at <paramref name="cut"/>. #184: with a start, one page from it; when
+    /// that page holds the whole window (no next page, below the page size) it is the read. Otherwise the newest-window
+    /// read of up to <see cref="MaxFillPages"/> pages replaces it, with the same truncation rule as a read without a start.
+    /// </summary>
+    private async Task<(List<JsonDocument> Pages, bool HasNextPage)> TradePagesAsync(string address, long cut, DateTimeOffset? fromUtc,
+        CancellationToken token)
+    {
+        var pages = new List<JsonDocument>();
+        try
+        {
+            if (fromUtc is { } from)
+            {
+                var start = Math.Max(0, from.ToUnixTimeMilliseconds()) * 1_000_000;
+                var window = await GetAsync($"/v1/trade-history?account={address}&start_time={start}&end_time={cut}&limit={PageSize}&page=1", token);
+                pages.Add(window);
+                var data = Data(window);
+                if (!Json.Boolean(Json.Property(data, "has_next_page")) && Json.Array(Json.Property(data, "trades")).GetArrayLength() < PageSize)
+                    return (pages, false);
+                window.Dispose();
+                pages.Clear();
+            }
+            var hasNextPage = false;
+            for (var page = 1; page <= MaxFillPages; page++)
+            {
+                var history = await GetAsync($"/v1/trade-history?account={address}&end_time={cut}&limit={PageSize}&page={page}", token);
+                pages.Add(history);
+                hasNextPage = Json.Boolean(Json.Property(Data(history), "has_next_page"));
+                if (!hasNextPage) break;
+            }
+            return (pages, hasNextPage);
+        }
+        catch
+        {
+            foreach (var page in pages) page.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>#184: whether any of the market IDs is one the catalogue neither lists nor proves out of scope. Malformed rows are left to the parser.</summary>
+    private static bool NamesUnknownMarket(IEnumerable<JsonElement> ids, RisexCatalogue catalogue) =>
+        ids.Any(id => id.ValueKind == JsonValueKind.String && id.GetString() is { } market &&
+            catalogue.ById(market) is null && !catalogue.OutOfScope(market));
+
+    /// <summary>Market IDs of nonzero positions; portfolio details lists every market, most at size "0".</summary>
+    private static IEnumerable<JsonElement> OpenPositionMarkets(JsonElement data) =>
+        Rows(data, "positions").Where(row => !(row.TryGetProperty("size", out var size) && size.ValueKind == JsonValueKind.String &&
+                decimal.TryParse(size.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var value) && value == 0))
+            .Select(row => row.TryGetProperty("market_id", out var id) ? id : default);
+
+    private static IEnumerable<JsonElement> TradeMarkets(JsonElement data) =>
+        Rows(data, "trades").Select(row => row.TryGetProperty("market_id", out var id) ? id : default);
+
+    private static IEnumerable<JsonElement> Rows(JsonElement data, string name) =>
+        data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Where(row => row.ValueKind == JsonValueKind.Object)
+            : [];
 
     /// <summary>Signed sizes and decimal strings from portfolio details. RISEx reports no withdrawable amount, so it stays unknown.</summary>
     internal static VenueSnapshot ReadSnapshot(JsonElement data, RisexCatalogue catalogue, DateTimeOffset observedAt)
@@ -564,5 +640,5 @@ public sealed class RisexCatalogueCache(TimeProvider time)
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);
     private readonly BoundedMarketDataCache<RisexReader.RisexCatalogue> entries = new(time, 1, 1, _ => 1);
     internal Task<RisexReader.RisexCatalogue> GetAsync(Func<CancellationToken, Task<RisexReader.RisexCatalogue>> load,
-        CancellationToken ct, bool refresh = false) => entries.GetAsync("markets", load, _ => Lifetime, ct, refresh);
+        CancellationToken ct, bool refresh = false, Action? loaded = null) => entries.GetAsync("markets", load, _ => Lifetime, ct, refresh, loaded);
 }

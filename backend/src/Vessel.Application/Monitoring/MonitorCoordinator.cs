@@ -245,7 +245,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 !await credentials.IsUsableAsync(capture.Account, ct))
                 return await FailAsync(lease, capture, true, "A usable read-only credential is required. Update it to resume monitoring.", ct);
             var reader = venues.Reader(capture.Account.VenueId) ?? throw new VenueReadException("Reader unavailable.");
-            var sync = await reader.ReadAsync(capture.Account, ct);
+            var sync = await reader.ReadAsync(capture.Account, await FillsFromAsync(before, capture, ct), ct);
             if (!sync.Fills.All(VenueFactChecks.Valid))
                 throw new VenueReadException("Invalid execution facts.");
             if (refresh)
@@ -802,6 +802,22 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     /// </summary>
     private static DateTimeOffset? ContinuityBoundary(DateTimeOffset? watermark, DateTimeOffset? retained) =>
         watermark is null || retained > watermark ? retained : watermark;
+
+    /// <summary>
+    /// #184: where an incremental fill read may start: the continuity boundary minus <see cref="MonitorOptions.FillReadOverlap"/>.
+    /// Null, a full newest-window read, for a first import, while a history gap is open, and right after an import recorded
+    /// a new omission marker, so a full window reads that row again. The boundary only moves forward before the import
+    /// applies, so the start stays at or before the boundary that import's continuity is judged against.
+    /// </summary>
+    private async Task<DateTimeOffset?> FillsFromAsync(MonitorAccount row, MonitorCapture capture, CancellationToken ct)
+    {
+        if (row.HasHistoryGap || ContinuityBoundary(row.NewestFillAtUtc, capture.NewestRetainedFillAtUtc) is not { } boundary)
+            return null;
+        if (await store.NewestOmissionAtAsync(capture.Account.Id, ct) is { } omission &&
+            (row.LastObservationAtUtc is null || omission >= row.LastObservationAtUtc))
+            return null;
+        return boundary - options.FillReadOverlap;
+    }
 
     /// <summary>
     /// A capped read whose oldest raw fill is newer than the boundary, or unknown, may have skipped executions. A first

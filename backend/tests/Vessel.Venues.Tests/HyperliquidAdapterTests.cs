@@ -489,7 +489,8 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             TestCollaborators.Hyperliquid(client, clock).ReadAsync(Address, CancellationToken.None));
         Assert.Equal("Hyperliquid read timed out.", exception.Message);
         Assert.Equal(6, handler.Requests.Count);
-        Assert.Equal(2, clock.TimerCount); // Account deadline plus independent shared metadata deadline.
+        // Account deadline plus the independent shared catalogue and spot metadata deadlines (#184).
+        Assert.Equal(3, clock.TimerCount);
         Assert.Equal(TimeSpan.FromSeconds(20), clock.Deadline);
     }
 
@@ -562,19 +563,89 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         return await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task Account_reads_refresh_a_cached_catalogue_so_new_listings_are_not_filtered()
+    private static string Type(string body)
     {
-        var responses = new[] { Meta, Meta, State, $"[{Fill}]", "\"default\"", SpotMeta, "{\"balances\":[]}" };
+        using var payload = JsonDocument.Parse(body);
+        return payload.RootElement.GetProperty("type").GetString()!;
+    }
+
+    [Fact]
+    public async Task Account_read_keeps_a_cached_catalogue_that_lists_every_contract_it_names()
+    {
+        // #184: no unknown primary contract (spot and builder names are not primary), so no metadata reload.
+        var state = Mutate(State, node => node["assetPositions"]!.AsArray().RemoveAt(5));
+        var responses = new[] { Meta, state, $"[{Fill}]", "\"default\"", SpotMeta, "{\"balances\":[]}" };
         using var handler = new FixtureHandler((index, _) => Task.FromResult(Json(responses[index])));
         using var client = Client(handler);
         var clock = new TestClock();
         var cache = new HyperliquidCatalogueCache(clock);
         await new HyperliquidPerpetualReader(client, clock, cache).ReadInstrumentsAsync(CancellationToken.None);
+        var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        Assert.Equal(["meta", "clearinghouseState", "userFills", "userAbstraction", "spotMeta", "spotClearinghouseState"],
+            handler.Requests.Select(r => Type(r.Body)));
+        Assert.Single(result.Fills);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Account_read_reloads_a_cached_catalogue_once_when_it_names_an_unlisted_contract(bool position)
+    {
+        // BTC was not listed when the cache was filled; the read names it, so the catalogue is reloaded before parsing.
+        const string old = """{"universe":[{"name":"ETH","szDecimals":4,"maxLeverage":20}]}""";
+        var state = Mutate(State, node =>
+        {
+            var rows = node["assetPositions"]!.AsArray();
+            rows.RemoveAt(5);
+            if (!position) rows.RemoveAt(0);
+        });
+        var fills = position ? "[]" : $"[{Fill}]";
+        var responses = new[] { old, state, fills, Meta, "\"default\"", SpotMeta, "{\"balances\":[]}" };
+        using var handler = new FixtureHandler((index, _) => Task.FromResult(Json(responses[index])));
+        using var client = Client(handler);
+        var clock = new TestClock();
+        var cache = new HyperliquidCatalogueCache(clock);
+        await new HyperliquidPerpetualReader(client, clock, cache).ReadInstrumentsAsync(CancellationToken.None);
+        var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        Assert.Equal(["meta", "clearinghouseState", "userFills", "meta", "userAbstraction", "spotMeta", "spotClearinghouseState"],
+            handler.Requests.Select(r => Type(r.Body)));
+        Assert.Equal(0, result.OmittedExecutions);
+        if (position) Assert.Equal("BTC", Assert.Single(result.Snapshot.Positions).ContractId);
+        else Assert.Equal("BTC", Assert.Single(result.Fills).ContractId);
+    }
+
+    [Fact]
+    public async Task Account_read_with_a_fresh_catalogue_does_not_reload_it_for_an_unlisted_contract()
+    {
+        // The default state names UNKNOWN; the catalogue was read by this very read, so a reload would add nothing.
+        using var handler = Fixtures(Meta, State, $"[{Fill}]");
+        using var client = Client(handler);
+        var result = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        Assert.Single(handler.Requests, r => Type(r.Body) == "meta");
+        Assert.False(result.PositionsComplete);
+    }
+
+    [Fact]
+    public async Task Spot_metadata_is_shared_across_account_reads_until_it_expires()
+    {
+        var clock = new TestClock();
+        var cache = new HyperliquidCatalogueCache(clock);
+        var state = Mutate(State, node => node["assetPositions"]!.AsArray().RemoveAt(5));
+        var queue = new Queue<string>();
+        using var routed = new FixtureHandler((index, _) => Task.FromResult(Json(queue.Dequeue())));
+        using var client = Client(routed);
+        foreach (var body in new[] { Meta, state, "[]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) queue.Enqueue(body);
         await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
-        Assert.Equal(7, handler.Requests.Count);
-        using var payload = JsonDocument.Parse(handler.Requests[1].Body);
-        Assert.Equal("meta", payload.RootElement.GetProperty("type").GetString());
+        foreach (var body in new[] { state, "[]", "\"default\"", "{\"balances\":[]}" }) queue.Enqueue(body);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        Assert.Single(routed.Requests, r => Type(r.Body) == "spotMeta");
+        Assert.Single(routed.Requests, r => Type(r.Body) == "meta");
+        foreach (var body in new[] { Meta, state, "[]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) queue.Enqueue(body);
+        clock.Advance(HyperliquidCatalogueCache.StablecoinLifetime);
+        await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        Assert.Equal(2, routed.Requests.Count(r => Type(r.Body) == "spotMeta"));
+        Assert.Empty(queue);
     }
 
     private sealed class StreamingContent(Stream stream) : HttpContent

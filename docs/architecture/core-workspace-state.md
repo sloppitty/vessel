@@ -67,7 +67,7 @@ Two Sol workers handled separate core and Hyperliquid scopes. The orchestrator h
 - Safe Problem Details and working read-after-create resource locations.
 - Provider failure preserves previous successful data.
 
-The reader uses fixed `/info` requests for primary perpetual `meta`, `clearinghouseState` and unaggregated `userFills`. It requires only a public address. One 20-second deadline, bounded bodies/depth, exact numeric checks and safe errors apply. There is no signing or order placement.
+The reader uses fixed `/info` requests for primary perpetual `meta`, `clearinghouseState` and unaggregated `userFills` (or, since #184, `userFillsByTime` from the newest stored fill minus the overlap when the monitor passes a start; see [venue-registry.md](venue-registry.md#incremental-refresh-184-december-9-2026)). It requires only a public address. One 20-second deadline, bounded bodies/depth, exact numeric checks and safe errors apply. There is no signing or order placement.
 
 ## Explicit limits
 

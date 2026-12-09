@@ -30,6 +30,7 @@ internal sealed class MonitorWorkerOnline(IMonitorStore inner, TimeProvider cloc
     public Task<bool> ProtectionEligibleAsync(Guid accountId, DateTimeOffset now, CancellationToken ct) =>
         inner.ProtectionEligibleAsync(accountId, now, ct);
     public Task RecordCoverageAsync(FillCoverageRecord record, CancellationToken ct) => inner.RecordCoverageAsync(record, ct);
+    public Task<DateTimeOffset?> NewestOmissionAtAsync(Guid accountId, CancellationToken ct) => inner.NewestOmissionAtAsync(accountId, ct);
     public Task<HistoryBackfill?> ActiveBackfillAsync(Guid accountId, CancellationToken ct) => inner.ActiveBackfillAsync(accountId, ct);
 
     public Task<MonitorLease?> ClaimBackfillAsync(Guid accountId, string workerId, DateTimeOffset now, CancellationToken ct) =>

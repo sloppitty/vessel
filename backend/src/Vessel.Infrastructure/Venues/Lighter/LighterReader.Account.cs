@@ -42,24 +42,39 @@ public sealed partial class LighterReader
     }
 
     public async Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken) =>
-        (await ReadCoreAsync(Index(sourceId, venue), null, cancellationToken)).Result;
+        (await ReadCoreAsync(Index(sourceId, venue), null, null, cancellationToken)).Result;
 
-    public async Task<PerpetualVenueReadResult> ReadAsync(Account account, CancellationToken cancellationToken)
+    public Task<PerpetualVenueReadResult> ReadAsync(Account account, CancellationToken cancellationToken) =>
+        ReadAsync(account, null, cancellationToken);
+
+    public async Task<PerpetualVenueReadResult> ReadAsync(Account account, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken)
     {
         var source = Source(account);
         var attempt = await credentials.ReadAttemptAsync(account.Id, cancellationToken);
-        var (result, refused) = await ReadCoreAsync(source, attempt?.Token, cancellationToken);
+        var (result, refused) = await ReadCoreAsync(source, attempt?.Token, fillsFromUtc, cancellationToken);
         // The account lock is reacquired after network I/O. A replacement cannot be marked by this attempt.
         if (refused && attempt is not null) await credentials.MarkRefusedAsync(account.Id, attempt.Revision, cancellationToken);
         return result;
     }
 
-    private Task<(PerpetualVenueReadResult Result, bool CredentialRefused)> ReadCoreAsync(string source, string? credential, CancellationToken cancellationToken) =>
+    /// <param name="fillsFromUtc">
+    /// #184: with a start, paging stops once the trades, newest first, reach back before it; the page limit and its notice
+    /// apply as without one. A read that cannot show its trades run newest first pages as without a start.
+    /// </param>
+    private Task<(PerpetualVenueReadResult Result, bool CredentialRefused)> ReadCoreAsync(string source, string? credential,
+        DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken) =>
         BoundedAsync(async ct =>
         {
             var refused = false;
-            var catalogue = await CatalogueAsync(ct, refresh: true);
+            // #184: the cached catalogue, reloaded once only when this read names a market it does not list.
+            var loaded = false;
+            var catalogue = await CatalogueAsync(ct, loaded: () => loaded = true);
             using var account = await AccountAsync(source, ct);
+            if (!loaded && NamesUnknownMarket(OpenPositionMarkets(account.RootElement), catalogue))
+            {
+                catalogue = await CatalogueAsync(ct, refresh: true);
+                loaded = true;
+            }
             var snapshot = ReadSnapshot(account.RootElement.GetProperty("accounts")[0], catalogue, timeProvider.GetUtcNow());
             // The index query validates exactly one matching account. Require the documented pagination
             // markers as well; missing markers or a local cap cannot establish a complete position list.
@@ -106,6 +121,10 @@ public sealed partial class LighterReader
             var omissions = new Dictionary<(string, string), VenueOmission>();
             var forced = new Dictionary<string, VenueForcedEvent>(StringComparer.Ordinal);
             string? cursor = null;
+            // #184: whether every row read so far ran newest first, the oldest of them, and whether paging stopped at the start.
+            var newestFirst = true;
+            long? oldest = null;
+            var windowRead = false;
             if (fillsAllowed)
                 // Each exchange's budget respects its trades weight (Robinhood's is three times mainnet's).
                 for (var page = 0; page < venue.TradePages; page++)
@@ -136,7 +155,13 @@ public sealed partial class LighterReader
                     }
                     using (trades)
                     {
+                        if (!loaded && NamesUnknownMarket(TradeMarkets(trades.RootElement), catalogue))
+                        {
+                            catalogue = await CatalogueAsync(ct, refresh: true);
+                            loaded = true;
+                        }
                         var latest = timeProvider.GetUtcNow().AddMinutes(5);
+                        newestFirst = newestFirst && NewestFirst(trades.RootElement, latest.ToUnixTimeMilliseconds(), ref oldest);
                         var result = ReadFills(trades.RootElement, catalogue, source, latest, feeFreeTier);
                         fillCoverage.Observe(Rows(json, trades.RootElement, "trades", PageSize),
                             row => json.Timestamp(json.Property(row, "timestamp"), latest.ToUnixTimeMilliseconds()));
@@ -150,8 +175,15 @@ public sealed partial class LighterReader
                     }
                     if (cursor is null) break;
                     if (!cursors.Add(cursor)) throw json.Invalid();
+                    // Every trade from the start on has been read; the rest are older. The read stays truncated, since a page
+                    // remains, and reaches back past the start, so it leaves no gap.
+                    if (fillsFromUtc is { } from && newestFirst && oldest < from.ToUnixTimeMilliseconds())
+                    {
+                        windowRead = true;
+                        break;
+                    }
                 }
-            if (cursor is not null) notices.Add(venue.PageLimitNotice);
+            if (cursor is not null && !windowRead) notices.Add(venue.PageLimitNotice);
             // Issue #118: counted from the deduplicated markers, so a trade on two overlapping pages counts once. Every
             // in-scope omission has a marker; a count above the markers would leave every contract gapped (#94).
             int Omitted(string kind, string? reason = null) =>
@@ -172,6 +204,44 @@ public sealed partial class LighterReader
                 OmittedExecutions: missingPnl + fees + liquidations + deleverages + settlements + unrecognized)
             { Omissions = omissions.Values.ToList(), ForcedEvents = forced.Values.ToList() }, refused);
         }, cancellationToken);
+
+    /// <summary>
+    /// #184: whether a page's rows, after those already read, run newest first, moving <paramref name="oldest"/> to its
+    /// last row. A row without a valid time leaves the order unknown. Out-of-scope rows count too: paging spans all of them.
+    /// </summary>
+    private bool NewestFirst(JsonElement root, long latest, ref long? oldest)
+    {
+        if (!root.TryGetProperty("trades", out var rows) || rows.ValueKind != JsonValueKind.Array) return false;
+        foreach (var row in rows.EnumerateArray())
+        {
+            long at;
+            try { at = json.Timestamp(json.Property(row, "timestamp"), latest).ToUnixTimeMilliseconds(); }
+            catch (VenueReadException) { return false; }
+            if (at > oldest) return false;
+            oldest = at;
+        }
+        return true;
+    }
+
+    /// <summary>#184: whether any market ID is one the catalogue neither lists nor knows as spot. Malformed rows are left to the parser.</summary>
+    private static bool NamesUnknownMarket(IEnumerable<JsonElement> ids, Catalogue catalogue) =>
+        ids.Any(id => (id.ValueKind == JsonValueKind.Number ? id.GetRawText() : id.ValueKind == JsonValueKind.String ? id.GetString() : null)
+            is { } market && catalogue.ById(market) is null && !catalogue.SpotIds.Contains(market));
+
+    /// <summary>Market IDs of the account's positions that are not reported as zero.</summary>
+    private static IEnumerable<JsonElement> OpenPositionMarkets(JsonElement root) =>
+        root.TryGetProperty("accounts", out var accounts) && accounts.ValueKind == JsonValueKind.Array && accounts.GetArrayLength() > 0 &&
+        accounts[0].ValueKind == JsonValueKind.Object && accounts[0].TryGetProperty("positions", out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Where(row => row.ValueKind == JsonValueKind.Object && !(row.TryGetProperty("position", out var size) &&
+                    size.ValueKind == JsonValueKind.String && decimal.TryParse(size.GetString(), System.Globalization.NumberStyles.Number,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value) && value == 0))
+                .Select(row => row.TryGetProperty("market_id", out var id) ? id : default)
+            : [];
+
+    private static IEnumerable<JsonElement> TradeMarkets(JsonElement root) =>
+        root.TryGetProperty("trades", out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Select(row => row.ValueKind == JsonValueKind.Object && row.TryGetProperty("market_id", out var id) ? id : default)
+            : [];
 
     internal static VenueSnapshot ReadSnapshot(JsonElement account, Catalogue catalogue, DateTimeOffset observed)
     {

@@ -41,6 +41,34 @@ Without it, the monitor:
 
 The browser reads the same flag (`capabilities.currentOrderBook`, optional; `Venues.readsCurrentBook` is false only when an order-reading venue states false) and says that those checks do not run there. Exit and entry watches are unchanged: a reported terminal order still ends a watch, and absence still needs a complete current read. See the [monitor plan](play-monitor-plan.md#stop-coverage).
 
+## Incremental refresh (#184, December 9, 2026)
+
+`IPerpetualVenueReader.ReadAsync(account, fillsFromUtc, ct)` is the monitor's account read (Check and Refresh). The
+monitor passes the continuity boundary (the newer of its fill watermark and the newest retained fill) minus
+`Vessel:Monitor:FillReadOverlap` (default ten minutes, validated from ten minutes to thirty days, wider than the
+adapters' five-minute future-time allowance). It passes null, the full newest-window read, for a first import, while a
+history gap is open, and for the read right after an import recorded a new omission marker. The default implementation
+ignores the start, so an adapter without a time-window read keeps its full read.
+
+| Venue | With a start | Falls back to the full read |
+| --- | --- | --- |
+| Hyperliquid | `userFillsByTime` from the start to now | when the window returns 2,000 rows; `userFills` is then read and judged as before |
+| RISEx | one `/v1/trade-history` page with `start_time` and the usual `end_time` cut | when that page has a next page or 1,000 rows; the two newest-window pages are then read without `start_time` |
+| Lighter | trade pages (newest first) stop once a page reaches back before the start | when the rows cannot be shown to run newest first, or the start is not reached within the page budget |
+
+A window read below its bound reports `FillHistoryTruncated` false and its oldest raw row, so the existing continuity
+rule records coverage from the boundary and never a gap. Lighter's early stop leaves a page unread, so it stays
+truncated, but its oldest row is before the start and the boundary, so no gap is recorded; it adds no page-limit notice.
+A fallback returns exactly the full read: the same truncation, boundary, history notice and omission markers. Fills the
+window re-reads inside the overlap are deduplicated by the store's fill identity, as on any repeated read.
+
+The account read also keeps the shared catalogue cache (60 seconds) instead of forcing a reload. It reloads the
+catalogue once, before parsing, only when the cached copy was not loaded by this read and a position or fill names a
+market the copy does not list (Hyperliquid: a primary contract; RISEx and Lighter: a market ID that is neither listed
+nor known as out of scope or spot). A failed reload fails the read; stale mappings are never used for an unknown
+market. Hyperliquid's `spotMeta` stablecoin metadata is cached for five minutes beside the catalogue. Order, funding
+and fill-history reads still force a catalogue reload.
+
 ## Behaviour that follows from the descriptor
 
 - **Creating an account:** the venue must be registered (`Choose manual, hyperliquid or … .` otherwise). A venue with an `evm-address` source requires a 42-character hexadecimal address, with the venue's name in the message.

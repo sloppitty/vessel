@@ -151,14 +151,16 @@ public sealed partial class LighterReader
         public Market? ActiveByKey(string key) => Markets.FirstOrDefault(m => m.Active && m.Key == key);
     }
 
-    // Imports pass refresh so a market listed within the cache lifetime is not filtered out of their facts.
-    private Task<Catalogue> CatalogueAsync(CancellationToken ct, bool refresh = false) => catalogues.GetAsync(token =>
+    // Order and funding imports pass refresh so a market listed within the cache lifetime is not filtered out of their
+    // facts. An account read uses the cached catalogue and reloads it only when the read names a market it lacks (#184).
+    /// <param name="loaded">Called when this call starts the metadata read, so the catalogue is as new as the read.</param>
+    private Task<Catalogue> CatalogueAsync(CancellationToken ct, bool refresh = false, Action? loaded = null) => catalogues.GetAsync(token =>
         // Public single-flight metadata must not reacquire the account-read semaphore.
         Http.ReadBoundedAsync(async bounded =>
         {
             using var document = await GetAsync("orderBookDetails", bounded);
             return ReadCatalogue(document.RootElement, venue);
-        }, token), ct, refresh);
+        }, token), ct, refresh, loaded);
 
     // Official schemas: https://apidocs.lighter.xyz/reference/orderbookdetails.md
     // and https://apidocs.lighter.xyz/reference/orderbooks.md, checked with public mainnet on 2026-10-07.
@@ -228,5 +230,6 @@ public sealed class LighterCatalogueCache(TimeProvider time, string venueId = "l
     private readonly BoundedMarketDataCache<LighterReader.Catalogue> entries = new(time, 1, 1, _ => 1);
     public string VenueId { get; } = venueId;
     internal Task<LighterReader.Catalogue> GetAsync(Func<CancellationToken, Task<LighterReader.Catalogue>> load,
-        CancellationToken ct, bool refresh = false) => entries.GetAsync(VenueId + ":order-books", load, _ => TimeSpan.FromSeconds(60), ct, refresh);
+        CancellationToken ct, bool refresh = false, Action? loaded = null) =>
+        entries.GetAsync(VenueId + ":order-books", load, _ => TimeSpan.FromSeconds(60), ct, refresh, loaded);
 }
