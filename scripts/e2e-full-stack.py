@@ -325,9 +325,10 @@ services:
       # Every worker reads the identity owner directory, so it needs the same sign-in settings as the API.
       Vessel__Auth__OwnerId: ${{Vessel__Auth__OwnerId}}
       Vessel__Identity__Origins__0: ${{VESSEL_IDENTITY_ORIGIN}}
+    # Never on migrate, which runs only as an explicit step (issue #180).
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     # `compose up --wait` rejects a service without a healthcheck; the verifier reports only that its process is alive.
     healthcheck:
       test: ["CMD-SHELL", "kill -0 1"]

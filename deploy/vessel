@@ -27,7 +27,9 @@ left running, never started again, and removed by hand (deploy/README.md "From v
 restore and rollback leave the hosts stopped for the trusted-record reconciliation of deploy/README.md "Isolated
 restore", then print the remaining commands; --start runs migrate and starts the hosts at once, for when the reset
 table needs no reconciliation. The script never prints .env values; it edits only the VESSEL_VERSION line of
-<project directory>/.env. Migrations run only through the migrate service; the API never migrates at startup.
+<project directory>/.env. Migrations run only through the migrate service, which sits behind the `migrate` Compose
+profile so that a plain `docker compose up` never runs it. The API and workers never migrate at startup: until migrate
+has run, the API stays unready and the workers refuse to start.
 
 Python and only its standard library: the commands parse Docker's JSON, hash and check archives and are unit tested
 with the other operator scripts (scripts/test_deploy_vessel.py)."""
@@ -64,6 +66,9 @@ VERSION = re.compile(r'^\d+\.\d+\.\d+(?:[-.][0-9A-Za-z.-]+)?$')
 IMAGE_TAG = re.compile(r':(api|web)-([^:@/]+)$')
 # The services Vessel's Compose files define with its API or web image, whatever reference pins them.
 APP_SERVICES = re.compile(r'^(?:api|migrate|web|worker(?:-[a-z0-9-]+)?)$')
+# The Compose profile of the one-shot migrate service: a plain `up` never runs it (issue #180). Naming the service, as
+# `run --rm migrate` does, enables it without this profile, so the operator's own profiles (COMPOSE_PROFILES) stay.
+MIGRATE_PROFILE = 'migrate'
 MANIFEST = 'manifest.json'
 # Every release's docs/releases/vX.Y.Z.upgrade.json, copied into the API image (backend/Dockerfile).
 UPGRADE_DIR = '/app/upgrade'
@@ -215,12 +220,21 @@ class Stack:
         contains secrets, so nothing here prints it."""
         if version not in self._config:
             env = dict(os.environ, VESSEL_VERSION=version) if version else None
-            result = self.compose('config', '--format', 'json', capture=True, env=env, check=False)
-            if result.returncode:
-                raise Failure('The Compose configuration does not resolve; run `docker compose config --quiet` here '
-                              'with the same overlays to see why.')
-            self._config[version] = json.loads(result.stdout)
+            model = self._resolve(env)
+            # migrate sits behind its own profile (issue #180), so the model of a bare command leaves it out. A
+            # --profile option replaces COMPOSE_PROFILES, so only migrate is taken from a second read with it.
+            migrate = self._resolve(env, '--profile', MIGRATE_PROFILE)['services'].get('migrate')
+            if migrate is not None:
+                model['services']['migrate'] = migrate
+            self._config[version] = model
         return self._config[version]
+
+    def _resolve(self, env, *options):
+        result = self.compose(*options, 'config', '--format', 'json', capture=True, env=env, check=False)
+        if result.returncode:
+            raise Failure('The Compose configuration does not resolve; run `docker compose config --quiet` here '
+                          'with the same overlays to see why.')
+        return json.loads(result.stdout)
 
     def forget(self):
         """Read the Compose model again, for example after VESSEL_VERSION changed in .env."""
@@ -411,7 +425,8 @@ def status(stack, _args):
         say(f'  {c.service + (" (one-off)" if c.oneoff else ""):<22} {state:<20} {c.image}')
     running_api = next((c.image for c in containers if c.service == 'api' and c.running), None)
     if running_api and image_version(running_api) != configured:
-        say(f'  The running API image ({running_api}) is not the configured one; `up` would replace it.')
+        say(f'  The running API image ({running_api}) is not the configured one; `up` would replace it without '
+            'migrating (use `upgrade`).')
     kind, _, volume = stack.storage()
     say('Evidence: ' + {'rustfs': f'embedded RustFS, volume {volume}', 'local': f'local folder, volume {volume}',
                         'external': 'external S3 bucket (not included in backups)'}[kind])
@@ -481,7 +496,10 @@ def preflight_checks(stack, target, report):
             report.fail('The database has migrations the configured image does not know: ' + json.dumps(unknown) +
                         '. An older image is configured on a newer schema; restore the pre-upgrade backup (rollback)')
         elif pending:
-            report.warn('The configured image has migrations the database has not applied: ' + json.dumps(pending))
+            report.warn('The configured image has migrations the database has not applied: ' + json.dumps(pending) +
+                        '. Its API stays unready and its workers refuse to start until they are; `up` never migrates. '
+                        'If VESSEL_VERSION was changed by hand, put back the previous one and use `upgrade` '
+                        '(deploy/README.md "Upgrade procedure")')
         else:
             report.ok('The database schema matches the configured image')
     kind, _, volume = stack.storage()

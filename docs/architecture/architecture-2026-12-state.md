@@ -37,7 +37,20 @@ Not started.
 
 ### #180 Opt-in migrate in Compose
 
-Not started.
+PR pending. `migrate` has the `migrate` Compose profile and nothing depends on it: api and the
+workers (paper and both storage overlays included) depend on `postgres: service_healthy`, so `up`
+never migrates. A stale schema stays blocked: `/health/ready` is 503 until `SchemaCompatibility`
+finds every migration applied (so web, which waits for a healthy API, does not start), and
+`/app/worker` exits 1 before any module runs. `deploy/vessel` reads `migrate` from a second
+`--profile migrate` config read, because that option replaces `COMPOSE_PROFILES`; its upgrade,
+restore and rollback still run `run --rm migrate` after the backup and before any host starts.
+The verify-release and e2e `verifier` services no longer depend on `migrate`; both scripts already
+migrate explicitly. Checks: `python3 -m unittest discover -s scripts -p 'test_*.py'` 297 passed
+(3 new: every overlay combination resolves without `migrate` in `up`, and the script reads
+`migrate` and keeps `COMPOSE_PROFILES` against real Compose and the fake; the upgrade, restore and
+rollback tests also check that no `up` names `migrate`). No
+backend or frontend change. Upgrade step: after taking this release's deploy files, run
+`./vessel upgrade` as usual; a hand-run `up` no longer migrates.
 
 ### #181 Docs and scripts cleanup
 

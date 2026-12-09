@@ -21,6 +21,9 @@ The top-level [`AGENTS.md`](../AGENTS.md) applies first. The operator guide is
 - Never bake secrets into images or expose plain HTTP to the internet.
 - The API never migrates at startup. An upgrade the owner authorizes runs
   `migrate` as an explicit one-shot step.
+- `migrate` stays behind its `migrate` Compose profile, and no service, overlay
+  or verification stack may depend on it, so `up` never migrates. Scripts that
+  bring up a stack run `docker compose run --rm migrate` themselves first.
 - Upgrades, backups, restores and rollbacks of an installation run through the
   `deploy/vessel` operator command (the
   [`vessel-upgrade` skill](../.agents/skills/vessel-upgrade/SKILL.md)), and only
