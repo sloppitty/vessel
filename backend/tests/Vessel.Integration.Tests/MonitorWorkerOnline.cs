@@ -24,6 +24,7 @@ internal sealed class MonitorWorkerOnline(IMonitorStore inner, TimeProvider cloc
     public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) => inner.VenueRetriesAsync(ct);
     public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) =>
         inner.DeferVenueAsync(venueId, retryAtUtc, now, ct);
+    public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) => inner.VenueBudgetHeldUntilAsync(venueId, ct);
     public Task<IReadOnlyList<MonitorCandidate>> DiscoveryCandidatesAsync(IReadOnlyCollection<string> venueIds, DateTimeOffset now,
         Guid? after, int limit, CancellationToken ct) => inner.DiscoveryCandidatesAsync(venueIds, now, after, limit, ct);
     public Task<bool> EligibleAsync(Guid accountId, DateTimeOffset now, CancellationToken ct) => inner.EligibleAsync(accountId, now, ct);

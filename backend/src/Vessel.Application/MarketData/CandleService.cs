@@ -68,6 +68,7 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
             market = (await catalogue.ReadInstrumentsAsync(ct)).FirstOrDefault(i => i.ContractId == instrument)
                 ?? throw new ProblemException(409, "This market is no longer listed.");
         }
+        catch (VenueRateLimitException limited) { throw VenueFailures.Busy(limited); }
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             throw new ProblemException(502, VenueFailure);
@@ -109,6 +110,7 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
             var served = window.Candles.Where(c => c.OpenTime >= from && c.OpenTime <= to).TakeLast(MaxCandles).ToList();
             return window with { Candles = served, RequestedFrom = from, RequestedTo = to, HistoryExhausted = served.Count == 0 };
         }
+        catch (VenueRateLimitException limited) { throw VenueFailures.Busy(limited); }
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             throw new ProblemException(502, VenueFailure);

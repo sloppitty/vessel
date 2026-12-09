@@ -189,6 +189,12 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                                 x.OpenTime < through.ToUnixTimeMilliseconds())
                             .Select(ParseCandle).OrderBy(x => x.OpenAtUtc).ToArray(), null);
                     }
+                    catch (VenueRateLimitException limited) when (limited.SharedBudget)
+                    {
+                        // trk #185: the venue's shared request budget, above the monitor's reserve, is spent. Nothing was read
+                        // and nothing failed: this venue's accounts keep their checkpoints until a later tick.
+                        return;
+                    }
                     catch (Exception error) when (error is VenueReadException or HttpRequestException or FormatException or OverflowException ||
                         error is OperationCanceledException && !ct.IsCancellationRequested)
                     {

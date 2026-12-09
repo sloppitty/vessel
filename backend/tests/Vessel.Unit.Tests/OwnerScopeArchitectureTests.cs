@@ -115,21 +115,28 @@ public sealed class OwnerScopeArchitectureTests
             // Shared try-lock on the server-wide paper read key (venue ID parameter) to count that read; it accesses no rows.
             "Vessel.Persistence/MonitorStore.cs|5f5e27450a2a91d56a93a03e774180c19bad8fdeec64b5f88ed09381e16d09ac",
             // System due-candidate discovery (§9.1): keys only, every owner in (due, owner, account) order with no per-owner
-            // cut; each claim then rechecks status, deadlines and budgets inside that owner's scope.
-            "Vessel.Persistence/SystemMonitorStore.cs|d006eb6260b4719db6fcb5d4b50581c7496ae0e5bd6dbbebf9df0fdb498e664d",
+            // cut; each claim then rechecks status, deadlines and budgets inside that owner's scope. These three also skip a
+            // venue the shared request budget holds (trk #185, server_venue_budgets by venue ID, no owner rows).
+            "Vessel.Persistence/SystemMonitorStore.cs|994220143309a9c13f7d500ad58e604f8c3847662ee4358ff21af01ec031f4b4",
             // Phase 2, item 6b: due backfill discovery, keys only in (due, owner, account) order after the scheduler's
             // continuation (item 9c, Sol round 1); each claim rechecks the owner's status, the account's run, pacing,
             // deadlines and budgets inside that owner's scope.
-            "Vessel.Persistence/SystemMonitorStore.cs|9c75c43f0fc1bd7770b85ace910442f76c4c7cb66c4d9d17903bd0a4a0389c3b",
+            "Vessel.Persistence/SystemMonitorStore.cs|276095ab87cb60f28ae677c86386fecb25b08cd4f17272263a6d5ce2cc6bd1fc",
             // Phase 2, item 9c: due scheduled-funding discovery, keys only in (due, owner, account) order after the
             // scheduler's continuation, joined on the composite owner keys; each claim rechecks the owner's status,
             // eligibility, the account's run and due check, pacing, deadlines and budgets inside that owner's scope.
-            "Vessel.Persistence/SystemMonitorStore.cs|b7f7d0da98b3123605e030eea700758d3d55888336c4febe16d64a05b5069fc4",
+            "Vessel.Persistence/SystemMonitorStore.cs|8427e01a265cf2d801be3057dcd39f4b83f2572477a4559869cb6d9b29ae558c",
             "Vessel.Persistence/ServerStateStore.cs|40c74c937dd0eb512282090d98087bea4726000d71185d726dbbdd89e80b5b51",
             "Vessel.Persistence/ServerStateStore.cs|4de6036152e376cb02952ca7410a4db74f2a434f16091e168cf64995f90293f8",
             "Vessel.Persistence/ServerStateStore.cs|ee73f5478e13936ed833caed3737b495efb924b2d70cbf4c9d46ca0f8ff1593a",
             "Vessel.Persistence/ServerStateStore.cs|c477ef386b9f9cae29887d69c0d3e2337b17906460cae10fdc8d2e989fd4b5dd",
             "Vessel.Persistence/ServerStateStore.cs|e6dc41ee45eddfeaad9785f33c42534223f79ae4627170351a604402d4b9f9fb",
+            // trk #185: the server-wide budget hold of a venue (venue-ID parameter), read and raised on the server-state pool.
+            "Vessel.Persistence/ServerStateStore.cs|1db6fbe27b6a9ceea8015943e71096bfabe3d7b6eca85ce2c2f23facbafa5284",
+            "Vessel.Persistence/ServerStateStore.cs|45496447d5058fc18af287b7e912f43f23839e3e54e3b3a7ca5b53d5e4de4e85",
+            // trk #185: the server-wide venue budget bucket, by a venue-ID parameter, and that venue's server deadline. No
+            // owner table or owner row; autocommit on the server-state pool, never an owner's transaction.
+            "Vessel.Persistence/VenueBudgetStore.cs|56459f542cf5ae555d33f8225468a11817374ca4123691fba392404f410150de",
             // Reviewed outside the classifier's owner-safe subset (joins, subqueries, CTEs, OR inside AND-ed groups):
             // Run grouping: e.owner_id=@owner; cursor, subscription and sources join on e.owner_id (by run_id since #178).
             "Vessel.Persistence/Notifications/NotificationStore.cs|b3012ae18f7a50c1131baee4f1f15be7c20321a6014cd5271ed57965343bbb47",

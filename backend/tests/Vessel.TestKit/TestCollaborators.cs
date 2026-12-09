@@ -74,8 +74,23 @@ internal static class TestCollaborators
         new(store, owner, time, unitOfWork, activity ?? NoActivity(time), venues ?? NoVenues);
 
     /// <summary>A Hyperliquid reader with its own catalogue cache on the same clock, as each test reader had before.</summary>
-    public static HyperliquidPerpetualReader Hyperliquid(HttpClient client, TimeProvider time, bool builderMarkets = false) =>
-        new(client, time, new HyperliquidCatalogueCache(time), builderMarkets);
+    public static HyperliquidPerpetualReader Hyperliquid(HttpClient client, TimeProvider time, bool builderMarkets = false,
+        VenueRequestBudget? budget = null) =>
+        new(client, time, budget ?? NoBudget(time), new HyperliquidCatalogueCache(time), builderMarkets);
+
+    /// <summary>
+    /// trk #185: a request budget that declares no venue limit, so it takes no weight and needs no database. Each call has
+    /// its own in-memory venue deadlines, so a 429 in one test never holds another test's reads.
+    /// </summary>
+    public static VenueRequestBudget NoBudget(TimeProvider? time = null) =>
+        new(new NoBudgetRows(), new MonitorServerState(), [], new VenueBudgetOptions(), time ?? TimeProvider.System);
+
+    private sealed class NoBudgetRows : IVenueBudgetStore
+    {
+        public Task<VenueBudgetTake> TakeAsync(string venueId, double capacity, double perSecond, double charge, double need,
+            double weight, double floor, DateTimeOffset now, CancellationToken ct) =>
+            throw new InvalidOperationException("A venue without a declared limit takes no weight.");
+    }
 
     /// <summary>
     /// Play execution over one database context and its shared unit of work, on the system clock, with no usable
@@ -92,10 +107,10 @@ internal static class TestCollaborators
 
     /// <summary>A Lighter reader for <paramref name="exchange"/> (mainnet by default), with its own catalogue cache on the same clock.</summary>
     public static LighterReader Lighter(HttpClient client, TimeProvider time, IAccountCredentialReader credentials,
-        LighterExchange? exchange = null, LighterCatalogueCache? cache = null)
+        LighterExchange? exchange = null, LighterCatalogueCache? cache = null, VenueRequestBudget? budget = null)
     {
         exchange ??= LighterExchange.Mainnet;
-        return new(client, time, credentials, cache ?? new LighterCatalogueCache(time, exchange.VenueId), exchange);
+        return new(client, time, budget ?? NoBudget(time), credentials, cache ?? new LighterCatalogueCache(time, exchange.VenueId), exchange);
     }
 
     /// <summary>Aggregates the store's facts on every read, without a cache.</summary>

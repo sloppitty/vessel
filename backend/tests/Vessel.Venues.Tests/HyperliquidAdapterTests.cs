@@ -579,8 +579,8 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var client = Client(handler);
         var clock = new TestClock();
         var cache = new HyperliquidCatalogueCache(clock);
-        await new HyperliquidPerpetualReader(client, clock, cache).ReadInstrumentsAsync(CancellationToken.None);
-        var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadInstrumentsAsync(CancellationToken.None);
+        var result = await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(["meta", "clearinghouseState", "userFills", "userAbstraction", "spotMeta", "spotClearinghouseState"],
             handler.Requests.Select(r => Type(r.Body)));
         Assert.Single(result.Fills);
@@ -605,8 +605,8 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var client = Client(handler);
         var clock = new TestClock();
         var cache = new HyperliquidCatalogueCache(clock);
-        await new HyperliquidPerpetualReader(client, clock, cache).ReadInstrumentsAsync(CancellationToken.None);
-        var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadInstrumentsAsync(CancellationToken.None);
+        var result = await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(["meta", "clearinghouseState", "userFills", "meta", "userAbstraction", "spotMeta", "spotClearinghouseState"],
             handler.Requests.Select(r => Type(r.Body)));
         Assert.Equal(0, result.OmittedExecutions);
@@ -635,15 +635,15 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var routed = new FixtureHandler((index, _) => Task.FromResult(Json(queue.Dequeue())));
         using var client = Client(routed);
         foreach (var body in new[] { Meta, state, "[]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) queue.Enqueue(body);
-        await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(Address, CancellationToken.None);
         foreach (var body in new[] { state, "[]", "\"default\"", "{\"balances\":[]}" }) queue.Enqueue(body);
         clock.Advance(TimeSpan.FromSeconds(30));
-        await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(Address, CancellationToken.None);
         Assert.Single(routed.Requests, r => Type(r.Body) == "spotMeta");
         Assert.Single(routed.Requests, r => Type(r.Body) == "meta");
         foreach (var body in new[] { Meta, state, "[]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) queue.Enqueue(body);
         clock.Advance(HyperliquidCatalogueCache.StablecoinLifetime);
-        await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(Address, CancellationToken.None);
+        await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(2, routed.Requests.Count(r => Type(r.Body) == "spotMeta"));
         Assert.Empty(queue);
     }

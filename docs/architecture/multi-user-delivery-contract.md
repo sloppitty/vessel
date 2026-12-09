@@ -552,7 +552,7 @@ Monitor commands for a suspended owner are dropped and logged by ID; for an unkn
   - Account-read paths honour and record the server-wide deadline: monitor runs, Refresh, account discovery and credential verification.
   - A 429 is recorded in an independent server-state transaction that survives a rollback of the caller.
   - Rate-limit exceptions are caught before the existing broad safe-error conversion, for example in `AccountCredentialService.PutAsync`.
-  - Public market-data reads (candles, catalogue, market context) keep their existing cache and backoff behaviour. They neither honour nor record server-wide deadlines in this delivery.
+  - Public market-data reads (candles, catalogue, market context) keep their existing cache and backoff behaviour. They neither honour nor record server-wide deadlines in this delivery. Superseded by trk #185 (December 9, 2026): every venue port honours and records the deadline and spends the shared per-venue request budget, which also replaced Lighter's per-process semaphore ([messaging and workers](messaging-and-workers.md)).
 - **Per-user caps** are in memory per API process and apply in both modes. The frontend shows a 429 with `Retry-After` as a wait notice.
   - market streams: at most 4 per user, 8 per process stays;
   - candle `refresh=true`: one per user and series per 60 s;

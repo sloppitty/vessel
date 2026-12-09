@@ -196,7 +196,63 @@ venue-forced not forcing full reads. Upgrade step: none (no migration).
 
 ### #185 Shared per-venue request budget
 
-Not started.
+In review: branch `arch/185-venue-request-budget` (PR linked in trk #185). Every venue request takes its declared weight
+from one token bucket per venue in `server_venue_budgets` (migration `20261209223031_VenueRequestBudget`) before it is
+sent, in one autocommit `INSERT … ON CONFLICT DO UPDATE … RETURNING` that refills the bucket, checks
+`server_venue_deadlines` and takes the weight, so every API and worker replica spends one budget. `BoundedJsonHttp` is the
+single choke point: it takes the weight, stores every 429's clamped `Retry-After` for all ports, and charges size-based
+weight (Hyperliquid history per 20 items, candles per 60) as soon as the response arrives. The bucket refills at
+`Vessel:VenueBudget:WeightPerMinute:<venue>` and holds 30 seconds of it; defaults Hyperliquid 780 (worst minute 1,170 of
+1,200), RISEx 720 (worst ten seconds 480 of 500), Lighter and Lighter RH 38 (worst minute 57 of 60). Monitor runs mark
+their flow (`VenueReadScope.Monitor()`) and may spend the last `MonitorReservePercent` (50) of the bucket; other reads may
+not. A read waits at most 2 s (monitor 15 s) with its 20 s read deadline paused, then fails as
+`VenueRateLimitException { SharedBudget }`, never stored as a venue deadline: charts, market context and the instrument
+catalogue answer the 429 wait notice (also for a venue 429, formerly 502), market sources and unrealized marks degrade as
+before, Paper skips the venue without a read failure. Lighter's per-process gate is removed. `VenueReadConcurrency` is
+unchanged. A ten-second burst was tried first and left chart reads about three Hyperliquid requests above the reserve.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 971 passed; UseCases 738
+passed, 1 skipped; Venues 1107 passed, 5 skipped (endpoint weights and the next-request charge, the reserve floor by
+priority, refusal without a request or stored deadline, the read deadline paused while waiting (fails with the pause
+removed), a 429 on one port holding another, the market-context wait notice); Api 428 passed (venue 429 on candles,
+market context and catalogue now the wait notice); Integration 1623 passed, 2 skipped (S3), including
+`VenueRequestBudgetPostgresTests` (chart reads stop at the reserve while monitor reads spend it, refill to the cap, two
+service providers on one database spending one bucket, a chart 429 holding the other process's monitor read and the
+reverse with Retry-After still clamped to one hour). `UserVenueReadLimitIntegrationTests` now expects the wait notice
+for a rate-limited candle read. Scripts 299 passed. Upgrade step: `migrate` applies `VenueRequestBudget` (creates the
+empty table; no backfill or post-step). New optional settings, the same on the API and every worker. After merging `main` (PR #190): Release build 0 warnings;
+Unit 971, UseCases 738 (1 skipped), Venues 1107 (5 skipped), Integration 1637 (2 skipped) passed; Api 427 passed, 1
+failed under load (`PlayRequestLimitTests…POST /api/plays`, broken pipe), which passed alone three times.
+
+Review fixes (PR #191 review, 2026-12-09):
+
+- **Budget refusals no longer fail checks.** A check (not a Refresh) whose read the budget refuses is kept pending until
+  the refusal's time (`DeferThrottledLeaseAsync` with `budgetUntil`): no failure counted, no state, error, state event or
+  owner cooldown change, no venue deadline. A refused monitor read also stores `server_venue_budgets.busy_until` (added
+  to the same, still unshipped migration `20261209223031_VenueRequestBudget`, which stays the latest), at most a minute
+  ahead; `SystemMonitorStore` offers no check, backfill or funding candidate on the venue before it, and a check that
+  finds it at its start stays pending. A venue 429 still fails the check and stores the venue deadline.
+- **Size weight charged at once.** Hyperliquid's size weight is taken from the shared bucket by a charge-only take as
+  soon as the response is parsed (the in-process carry-over remains only for a failed charge statement). The "at most
+  1,170 per minute" claims now say that this bounds the weight taken before requests; size weight known only afterwards
+  can add up to about 100 per 2,000-fill page to one minute, repaid by the requests after it.
+- **Database clock.** Refills are timed by `statement_timestamp()`; only a test's injected `TimeProvider` replaces it.
+  Venue deadlines stay on the callers' clock.
+- **Total wait per standard read.** A standard read's budget waits share one 2 s allowance over all its requests (the
+  outermost read clock sums its pauses), so a chart read ends within 22 s, inside the browser's 25 s timeout.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 971
+passed (the ownerless-SQL inventory lists the changed scheduler and budget statements and the two hold statements);
+UseCases 738 passed, 1 skipped; Venues 1108 passed, 5 skipped (the size charge taken at once as a charge-only take, a
+refused monitor read storing the hold and a standard one not, two requests of one chart read refused once their waits
+pass 2 s in all); Api 428 passed; Integration 1639 passed, 2 skipped (S3), including
+`MonitorPostgresTests.A_check_the_shared_budget_refuses_is_postponed_without_a_failure_and_holds_the_venue` (a real
+bucket refuses the check: failures 0, state, revision and error unchanged, pending until the refusal's time, no state
+event or venue deadline; no due candidate on the venue meanwhile; another check claimed during the hold stays pending
+without asking the venue; both offered again afterwards and the postponed check succeeds; a venue 429 still counts a
+failure, sets `degraded` and stores the deadline) and
+`VenueRequestBudgetPostgresTests.On_the_system_clock_the_database_clock_times_the_refill`. Scripts 299 passed. Upgrade
+step unchanged: `migrate` applies `VenueRequestBudget` (now with the nullable `busy_until` column; no backfill).
 
 ### #186 Fill dedupe key without derived ContractId
 

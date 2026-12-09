@@ -24,7 +24,8 @@ public sealed class AccountReadPolicy(IServerStateStore server, UserReadLimits l
     public async Task<ProblemException> LimitedAsync(string venueId, VenueRateLimitException error)
     {
         var now = time.GetUtcNow();
-        await server.DeferVenueAsync(venueId, error.RetryAtUtc, now, CancellationToken.None);
+        // Vessel's own shared budget refusing the read is not a venue deadline (trk #185).
+        if (!error.SharedBudget) await server.DeferVenueAsync(venueId, error.RetryAtUtc, now, CancellationToken.None);
         return UserReadLimits.Busy(Seconds(VenueRateLimitException.Clamp(error.RetryAtUtc, now)));
     }
 

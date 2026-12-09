@@ -74,6 +74,8 @@ public sealed class MonitorHealthTests
         public Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) => throw new NotSupportedException();
+        public Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class NoScopes : IOwnerScopeFactory
@@ -101,5 +103,7 @@ public sealed class MonitorHealthTests
         public Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) => throw new NotSupportedException();
+        public Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct) => throw new NotSupportedException();
     }
 }

@@ -431,7 +431,7 @@ public sealed partial class LighterAdapterTests
                         ? Response(Snapshot.Replace("USDC", exchange.Collateral, StringComparison.Ordinal)) : null };
             var clock = new Clock();
             var reader = new LighterReader(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
-                { BaseAddress = new Uri("https://fixture.invalid") }, clock, new Credentials(null), new LighterCatalogueCache(clock, exchange.VenueId),
+                { BaseAddress = new Uri("https://fixture.invalid") }, clock, TestCollaborators.NoBudget(clock), new Credentials(null), new LighterCatalogueCache(clock, exchange.VenueId),
                 exchange);
             var result = await reader.ReadAsync(Source, default);
             Assert.Equal(30, result.Fills.Count);

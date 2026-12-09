@@ -199,6 +199,8 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     public async Task<bool> RunAsync(MonitorLease lease, CancellationToken ct)
     {
         if (lease.OwnerId != owner.OwnerId) throw new InvalidOperationException("A monitor lease belongs to another owner.");
+        // trk #185: every venue read of a run (check, Refresh, backfill, funding) may spend the monitor's reserve.
+        using var priority = VenueReadScope.Monitor();
         MonitorCapture? capture;
         MonitorAccount? before;
         try
@@ -294,7 +296,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                     log.Failed(lease, ex.GetType().Name);
                     orders = null;
                     if (ex is VenueRateLimitException limited)
-                        await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                        await DeferAsync(capture.Account.VenueId, limited);
                     credentialError = ex is VenueCredentialRejectedException or CredentialStorageException;
                     orderError = credentialError
                         ? "Public account data refreshed; order coverage is unavailable. Update the read-only credential."
@@ -312,11 +314,20 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             log.Failed(lease, ex.GetType().Name);
             return await FailAsync(lease, capture, true, "The read-only credential is unavailable or was refused. Update it to resume monitoring.", ct, snapshotApplied);
         }
+        catch (VenueRateLimitException limited) when (limited.SharedBudget && !refresh)
+        {
+            // trk #185: Vessel's own shared budget refused a read of this check. The venue neither failed nor limited it, so
+            // the check is postponed until the budget has refilled, like a venue deferral but with no failure, state change
+            // or venue deadline; the budget holds the venue's other accounts back meanwhile.
+            log.Failed(lease, limited.GetType().Name);
+            await DeferThrottledLeaseAsync(lease, CancellationToken.None, budgetUntil: limited.RetryAtUtc);
+            return false;
+        }
         catch (VenueRateLimitException limited)
         {
             log.Failed(lease, limited.GetType().Name);
             // A throttle is valid even when this account's lease or settings were superseded.
-            await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+            await DeferAsync(capture.Account.VenueId, limited);
             return await FailAsync(lease, capture, false, "The venue rate limit deferred the next account check.", ct, snapshotApplied);
         }
         catch (Exception ex) when (ex is not MonitorAdmissionException && !DatabaseBusy.Is(ex) &&
@@ -557,7 +568,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 {
                     // The venue's deadline holds for every account; the backfill waits for a later run.
                     log.Failed(lease, limited.GetType().Name);
-                    await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                    await DeferAsync(capture.Account.VenueId, limited);
                     return true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -624,7 +635,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             if (ex is VenueRateLimitException limited)
-                await store.DeferVenueAsync(account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                await DeferAsync(account.VenueId, limited);
             return (new([], to - settings.Lookback, to, false,
                 "Funding history could not be refreshed. Retained payments are unchanged; missing funding is not zero.")
             { WindowFromUtc = cursor?.LastAttemptFromUtc, WindowToUtc = cursor?.LastAttemptToUtc }, ex.GetType().Name, ex is VenueRateLimitException);
@@ -959,17 +970,31 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     private Task SettleDiscrepanciesAsync(Account account, MonitorLease lease, CancellationToken ct, bool attempted = true) =>
         evaluator.SettleAsync(account, lease.RequestId, lease.Trigger, interrupted: attempted && lease.Trigger != "refresh", ct);
 
-    private Task<int> DeferThrottledLeaseAsync(MonitorLease lease, CancellationToken ct) =>
+    /// <summary>
+    /// Keeps a claimed check pending behind the venue's deadline, or, for a check (never an owner Refresh), behind the shared
+    /// request budget's hold (trk #185). Returns the seconds it waits, 0 when nothing holds it, or -1 when the lease was lost.
+    /// </summary>
+    /// <param name="budgetUntil">Set after the budget refused one of this check's reads: the check is postponed to at least
+    /// then, even when nothing is stored, and it attempted an observation.</param>
+    private Task<int> DeferThrottledLeaseAsync(MonitorLease lease, CancellationToken ct, DateTimeOffset? budgetUntil = null) =>
         unitOfWork.ExecuteAsync(() => store.LockedAsync(lease.AccountId, async (account, row) =>
         {
             var now = time.GetUtcNow();
             if (!row.Owns(lease.Generation, lease.WorkerId, now)) return -1;
-            var deadline = await store.VenueRetryAtAsync(account.VenueId, ct);
-            if (!(deadline > now)) return 0;
+            var venueDeadline = await store.VenueRetryAtAsync(account.VenueId, ct);
             var refresh = lease.Trigger == "refresh";
-            // Repeated deferrals must still age discrepancy work; nothing was attempted, so nothing is interrupted.
+            // An owner Refresh may still spend the monitor's reserve, so only the venue's own deadline holds it.
+            var held = refresh ? null : Later(budgetUntil, await store.VenueBudgetHeldUntilAsync(account.VenueId, ct));
+            var deadline = Later(venueDeadline, held);
+            if (!(deadline > now))
+            {
+                if (budgetUntil is null) return 0;
+                deadline = now;
+            }
+            // Repeated deferrals must still age discrepancy work. Before the run read anything, nothing was attempted, so
+            // nothing is interrupted; a check the budget stopped partway attempted its observation.
             await events.SetRunAsync(lease.RequestId, refresh ? "owner" : "monitor", ct);
-            await SettleDiscrepanciesAsync(account, lease, ct, attempted: false);
+            await SettleDiscrepanciesAsync(account, lease, ct, attempted: budgetUntil is not null);
             if (refresh)
             {
                 // The owner gets 429 for this refresh. It is not kept pending for the worker to replay.
@@ -981,7 +1006,8 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             row.LeaseHolder = null;
             row.LeaseUntilUtc = null;
             row.NextRunAtUtc = Later(row.NextRunAtUtc, deadline);
-            row.NextManualAllowedAtUtc = Later(row.NextManualAllowedAtUtc, deadline);
+            // The owner's Check cooldown follows only the venue's deadline; the budget's hold is never shown as one.
+            row.NextManualAllowedAtUtc = Later(row.NextManualAllowedAtUtc, venueDeadline);
             // A check without remaining work is not kept pending.
             if (!await store.EligibleAsync(account.Id, now, ct))
             {
@@ -993,6 +1019,13 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             }
             return SecondsUntil(deadline, now);
         }, ct), ct);
+
+    /// <summary>
+    /// A venue's 429 holds the venue for every port; the adapter has stored it already, and this keeps a reader that does not
+    /// go through it honest. A refusal by Vessel's own shared budget is not a venue deadline and is never stored (trk #185).
+    /// </summary>
+    private Task DeferAsync(string venueId, VenueRateLimitException limited) => limited.SharedBudget ? Task.CompletedTask :
+        store.DeferVenueAsync(venueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
 
     private async Task<int> RetryAfterAsync(string venueId, MonitorAccount row, DateTimeOffset now, CancellationToken ct) =>
         Math.Max(row.RetryAfter(now), SecondsUntil(await store.VenueRetryAtAsync(venueId, ct), now));
