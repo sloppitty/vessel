@@ -1119,8 +1119,10 @@ trk #187 (D63). `PaperScheduler` no longer names Hyperliquid. `PaperAccountCandi
 carries the account's `VenueId`; the tick groups accounts by venue and checks that
 venue's deadline, capability, candle reader, real-monitor capacity and advisory
 keys. A venue in backoff, at capacity or without a paper-capable reader skips only
-its own accounts, and candle windows are shared only within a venue. `ParseCandle`
-reads prices and volume with `ExactDecimal.TryParseVenue` (nonnegative): over-precise
+its own accounts, and candle windows are shared only within a venue; a missing reader
+or capability still fails the tick after the other venues run, so no heartbeat is
+written. `ParseCandle` reads prices (and a reported no-trade candle's volume) with
+`ExactDecimal.TryParseVenue` (nonnegative): over-precise
 or out-of-range text is a deterministic malformed-candle failure with the usual
 five-minute recovery, not a rounded price. Hyperliquid-only installs behave as before;
 the Hyperliquid-only rule and `CK_accounts_paper` are unchanged, so no migration.

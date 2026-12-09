@@ -130,8 +130,14 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
             }
             // Each account reads its own venue's public candles, under that venue's backoff and read budget. Venues are
             // independent: one in backoff or at capacity never holds another's accounts, and none share candle reads.
+            var misconfigured = new List<string>();
             foreach (var venue in accounts.GroupBy(a => a.VenueId, StringComparer.Ordinal))
-                await EvaluateVenueAsync(connection, venue.Key, venue.ToList(), now, settledThrough, ct);
+                await EvaluateVenueAsync(connection, venue.Key, venue.ToList(), now, settledThrough, misconfigured, ct);
+            // A venue without its reader or capability is a server configuration fault, not an account one: the other
+            // venues still ran, but health must fail (no heartbeat) so operators and the watchdog see it.
+            if (misconfigured.Count > 0)
+                throw new InvalidOperationException("Paper venues without a public candle reader with paper execution: " +
+                    string.Join(", ", misconfigured) + ".");
         }
         finally
         {
@@ -142,7 +148,7 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
     }
 
     private async Task EvaluateVenueAsync(NpgsqlConnection connection, string venueId, IReadOnlyList<PaperAccountCandidate> accounts,
-        DateTimeOffset now, DateTimeOffset settledThrough, CancellationToken ct)
+        DateTimeOffset now, DateTimeOffset settledThrough, List<string> misconfigured, CancellationToken ct)
     {
         if (await server.VenueRetryAtAsync(venueId, ct) is { } retry && retry > now) return;
         // A failed account must not pin other owners to its oldest batch. Share only the same bounded
@@ -166,10 +172,11 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                     await using var readScope = scopes.Create(account.OwnerId);
                     var registry = readScope.Services.GetRequiredService<IVenueRegistry>();
                     // Creation and arming check the capability; a venue that has since lost it, or its reader, is skipped
-                    // with its checkpoints retained, so it cannot hold the other venues' accounts.
+                    // with its checkpoints retained, so it cannot hold the other venues' accounts. The tick still fails.
                     if (registry.Descriptor(venueId)?.Capabilities.PaperExecution != true || registry.Candles(venueId) is not { } reader)
                     {
                         logger.LogWarning("Paper venue {VenueId} has no public candle reader with paper execution; its accounts were skipped.", venueId);
+                        misconfigured.Add(venueId);
                         return;
                     }
                     try

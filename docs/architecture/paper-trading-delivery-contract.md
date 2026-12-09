@@ -220,9 +220,11 @@ to that venue's accounts; a venue in backoff, at capacity or without a reader
 leaves its accounts' checkpoints in place and does not hold another venue's.
 Hyperliquid is still the only paper venue: the capability and the
 `CK_accounts_paper` constraint both say so, and a second one needs an owner
-decision and a migration. Candle prices and volume must be exact venue decimal
-text (`ExactDecimal.TryParseVenue`, nonnegative); text a decimal cannot hold
-exactly is a malformed candle, never rounded.
+decision and a migration. Candle prices must be exact venue decimal text
+(`ExactDecimal.TryParseVenue`, nonnegative), and so must the volume of a reported
+no-trade candle, which must be zero; text a decimal cannot hold exactly is a
+malformed candle, never rounded. A paper venue without its reader or capability
+skips only its own accounts, but the tick still fails, so health fails.
 
 Each complete account derives a bounded read window from its own oldest
 active frontier. Tick-local sharing may reuse an identical venue/native-contract/

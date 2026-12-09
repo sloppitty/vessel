@@ -145,6 +145,20 @@ public sealed class PaperWorkerPostgresTests
     }
 
     [PostgresFact]
+    public async Task A_venue_without_its_reader_fails_the_tick_after_the_other_venues_progress()
+    {
+        await using var f = await Fixture.CreateAsync(secondVenue: true, secondReaderMissing: true);
+        // A missing reader is a server configuration fault: the tick throws, so the scheduler writes no heartbeat.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Scheduler.TickAsync(default));
+        Assert.Equal(1, f.Reader.Reads);
+        await using var first = f.Database.Context(f.Owners[0]);
+        await using var held = f.Database.Context(f.Owners[1]);
+        Assert.Equal(2, await first.PaperExecutions.CountAsync());
+        Assert.Empty(await held.PaperExecutions.ToListAsync());
+        Assert.All(await held.PaperSimulations.ToListAsync(), s => Assert.Equal(Open, s.CheckpointUtc));
+    }
+
+    [PostgresFact]
     public async Task A_venue_in_backoff_does_not_hold_another_paper_venue()
     {
         await using var f = await Fixture.CreateAsync(secondVenue: true);
@@ -546,7 +560,8 @@ public sealed class PaperWorkerPostgresTests
         public WorkerProgress Progress { get; } = progress;
 
         public static async Task<Fixture> CreateAsync(int maxPlaysPerTick = 200, bool crossInstrumentLoss = false,
-            bool failFirstOwnerCapital = false, bool separateOwnerSymbols = false, bool secondVenue = false)
+            bool failFirstOwnerCapital = false, bool separateOwnerSymbols = false, bool secondVenue = false,
+            bool secondReaderMissing = false)
         {
             var database = await CoreDatabase.CreateAsync();
             if (secondVenue)
@@ -601,7 +616,7 @@ public sealed class PaperWorkerPostgresTests
             services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
             services.AddScoped<IVenueRegistry>(_ => new VenueRegistry(
                 [VenueDescriptor.Manual, Vessel.Infrastructure.Venues.Hyperliquid.HyperliquidPerpetualReader.Descriptor, SecondVenue],
-                [new FixtureReader()], [], [reader, second], [], [], [], []));
+                [new FixtureReader()], [], secondReaderMissing ? [reader] : [reader, second], [], [], [], []));
             services.AddVesselPersistence(config);
             services.AddPaperTrading();
             if (failFirstOwnerCapital)
