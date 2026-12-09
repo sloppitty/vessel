@@ -23,7 +23,7 @@ type Load<T> = { key: string; value?: T; failed?: boolean }
 /** The scope's open risk, read again whenever `reloadKey` changes. */
 export function useOpenRisk(api: WorkspaceApi, scope: string | null, reloadKey: unknown) {
   const key = JSON.stringify([scope, reloadKey])
-  const read = useApiRead(api, key, (client, signal) => client.openRisk(scope!, signal), { fallback: 'Open risk could not be read.', enabled: scope !== null })
+  const read = useApiRead(api, scope, (client, signal) => client.openRisk(scope!, signal), { fallback: 'Open risk could not be read.', enabled: scope !== null, reloadKey: JSON.stringify(reloadKey) })
   return read.data ? { key, value: read.data } satisfies Load<OpenRisk> : read.error !== null ? { key, failed: true } satisfies Load<OpenRisk> : null
 }
 
@@ -33,8 +33,8 @@ export function useOpenRisk(api: WorkspaceApi, scope: string | null, reloadKey: 
  */
 export function useOpenRiskPreview(api: WorkspaceApi, request: OpenRiskPreviewRequest | null, reloadKey: unknown) {
   const key = JSON.stringify([request, reloadKey])
-  const read = useApiRead(api, key, (client, signal) => client.openRiskPreview(request!, signal),
-    { fallback: 'Open risk could not be read.', enabled: request !== null, delay: 300 })
+  const read = useApiRead(api, JSON.stringify(request), (client, signal) => client.openRiskPreview(request!, signal),
+    { fallback: 'Open risk could not be read.', enabled: request !== null, delay: 300, reloadKey: JSON.stringify(reloadKey) })
   return read.data ? { key, value: read.data } satisfies Load<OpenRiskPreview> : read.error !== null ? { key, failed: true } satisfies Load<OpenRiskPreview> : null
 }
 

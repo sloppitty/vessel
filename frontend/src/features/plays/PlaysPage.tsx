@@ -63,7 +63,7 @@ type WorkKind = 'save' | 'status' | 'open' | 'delete' | 'manual'
 
 const idleRuleWork = { busy: false, error: null, conflict: false }
 
-export function PlaysPage({ accounts, portfolios, api, session, onSession, onReload, loading = false, requestedPlayId, requestedPlayRestore = false, requestedPlayKey, onRequestedPlayHandled, active: visible = true, workRef, list, onList, reloadGeneration = 0, accountMonitors = [], onManageAccount, onLogChange, onLogApplier }: {
+export function PlaysPage({ accounts, portfolios, api, session, onSession, onReload, loading = false, requestedPlayId, requestedPlayRestore = false, requestedPlayKey, onRequestedPlayHandled, active: visible = true, workRef, list, onList, reloadGeneration = 0, playGeneration = reloadGeneration, accountMonitors = [], onManageAccount, onLogChange, onLogApplier }: {
   accounts: BrokerAccount[]
   portfolios: Portfolio[]
   api: WorkspaceApi
@@ -80,7 +80,10 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
    */
   onLogApplier?: ((apply: (change: PlayLogChange) => void) => () => void) | undefined
   onReload?: (() => void) | undefined
+  /** The shell's reload generation for Play lists, counts, sizing and open risk. */
   reloadGeneration?: number
+  /** The reload generation of the saved Play the editor holds: only changes that can concern it move it. */
+  playGeneration?: number
   accountMonitors?: AccountMonitor[]
   /** Opens the account's management dialog, where its read-only credential is replaced. */
   onManageAccount?: ((accountId: string) => void) | undefined
@@ -228,7 +231,7 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   const retrospective = saved?.summary.origin === 'retrospective'
   // Record-based suggestions also follow accepted stored-state reloads.
   const sizing = useSizing(api, reloadGeneration, visible)
-  const tracking = usePlayExecution(api, visible && session.view === 'editor' && saved && !manual && !paper ? saved.summary.id : null, saved?.summary.status, reloadGeneration, saved?.summary.planRevision)
+  const tracking = usePlayExecution(api, visible && session.view === 'editor' && saved && !manual && !paper ? saved.summary.id : null, saved?.summary.status, playGeneration, saved?.summary.planRevision)
   const { reload: reloadExecution } = tracking
   // A shell reload already rereads the execution through its generation; reload it directly only without one.
   const monitorChanged = useCallback(() => { if (onReload) onReload(); else reloadExecution() }, [reloadExecution, onReload])
@@ -256,16 +259,16 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     const state = latest.current.saved
     if (!visible || !state) return
     const previous = storedGeneration.current
-    storedGeneration.current = { api, id: state.summary.id, generation: reloadGeneration, status: venueStatus }
-    const reloaded = previous?.api === api && previous.id === state.summary.id && previous.generation !== reloadGeneration
-    if (previous?.api === api && previous.id === state.summary.id && previous.generation === reloadGeneration && previous.status === venueStatus) return
+    storedGeneration.current = { api, id: state.summary.id, generation: playGeneration, status: venueStatus }
+    const reloaded = previous?.api === api && previous.id === state.summary.id && previous.generation !== playGeneration
+    if (previous?.api === api && previous.id === state.summary.id && previous.generation === playGeneration && previous.status === venueStatus) return
     if (!reloaded && (!venueStatus || venueStatus === state.summary.status)) return
     const controller = new AbortController()
     api.play(state.summary.id, controller.signal).then(play => {
       if (!controller.signal.aborted) { storedAccept.current(play); setStoredReadError(null) }
     }).catch(cause => { if (!controller.signal.aborted) setStoredReadError(errorMessage(cause, 'The change could not be completed. Try again.')) })
     return () => controller.abort()
-  }, [visible, api, venueStatus, reloadGeneration, saved?.summary.id])
+  }, [visible, api, venueStatus, playGeneration, saved?.summary.id])
   // The server keeps the direction once an entry has filled: it decides which side closes the position.
   const filled = paperFills ? paperFills.filled.size > 0 : venueStatus !== undefined && (!!tracking.execution?.links.some(link => link.role === 'entry' && link.fills.length > 0) ||
     // A flip's entry line fills this Play's entry as a linked entry fill does (Phase 2, item 11).
@@ -893,13 +896,14 @@ function PlayList({ api, accounts, busy, reloadGeneration, unsaved, list, onList
   const paged = pagedPlayViews.includes(list.view)
   const query: PlayListQuery = { view: list.view, ...(list.q ? { q: list.q } : {}), ...(paged ? { page: list.page, pageSize: list.pageSize } : {}) }
   // Accepted stored-state reloads (owner events) reread the page like a finished owner action.
-  const rowsKey = JSON.stringify([query, generation, reloadGeneration])
+  // The generations reread the same key without aborting the read in flight.
+  const rowsKey = JSON.stringify(query)
   // A page past the end comes back clamped: the answer also answers the clamped page's key, which the list adopts below
   // without reading it again. Earlier rows stay on screen while a read runs.
   const rows = useApiRead(api, rowsKey, (client, signal) => client.plays(query, signal), {
-    fallback: 'The change could not be completed. Try again.', keepPrevious: 'always',
+    fallback: 'The change could not be completed. Try again.', keepPrevious: 'always', reloadKey: `${generation}.${reloadGeneration}`,
     answers: (page, asked) => query.page === undefined || page.page === query.page ? asked
-      : JSON.stringify([{ ...query, page: page.page }, generation, reloadGeneration]),
+      : JSON.stringify({ ...query, page: page.page }),
   })
   // Keep the page actually shown, so later growth does not jump back.
   const answer = rows.loading ? null : rows.data

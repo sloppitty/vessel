@@ -1,5 +1,5 @@
 import type { TradingMode } from '@/api/paper'
-import { createRef, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { createRef, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { Tooltip } from 'radix-ui'
 import type { BrokerAccount, Overview, WorkspaceApi } from '@/api/workspace'
 import { errorMessage } from '@/api/errors'
@@ -15,6 +15,8 @@ import type { PlayLogChange } from '@/features/plays/log-draft'
 import { initialPlaysList } from '@/features/plays/plays-list'
 import type { PlayView } from '@/api/plays'
 import { useMonitorEvents } from './useMonitorEvents'
+import { everything, generationsFor, initialGenerations, invalidate, playGeneration, scopeAccount, type ReadScope } from './invalidation'
+import { generationReads } from '@/lib/generation-reads'
 import { countIncidents, incidentsBeyondCap, monitorIncidents } from '@/features/monitor/incidents'
 import { IncidentCount } from '@/features/monitor/IncidentBadge'
 import { useInAppNotifications } from '@/features/notifications/useInAppNotifications'
@@ -287,8 +289,14 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
   const [managedPortfolioId, setManagedPortfolioId] = useState<string | null>(null)
   const [managedAccountId, setManagedAccountId] = useState<string | null>(null)
   const setNotice = useCallback((message: string) => { notify({ tone: 'success', message }) }, [notify])
-  const [reloadKey, setReloadKey] = useState(0)
-  const reload = useCallback(() => setReloadKey(key => key + 1), [])
+  // Reload generations by area, account and Play: the owner's Reload and every finished change reload everything, while a
+  // monitor event reloads only the reads it can change (see `invalidation.ts`).
+  const [generations, setGenerations] = useState(initialGenerations)
+  const changed = useCallback((scopes: readonly ReadScope[]) => setGenerations(state => invalidate(state, scopes)), [])
+  const reload = useCallback(() => changed([everything]), [changed])
+  const reloadKey = generations.total.overview
+  // The saved Play the Plays editor holds: its own reads follow only changes that can concern it.
+  const openPlay = playsSession.saved?.summary ?? null
   // A write answered under the session another tab replaced may still have applied: say so and read everything again.
   useEffect(() => onApiEvent(api, event => {
     if (event.type !== 'session-changed') return
@@ -311,7 +319,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
   const updatedVersion = useSyncExternalStore(onVersionMismatch, apiVersionMismatch)
   useEffect(() => { reportApiVersion(system.version) }, [system.version])
   const checkVersion = useCallback(() => { realApi.apiVersion().then(reportApiVersion, () => undefined) }, [realApi])
-  const monitor = useMonitorEvents(realApi, disconnectedApi !== api, reload, reloadKey, inApp.handlers, tradingMode === 'real', checkVersion)
+  const monitor = useMonitorEvents(realApi, disconnectedApi !== api, changed, generations.total.monitor, inApp.handlers, tradingMode === 'real', checkVersion)
   // The persistent incident count: stored monitor records only, never notifications. Shared by the Plays entry and Overview.
   const incidents = useMemo(() => monitorIncidents(monitor.summary?.accounts ?? []), [monitor.summary])
   const incidentCounts = countIncidents(incidents, incidentsBeyondCap(monitor.summary?.accounts ?? []))
@@ -322,14 +330,20 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
   const pending = (loading && data === null) || (tradingMode === 'real' && !monitor.cursorReady)
   const error = loading ? null : loadError
   const cursorReady = tradingMode === 'paper' || monitor.cursorReady
+  // A new generation reads the Overview document again after the read in flight, which it never aborts.
+  const overviewGeneration = useEffectEvent(() => reloadKey)
+  const rereadOverview = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (disconnectedApi === api || !cursorReady) return
     const controller = new AbortController()
-    let active = true
-    api.overview(controller.signal).then(next => { if (active) { setData(next); setOverviewQuery(query => { const scope = resolveOverviewScope(query.scope, next.accounts, next.portfolios); return scope === query.scope ? query : { ...query, scope } }); setLoadError(null); setLoaded({ api, key: reloadKey }) } })
-      .catch(cause => { if (active) { setLoadError(errorMessage(cause, 'The workspace could not be loaded.')); setLoaded({ api, key: reloadKey }) } })
-    return () => { active = false; controller.abort() }
-  }, [api, reloadKey, disconnectedApi, cursorReady])
+    const active = () => !controller.signal.aborted
+    const reads = generationReads(controller.signal, overviewGeneration, key => api.overview(controller.signal).then(next => { if (active()) { setData(next); setOverviewQuery(query => { const scope = resolveOverviewScope(query.scope, next.accounts, next.portfolios); return scope === query.scope ? query : { ...query, scope } }); setLoadError(null); setLoaded({ api, key }) } },
+      cause => { if (active()) { setLoadError(errorMessage(cause, 'The workspace could not be loaded.')); setLoaded({ api, key }) } }))
+    rereadOverview.current = reads
+    reads()
+    return () => { controller.abort(); rereadOverview.current = null }
+  }, [api, disconnectedApi, cursorReady])
+  useEffect(() => { rereadOverview.current?.() }, [reloadKey])
   useEffect(() => {
     if (!menuOpen) return
     const previousOverflow = document.body.style.overflow
@@ -652,7 +666,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
           <PageErrorBoundary resetKey={page} key={playsLifetime.generation}>
             <Suspense fallback={<PageLoading />}>
               <PlaysPage workRef={playsLifetime.work} active={page === 'plays' && disconnectedApi !== api} accounts={accounts} portfolios={portfolios}
-                reloadGeneration={reloadKey} accountMonitors={monitor.summary?.accounts ?? []} onManageAccount={id => {
+                reloadGeneration={generations.total.plays} playGeneration={openPlay ? playGeneration(generations, openPlay.accountId, openPlay.id) : generations.total.plays} accountMonitors={monitor.summary?.accounts ?? []} onManageAccount={id => {
                   const account = accounts.find(item => item.id === id)
                   if (account) manageAccount(account)
                 }}
@@ -664,10 +678,10 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
           </PageErrorBoundary>
         </div>}
         <PageErrorBoundary key={page}><div className="page-settle">
-        {page === 'review' && cursorReady && <Suspense fallback={<PageLoading />}><ReviewPage api={api} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} workspaceAccounts={accounts} /></Suspense>}
+        {page === 'review' && cursorReady && <Suspense fallback={<PageLoading />}><ReviewPage api={api} reloadGeneration={generations.total.review} onOpenPlay={id => viewPlay(id)} workspaceAccounts={accounts} /></Suspense>}
 
         {page === 'overview' && data && <OverviewPage data={data} api={api} monitors={monitor.summary?.accounts ?? []} incidents={incidents} overviewQuery={overviewQuery} setOverviewQuery={setOverviewQuery}
-          reloadKey={reloadKey} refreshAllAction={refreshAllAction} refreshing={refreshing} onAddAccount={() => setAccountDialog(true)}
+          reloadKeys={generationsFor(generations, scopeAccount(overviewQuery.scope))} refreshAllAction={refreshAllAction} refreshing={refreshing} onAddAccount={() => setAccountDialog(true)}
           onCreatePortfolio={() => setPortfolioDialog(true)} onAccounts={() => navigate('accounts', true)} onActivity={() => navigate('activity', true)}
           viewAccount={viewAccount} sync={sync} manageAccount={manageAccount} browsePlays={browsePlays} viewPlay={id => viewPlay(id)} reload={reload} />}
 
@@ -675,12 +689,12 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
           onCreatePortfolio={() => setPortfolioDialog(true)} onOpen={id => { setPortfolioFilter(id); navigate('accounts', true) }}
           onManage={(id, focusAccounts) => { setFocusPortfolioAccounts(focusAccounts); setManagedPortfolioId(id) }} />}
 
-        {page === 'accounts' && data && (selectedAccount ? <AccountDetail key={selectedAccount.id} account={selectedAccount} api={api} monitor={monitor.summary?.accounts.find(item => item.accountId === selectedAccount.id) ?? null} refreshing={refreshing === selectedAccount.id} busy={refreshing !== null} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} onCreated={reload} onSync={id => { void sync(id) }} onManage={() => manageAccount(selectedAccount)} onBack={backToAccounts} /> :
+        {page === 'accounts' && data && (selectedAccount ? <AccountDetail key={selectedAccount.id} account={selectedAccount} api={api} monitor={monitor.summary?.accounts.find(item => item.accountId === selectedAccount.id) ?? null} refreshing={refreshing === selectedAccount.id} busy={refreshing !== null} reloadGeneration={generationsFor(generations, selectedAccount.id).activity} onOpenPlay={id => viewPlay(id)} onCreated={reload} onSync={id => { void sync(id) }} onManage={() => manageAccount(selectedAccount)} onBack={backToAccounts} /> :
           <AccountsPanel monitors={monitor.summary?.accounts ?? []} api={api} onChanged={managementChanged} onReload={reload} filters={accountFilters} onFiltersChange={setAccountFilters} accounts={accounts} portfolios={portfolios} portfolioFilter={activePortfolioFilter} onPortfolioFilter={setPortfolioFilter}
             refreshing={refreshing} refreshAction={refreshAllAction} onDetail={viewAccount} onSync={id => { void sync(id) }} onManage={manageAccount} onAdd={() => setAccountDialog(true)} />)}
 
 
-        {page === 'activity' && data && <section className="shell-panel"><header className="shell-panel-heading"><h2>Position operations</h2></header><ActivityOperations api={api} accounts={accounts} portfolios={portfolios} filters state={activityState} onStateChange={setActivityState} reloadGeneration={reloadKey} onOpenPlay={id => viewPlay(id)} onCreated={reload} /></section>}
+        {page === 'activity' && data && <section className="shell-panel"><header className="shell-panel-heading"><h2>Position operations</h2></header><ActivityOperations api={api} accounts={accounts} portfolios={portfolios} filters state={activityState} onStateChange={setActivityState} reloadGeneration={generationsFor(generations, accounts.some(a => a.isEnabled && a.id === activityState.filters.account) ? activityState.filters.account : null).activity} onOpenPlay={id => viewPlay(id)} onCreated={reload} /></section>}
 
         {page === 'notifications' && tradingMode === 'paper' && <p className="workspace-scope-note">Real-journal notifications remain active. Switch to Journal to view the notification list.</p>}
         {page === 'notifications' && tradingMode === 'real' && cursorReady && <Suspense fallback={<PageLoading />}><NotificationsPage api={api} inApp={inApp} accounts={accounts}

@@ -18,6 +18,9 @@
   null instead of a partial sum when a fill is allocated between Plays.
 - When the host .NET SDK does not match `global.json` and Docker is available, the pre-push
   hook runs the backend build in the pinned SDK image instead of skipping it.
+- Live updates reload only the data an event can change, at most once a second, and no
+  longer cancel a slow page load: importing many fills no longer keeps Review or Activity
+  loading.
 
 ### Fixed
 

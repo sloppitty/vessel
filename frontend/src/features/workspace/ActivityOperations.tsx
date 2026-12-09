@@ -65,14 +65,15 @@ export function ActivityOperations({ api, accounts, portfolios = [], accountId, 
   }
   const queryKey = JSON.stringify(requested)
   const query = useMemo(() => JSON.parse(queryKey) as ActivityQuery, [queryKey])
-  const key = JSON.stringify([queryKey, reloadGeneration, retry])
+  // The reload generation rereads the same key without aborting the read in flight.
+  const key = JSON.stringify([queryKey, retry])
   const listKey = JSON.stringify([{ ...query, page: undefined }, reloadGeneration, retry])
   // A page past the end comes back clamped: the answer also answers the clamped page's key, which the list adopts below
   // without reading it again. Earlier pages stay on screen while a read runs.
   // Each read answers with its own wrapper, so an accepted read is told apart from an adopted one even if the pages match.
   const read = useApiRead(api, key, (client, signal) => client.activity(query, signal).then(page => ({ page })), {
-    fallback: 'Operations could not be loaded.', keepPrevious: 'always',
-    answers: ({ page }, asked) => page.page === query.page ? asked : JSON.stringify([JSON.stringify({ ...query, page: page.page }), reloadGeneration, retry]),
+    fallback: 'Operations could not be loaded.', keepPrevious: 'always', reloadKey: reloadGeneration,
+    answers: ({ page }, asked) => page.page === query.page ? asked : JSON.stringify([JSON.stringify({ ...query, page: page.page }), retry]),
   })
   const pending = read.loading
   const settled = pending ? undefined : read.data

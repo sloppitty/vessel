@@ -11,7 +11,7 @@ import { ApplicationShell } from './ApplicationShell'
 import { activityFillsFixture, activityFixture, activityPage, operationFixture } from '@/test/activity-fixture'
 import { retrospectiveFixture, retrospectiveSavedFixture } from '@/test/retrospective.fixtures'
 import { discoveryFixture, indexAccount, indexVenue } from '@/test/account-access-fixture'
-import { discrepancyFixture, eventCursor, eventFrame, missingStopFixture, monitorFixture, monitorSummaryFixture, shortStopFixture } from '@/test/monitor-fixture'
+import { discrepancyFixture, eventCursor, eventFrame, missingStopFixture, monitorEventFixture, monitorFixture, monitorSummaryFixture, shortStopFixture } from '@/test/monitor-fixture'
 import type { MonitorEventPage, MonitorStreamEvent } from '@/api/monitor'
 import type { PlayExecution } from '@/api/plays'
 import { chooseInPicker } from '@/test/account-picker'
@@ -108,6 +108,35 @@ describe('Main application shell', () => {
     expect(client.runAccountMonitor).not.toHaveBeenCalled()
     expect(client.sync).not.toHaveBeenCalled()
     expect(document.querySelector('.notification')).toBeNull()
+  })
+  it('reloads only what a burst of fills can change, once, and lets a slow read finish', async () => {
+    let emit!: (event: MonitorStreamEvent) => void
+    const client = api({ overview: vi.fn().mockResolvedValue(overviewFixture),
+      monitorEvents: vi.fn().mockResolvedValue({ events: [], nextCursor: eventCursor('12'), resetRequired: true }),
+      monitorStream: vi.fn((_after, signal, onEvent) => new Promise<void>(resolve => {
+        emit = onEvent; signal.addEventListener('abort', () => resolve(), { once: true })
+      })),
+    })
+    render(<ApplicationShell identity={shellIdentityFixture()} system={systemFixture} disconnect={vi.fn()} api={client} />)
+    await screen.findByRole('button', { name: 'View Main account' })
+    await waitFor(() => expect(client.activity).toHaveBeenCalledOnce())
+    // The fixture's Overview summary never answers: a slow read.
+    expect(client.overviewSummary).toHaveBeenCalledOnce()
+    const summarySignal = vi.mocked(client.overviewSummary).mock.calls[0]![1]!
+    act(() => {
+      emit({ type: 'status', status: { state: 'ready', nextCursor: eventCursor('12') } })
+      for (let sequence = 13; sequence < 33; sequence++) {
+        emit(eventFrame({ ...monitorEventFixture, type: 'execution.filled', sequence: String(sequence) }))
+      }
+    })
+    await waitFor(() => expect(client.overview).toHaveBeenCalledTimes(2), { timeout: 3000 })
+    await waitFor(() => expect(client.activity).toHaveBeenCalledTimes(2))
+    expect(client.monitor).toHaveBeenCalledOnce()
+    expect(summarySignal.aborted).toBe(false)
+    expect(client.overviewSummary).toHaveBeenCalledOnce()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1200)) })
+    expect(client.overview).toHaveBeenCalledTimes(2)
+    expect(client.activity).toHaveBeenCalledTimes(2)
   })
   it('dismisses account-level discrepancies with a stored reload and no venue request', async () => {
     const client = api({ overview: vi.fn().mockResolvedValue(overviewFixture),

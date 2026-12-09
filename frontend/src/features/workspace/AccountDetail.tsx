@@ -43,6 +43,8 @@ export function AccountDetail({ account, api, refreshing, busy = refreshing, onS
   const synced = !paper && venues.can(account.venueId, 'sync')
   const wallet = !paper && venues.can(account.venueId, 'stablecoinWallet')
   // A refresh ends with a shell reload, so an in-flight refresh does not start a racing read.
+  // A new sync or enabled state starts the account's lists afresh; a reload generation rereads them in place.
+  const accountKey = JSON.stringify([account.id, account.lastSyncedAtUtc, account.isEnabled])
   const requestKey = JSON.stringify([account.id, account.lastSyncedAtUtc, account.isEnabled, reloadGeneration])
   const read = useApiRead(api, requestKey, (client, signal) => client.snapshot(account.id, signal),
     { fallback: 'Unable to read the account.', enabled: !paper })
@@ -97,7 +99,7 @@ export function AccountDetail({ account, api, refreshing, busy = refreshing, onS
         <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Contract</th><th>Signed quantity</th><th>Entry price</th><th>Unrealized P&amp;L</th><th>Leverage</th><th>Liquidation (venue)</th></tr></thead><tbody>{snapshot.positions.map(p => <tr key={p.contractId}><td><strong>{p.contractId}</strong></td><td>{amount(p.signedQuantity)}</td><td>{price(p.entryPrice)}</td><td>{money(p.unrealizedPnlUsd)}</td><td>{p.leverage === null ? '—' : `${p.leverage}×`}</td><td>{p.liquidationPrice ? price(p.liquidationPrice) : 'Not reported'}{p.marginMode ? <small> · {p.marginMode}</small> : null}</td></tr>)}</tbody></table></div>}
       {account.isEnabled && !pending && snapshot?.positionsComplete === false && <p className="workspace-scope-note in-panel" role="note">The latest read did not cover every position, so this list may be incomplete. Positions not listed are unknown, not closed.</p>}
     </section>}
-    <section className="shell-panel"><header className="shell-panel-heading"><h2>{paper ? 'Simulated operations' : 'Recent executions'}</h2></header>{!account.isEnabled ? <div className="workspace-empty small-empty"><strong>Imported movements hidden while disabled</strong></div> : <ActivityOperations key={requestKey} api={api} accountId={account.id} accounts={[account]} reloadGeneration={reloadGeneration} {...(onOpenPlay ? { onOpenPlay } : {})} {...(onCreated ? { onCreated } : {})} />}</section>
+    <section className="shell-panel"><header className="shell-panel-heading"><h2>{paper ? 'Simulated operations' : 'Recent executions'}</h2></header>{!account.isEnabled ? <div className="workspace-empty small-empty"><strong>Imported movements hidden while disabled</strong></div> : <ActivityOperations key={accountKey} api={api} accountId={account.id} accounts={[account]} reloadGeneration={reloadGeneration} {...(onOpenPlay ? { onOpenPlay } : {})} {...(onCreated ? { onCreated } : {})} />}</section>
     {!paper && account.isEnabled && <ImportConflicts api={api} accountId={account.id} reloadKey={requestKey} />}
     {!paper && synced && account.isEnabled && <HistoryCoverage api={api} accountId={account.id} reloadKey={requestKey} />}
   </div>

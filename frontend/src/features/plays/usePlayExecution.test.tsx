@@ -168,21 +168,27 @@ describe('stored Play execution', () => {
     expect(api.runAccountMonitor).not.toHaveBeenCalled()
   })
 
-  it.each(['resolve', 'reject'] as const)('ignores an older stored refresh that %ss after a newer response', async outcome => {
+  it.each(['resolve', 'reject'] as const)('lets a read in flight %s on new shell generations, then reads once more and shows that', async outcome => {
     const older = deferred()
     const api = client()
     vi.mocked(api.playExecution).mockReturnValueOnce(older.promise)
     const view = renderHook(({ generation }) => usePlayExecution(api, execution.playId, 'open', generation),
       { initialProps: { generation: 0 } })
     view.rerender({ generation: 1 })
+    view.rerender({ generation: 2 })
     await act(async () => {})
-    expect(vi.mocked(api.playExecution).mock.calls[0]![1]!.aborted).toBe(true)
+    expect(api.playExecution).toHaveBeenCalledOnce()
+    expect(vi.mocked(api.playExecution).mock.calls[0]![1]!.aborted).toBe(false)
     await act(async () => {
       if (outcome === 'resolve') older.resolve({ ...execution, status: 'closed' })
       else older.reject(new ApiError('http', 'Old read failed.', 502))
     })
+    await act(async () => {})
+    expect(api.playExecution).toHaveBeenCalledTimes(2)
     expect(view.result.current.execution).toBe(execution)
     expect(view.result.current.error).toBeNull()
+    view.unmount()
+    expect(vi.mocked(api.playExecution).mock.calls[1]![1]!.aborted).toBe(true)
   })
 
   it.each(['play', 'api', 'disconnect', 'return'] as const)('retires requests and old action callbacks on %s replacement', async replacement => {
