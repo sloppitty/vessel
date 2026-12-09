@@ -152,7 +152,23 @@ full re-run); Integration 1593 passed, 2 skipped (S3). Frontend typecheck, lint 
 
 ### #187 Paper venue by capability and exact decimals
 
-Not started.
+PR: https://github.com/sloppitty/vessel/pull/182. `PaperAccountCandidate` carries the account's `VenueId`, and `PaperScheduler` groups the tick's accounts
+by venue: that venue's deadline, `PaperExecution` capability and candle reader, rate-limit deferral, real-monitor
+capacity count and `vessel-venue-budget:{venue}`/`vessel-venue-paper-read:{venue}` keys apply only to its accounts,
+and candle windows are shared only within a venue. A venue in backoff, at capacity or without a paper reader skips its
+own accounts (checkpoints kept) instead of ending the tick; a missing reader or capability skips its accounts but
+fails the tick after the other venues run, so health still fails (review fix). `ParseCandle` reads prices (and a
+reported no-trade candle's volume) with `ExactDecimal.TryParseVenue` (nonnegative), so over-precise or
+out-of-range text is a deterministic malformed candle, never rounded. Hyperliquid-only installs behave as before.
+`CK_accounts_paper` still pins paper accounts to Hyperliquid (the owner's Hyperliquid-only rule); a second paper venue
+needs an owner decision and a migration. The ownerless-SQL inventory now lists the parameterized venue lock statements.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 948 passed; UseCases
+739 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1590 passed, 2 skipped (S3).
+New tests: two paper-capable venues read their own candles (same contract, no shared window), a venue in backoff, rate
+limited or at real capacity does not hold the other, and an over-precise candle price is rejected with the
+five-minute source-failure timer started (`PaperWorkerPostgresTests`; the constraint is dropped only in the throwaway
+database), plus exact-text parse cases (`PaperWorkerTests`). Upgrade step: none (no migration).
 
 ## #175 Frontend live updates and contracts
 
@@ -171,13 +187,38 @@ generation. Upgrade step: none.
 
 ### #189 Recorded backend fixtures for API contracts
 
-Not started.
+In review: [#183](https://github.com/sloppitty/vessel/pull/183). `ApiContractFixtureTests` (Vessel.Integration.Tests) serves the synthetic golden journal through
+the real API over PostgreSQL on its fixed clock and records `plays-api.json` (list pages, counts, a Closed and an Open
+Play, their executions, history), `activity-api.json` (pages, operation fills), `review-api.json` (document,
+exclusions, a process lane), `overview-summary-api.json` (by portfolio and by account) and `notifications-api.json`
+(head, pages, stream frames, claim, read all, read, preferences) under `frontend/src/test/contracts/`. Each entry keeps
+the request path. They are written and compared through the monitor fixture's mechanism, now shared as
+`ContractFixtures.AssertMatchesAsync` (`VESSEL_UPDATE_CONTRACT_FIXTURES=1` regenerates). Venue marks are fixed and
+every venue HTTP request is refused and counted (asserted zero): without that the host read live Hyperliquid and RISEx
+marks. `api-contract.test.ts` rebuilds the paths that have `api/*` path functions (inline-built routes are not compared), parses each body with the real guards,
+asserts key values and checks that a renamed field is rejected. Verified: the recordings were identical across three
+runs. Backend Release build 0 warnings; Unit 948, UseCases 738 (1 skipped), Venues 1079 (5 live skipped), Api 428,
+Integration 1590 (2 S3 skipped) passed with the throwaway database. Frontend typecheck, lint and build pass; the full
+test run passed 4565 of 4566, and the one failure, `PaperSettings`, passed alone (load flake). Guard strictness is
+unchanged: `notifications.ts` rejects extra keys, the other guards accept them. Upgrade step: none.
 
 ## #176 Business logic out of Persistence; split large classes
 
 ### #190 Application ledger builder
 
-Not started.
+PR: https://github.com/sloppitty/vessel/pull/184. `IPlayLedgerReader` (Application port, `Persistence/PlayLedgerReader`) reads a set of Plays' linked links,
+orders, retained fills and allocations in at most eight owner-scoped queries; `PlayLedgerBuilder` (Application) builds
+each ledger with `FillAllocations.Ledger` and its completeness. `RiskStore` (through `OpenRiskLedger`) and `SizingStore`,
+and through it Review and the journal search projection, now use it; the stores only select Plays and load facts. The copies disagreed
+on a linked order that is not stored (risk: missing executions; sizing/Review: silently no fills). It cannot occur: the
+link's foreign key to its order is `ON DELETE RESTRICT` with the same owner and account (a new database test shows the
+delete refused with 23001). The builder still treats it as incomplete everywhere. No existing result changed. Event
+drafting still re-reads its facts (#191); the Application-side copies in `PlayExecutionService.Settle` (#192) and the
+monitor's protection checks remain.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 953 passed (5 new builder
+tests); UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1603 passed, 2 skipped
+(S3), 1 failed under load (`MultiOwnerWorkerTests…funding_read…`, passed alone). Upgrade step: none.
 
 ### #191 Event drafting in Application
 

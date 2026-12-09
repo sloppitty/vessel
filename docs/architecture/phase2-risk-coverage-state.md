@@ -83,9 +83,9 @@ October 21, 2026. Implemented on `t3/phase2-open-risk`.
     remaining size of its open or triggered linked orders as the venue
     reported them, so a filled, cancelled or rejected order adds nothing and
     a replacement order counts for itself (November 17, issue #117; it was
-    the stops whose linked orders had not executed at all). `RiskStore`
-    passes each linked stop order's status, sizes and retained executions as
-    `RiskOrder`;
+    the stops whose linked orders had not executed at all). `OpenRiskLedger`
+    (Application, from the shared Play ledger since trk #190) passes each
+    linked stop order's status, sizes and retained executions as `RiskOrder`;
   - the unfilled remainder of each entry counts at its planned price against
     every stop;
   - each stop's loss is clamped at zero.

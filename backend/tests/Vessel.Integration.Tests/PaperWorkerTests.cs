@@ -92,4 +92,33 @@ public sealed class PaperWorkerTests
         Assert.Equal(0.03224m, parsed.Close);
         Assert.Equal(DateTimeOffset.Parse("2026-10-20T16:18:00Z"), parsed.CloseAtUtc);
     }
+
+    [Theory]
+    [InlineData("101.00000000000000000000000000001")]
+    [InlineData("79228162514264337593543950336")]
+    [InlineData("-1")]
+    [InlineData("1e2")]
+    [InlineData(".5")]
+    [InlineData(" 100")]
+    public void A_candle_value_that_is_not_exact_venue_decimal_text_is_rejected_not_rounded(string text)
+    {
+        var at = DateTimeOffset.Parse("2026-10-20T12:00:00Z");
+        var raw = new VenueCandle(at.ToUnixTimeMilliseconds(), at.AddMinutes(1).ToUnixTimeMilliseconds() - 1,
+            "100", "101", "99", "100", "1", 1);
+        Assert.Throws<FormatException>(() => PaperScheduler.ParseCandle(raw with { High = text }));
+        Assert.Throws<FormatException>(() => PaperScheduler.ParseCandle(raw with { Low = text }));
+    }
+
+    [Fact]
+    public void Exact_candle_text_keeps_every_digit()
+    {
+        var at = DateTimeOffset.Parse("2026-10-20T12:00:00Z");
+        var raw = new VenueCandle(at.ToUnixTimeMilliseconds(), at.AddMinutes(1).ToUnixTimeMilliseconds() - 1,
+            "0.0000000000000000000000000001", "79228162514264337593543950335", "0.0000000000000000000000000001",
+            "1.2345678901234567890123456789", "1", 1);
+        var parsed = PaperScheduler.ParseCandle(raw);
+        Assert.Equal(0.0000000000000000000000000001m, parsed.Open);
+        Assert.Equal(decimal.MaxValue, parsed.High);
+        Assert.Equal(1.2345678901234567890123456789m, parsed.Close);
+    }
 }

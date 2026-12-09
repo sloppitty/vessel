@@ -1,0 +1,863 @@
+{
+  "listAll": {
+    "path": "/api/plays?view=all",
+    "body": {
+      "plays": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "title": "",
+          "status": "open",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "instrumentSource": "venue",
+          "direction": "short",
+          "planRevision": 1,
+          "version": 3,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-08T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-09T12:00:00+00:00",
+          "plannedAtUtc": "2026-11-08T12:00:00+00:00",
+          "endedAtUtc": null,
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "active",
+            "exitAtUtc": null,
+            "resultUsd": null,
+            "estimatedR": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "title": "",
+          "status": "planned",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 2,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-09T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-09T12:00:00+00:00",
+          "plannedAtUtc": "2026-11-09T12:00:00+00:00",
+          "endedAtUtc": null,
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "active",
+            "exitAtUtc": null,
+            "resultUsd": null,
+            "estimatedR": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-04T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-05T13:00:00+00:00",
+          "plannedAtUtc": "2026-11-04T12:00:00+00:00",
+          "endedAtUtc": "2026-11-05T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-11-05T12:00:00+00:00",
+            "resultUsd": "-0.2",
+            "estimatedR": "-0.04",
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000006",
+          "venueId": "risex",
+          "instrument": "ETH",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-03T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-05T13:00:00+00:00",
+          "plannedAtUtc": "2026-11-03T12:00:00+00:00",
+          "endedAtUtc": "2026-11-05T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-11-05T12:00:00+00:00",
+            "resultUsd": "-10.2",
+            "estimatedR": "-1.02",
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-01T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-02T13:00:00+00:00",
+          "plannedAtUtc": "2026-11-01T12:00:00+00:00",
+          "endedAtUtc": "2026-11-02T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "executions",
+            "exitAtUtc": "2026-11-02T12:00:00+00:00",
+            "resultUsd": null,
+            "estimatedR": null,
+            "reason": "Review leaves this Play out because its executions are incomplete or do not settle it."
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-10-30T11:55:00+00:00",
+          "updatedAtUtc": "2026-10-31T13:00:00+00:00",
+          "plannedAtUtc": "2026-10-30T12:00:00+00:00",
+          "endedAtUtc": "2026-10-31T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-10-31T12:00:00+00:00",
+            "resultUsd": "5.6",
+            "estimatedR": "0.56",
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000009",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-10-29T11:55:00+00:00",
+          "updatedAtUtc": "2026-10-30T13:00:00+00:00",
+          "plannedAtUtc": "2026-10-29T12:00:00+00:00",
+          "endedAtUtc": "2026-10-30T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-10-30T12:00:00+00:00",
+            "resultUsd": "0",
+            "estimatedR": "0",
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000010",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-10-27T11:55:00+00:00",
+          "updatedAtUtc": "2026-10-29T13:00:00+00:00",
+          "plannedAtUtc": "2026-10-27T12:00:00+00:00",
+          "endedAtUtc": "2026-10-29T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-10-29T12:00:00+00:00",
+            "resultUsd": "9.8",
+            "estimatedR": "1.96",
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000011",
+          "title": "",
+          "status": "closed",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "instrumentSource": "venue",
+          "direction": "short",
+          "planRevision": 1,
+          "version": 4,
+          "cancelReason": null,
+          "createdAtUtc": "2026-10-24T11:55:00+00:00",
+          "updatedAtUtc": "2026-10-26T13:00:00+00:00",
+          "plannedAtUtc": "2026-10-24T12:00:00+00:00",
+          "endedAtUtc": "2026-10-26T13:00:00+00:00",
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "scored",
+            "exitAtUtc": "2026-10-26T12:00:00+00:00",
+            "resultUsd": "-4.1",
+            "estimatedR": "-0.82",
+            "reason": null
+          }
+        }
+      ],
+      "view": "all",
+      "page": 1,
+      "pageSize": 25,
+      "totalCount": 9
+    }
+  },
+  "listProgress": {
+    "path": "/api/plays?view=progress",
+    "body": {
+      "plays": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "title": "",
+          "status": "open",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "instrumentSource": "venue",
+          "direction": "short",
+          "planRevision": 1,
+          "version": 3,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-08T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-09T12:00:00+00:00",
+          "plannedAtUtc": "2026-11-08T12:00:00+00:00",
+          "endedAtUtc": null,
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "active",
+            "exitAtUtc": null,
+            "resultUsd": null,
+            "estimatedR": null,
+            "reason": null
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "title": "",
+          "status": "planned",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "instrumentSource": "venue",
+          "direction": "long",
+          "planRevision": 1,
+          "version": 2,
+          "cancelReason": null,
+          "createdAtUtc": "2026-11-09T11:55:00+00:00",
+          "updatedAtUtc": "2026-11-09T12:00:00+00:00",
+          "plannedAtUtc": "2026-11-09T12:00:00+00:00",
+          "endedAtUtc": null,
+          "hasReview": false,
+          "origin": "planned",
+          "reviewedAtUtc": null,
+          "tradingMode": "real",
+          "reviewCompletion": null,
+          "reviewCompletedAtUtc": null,
+          "outcome": {
+            "state": "active",
+            "exitAtUtc": null,
+            "resultUsd": null,
+            "estimatedR": null,
+            "reason": null
+          }
+        }
+      ],
+      "view": "progress",
+      "page": 1,
+      "pageSize": 200,
+      "totalCount": 2
+    }
+  },
+  "counts": {
+    "path": "/api/plays/counts",
+    "body": {
+      "drafts": 0,
+      "progress": 2,
+      "review": 7,
+      "reviewed": 0,
+      "closed": 7,
+      "cancelled": 0,
+      "all": 9,
+      "unresolved": 0
+    }
+  },
+  "closedPlay": {
+    "path": "/api/plays/00000000-0000-4000-8000-000000000010",
+    "body": {
+      "summary": {
+        "id": "00000000-0000-4000-8000-000000000010",
+        "title": "",
+        "status": "closed",
+        "accountId": "00000000-0000-4000-8000-000000000002",
+        "venueId": "hyperliquid",
+        "instrument": "BTC",
+        "instrumentSource": "venue",
+        "direction": "long",
+        "planRevision": 1,
+        "version": 4,
+        "cancelReason": null,
+        "createdAtUtc": "2026-10-27T11:55:00+00:00",
+        "updatedAtUtc": "2026-10-29T13:00:00+00:00",
+        "plannedAtUtc": "2026-10-27T12:00:00+00:00",
+        "endedAtUtc": "2026-10-29T13:00:00+00:00",
+        "hasReview": false,
+        "origin": "planned",
+        "reviewedAtUtc": null,
+        "tradingMode": "real",
+        "reviewCompletion": null,
+        "reviewCompletedAtUtc": null
+      },
+      "plan": {
+        "direction": "long",
+        "sizingMode": "margin",
+        "size": "100",
+        "leverage": "1",
+        "budgetOverride": null,
+        "entries": [
+          {
+            "id": "e1",
+            "name": "Entry 1",
+            "color": "#b9c9e4",
+            "share": "100",
+            "price": "100",
+            "stops": [
+              {
+                "id": "s1",
+                "unit": "price",
+                "value": "95",
+                "share": "100"
+              }
+            ],
+            "targets": []
+          }
+        ],
+        "notes": {
+          "thesis": "",
+          "invalidation": "",
+          "strategy": "",
+          "evidence": ""
+        }
+      },
+      "drawings": {},
+      "review": "",
+      "structuredReview": {
+        "adherence": null,
+        "mistakeTag": null,
+        "lesson": "",
+        "nextAction": "",
+        "rule": null
+      }
+    }
+  },
+  "openPlay": {
+    "path": "/api/plays/00000000-0000-4000-8000-000000000001",
+    "body": {
+      "summary": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "title": "",
+        "status": "open",
+        "accountId": "00000000-0000-4000-8000-000000000002",
+        "venueId": "hyperliquid",
+        "instrument": "ETH",
+        "instrumentSource": "venue",
+        "direction": "short",
+        "planRevision": 1,
+        "version": 3,
+        "cancelReason": null,
+        "createdAtUtc": "2026-11-08T11:55:00+00:00",
+        "updatedAtUtc": "2026-11-09T12:00:00+00:00",
+        "plannedAtUtc": "2026-11-08T12:00:00+00:00",
+        "endedAtUtc": null,
+        "hasReview": false,
+        "origin": "planned",
+        "reviewedAtUtc": null,
+        "tradingMode": "real",
+        "reviewCompletion": null,
+        "reviewCompletedAtUtc": null
+      },
+      "plan": {
+        "direction": "short",
+        "sizingMode": "quantity",
+        "size": "4",
+        "leverage": "2",
+        "budgetOverride": null,
+        "entries": [
+          {
+            "id": "e1",
+            "name": "Entry 1",
+            "color": "#b9c9e4",
+            "share": "100",
+            "price": "50",
+            "stops": [
+              {
+                "id": "s1",
+                "unit": "price",
+                "value": "55",
+                "share": "100"
+              }
+            ],
+            "targets": []
+          }
+        ],
+        "notes": {
+          "thesis": "",
+          "invalidation": "",
+          "strategy": "",
+          "evidence": ""
+        }
+      },
+      "drawings": {},
+      "review": "",
+      "structuredReview": {
+        "adherence": null,
+        "mistakeTag": null,
+        "lesson": "",
+        "nextAction": "",
+        "rule": null
+      }
+    }
+  },
+  "closedExecution": {
+    "path": "/api/plays/00000000-0000-4000-8000-000000000010/execution",
+    "body": {
+      "playId": "00000000-0000-4000-8000-000000000010",
+      "status": "closed",
+      "tracked": true,
+      "reason": null,
+      "checkedAtUtc": null,
+      "totals": {
+        "enteredQuantity": "1",
+        "exitedQuantity": "1",
+        "openQuantity": "0",
+        "closedPnlUsd": "10",
+        "closedPnlBasis": "gross",
+        "fees": [
+          {
+            "token": "USDC",
+            "amount": "0.2"
+          }
+        ],
+        "venueNetUsd": "9.8",
+        "local": {
+          "netUsd": "9.8",
+          "basis": "executions",
+          "reason": null,
+          "signDiffers": false
+        },
+        "venueNotAllocated": false
+      },
+      "entries": [
+        {
+          "entryId": "e1",
+          "filledQuantity": "1",
+          "averageFillPrice": "100",
+          "restingOrders": 0,
+          "plannedPrice": "100",
+          "plannedQuantity": "1",
+          "planRevision": 1
+        }
+      ],
+      "links": [
+        {
+          "id": "00000000-0000-4000-8000-000000000012",
+          "role": "entry",
+          "entryId": "e1",
+          "levelId": null,
+          "state": "linked",
+          "source": "owner",
+          "order": {
+            "orderId": "order-a3",
+            "side": "buy",
+            "orderType": "Limit",
+            "limitPrice": "100",
+            "triggerPrice": null,
+            "reduceOnly": false,
+            "isPositionTpsl": false,
+            "originalSize": "1",
+            "remainingSize": "0",
+            "placedAtUtc": "2026-10-01T00:00:00+00:00",
+            "status": "filled",
+            "venueStatus": "filled",
+            "statusAtUtc": "2026-10-01T00:00:00+00:00"
+          },
+          "filledQuantity": "1",
+          "fills": [
+            {
+              "sourceFillId": "a3",
+              "direction": "Golden journal",
+              "price": "100",
+              "quantity": "1",
+              "fee": "0.1",
+              "feeToken": "USDC",
+              "closedPnlUsd": "0",
+              "occurredAtUtc": "2026-10-28T12:00:00+00:00",
+              "side": "buy",
+              "positionEffect": "open",
+              "pnlBasis": "gross"
+            }
+          ],
+          "otherPlay": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000013",
+          "role": "exit",
+          "entryId": null,
+          "levelId": null,
+          "state": "linked",
+          "source": "owner",
+          "order": {
+            "orderId": "order-a4",
+            "side": "sell",
+            "orderType": "Limit",
+            "limitPrice": "110",
+            "triggerPrice": null,
+            "reduceOnly": false,
+            "isPositionTpsl": false,
+            "originalSize": "1",
+            "remainingSize": "0",
+            "placedAtUtc": "2026-10-01T00:00:00+00:00",
+            "status": "filled",
+            "venueStatus": "filled",
+            "statusAtUtc": "2026-10-01T00:00:00+00:00"
+          },
+          "filledQuantity": "1",
+          "fills": [
+            {
+              "sourceFillId": "a4",
+              "direction": "Golden journal",
+              "price": "110",
+              "quantity": "1",
+              "fee": "0.1",
+              "feeToken": "USDC",
+              "closedPnlUsd": "10",
+              "occurredAtUtc": "2026-10-29T12:00:00+00:00",
+              "side": "sell",
+              "positionEffect": "close",
+              "pnlBasis": "gross"
+            }
+          ],
+          "otherPlay": null
+        }
+      ],
+      "suggestions": [],
+      "unlinkedOrders": [],
+      "notice": "Orders and fills come from the venue and link to this play by order ID. Price touches are never treated as fills. Quantities are base units from linked fills; closed PnL and fees are as the venue reports them.",
+      "issues": [],
+      "monitor": null,
+      "discrepancies": [],
+      "watches": [],
+      "receipt": {
+        "firstEntryAtUtc": "2026-10-28T12:00:00+00:00",
+        "lastExitAtUtc": "2026-10-29T12:00:00+00:00",
+        "averageEntryPrice": "100",
+        "averageExitPrice": "110",
+        "fillCount": 2,
+        "estimatedR": "1.96",
+        "initialRisk": "5",
+        "estimatedRReason": null,
+        "plannedAfterExecution": false
+      },
+      "earlierOrders": [],
+      "venuePosition": null,
+      "riskAtFirstFill": null,
+      "funding": {
+        "state": "incomplete",
+        "reason": "history-unproven",
+        "amountUsd": null,
+        "asset": null,
+        "paymentCount": null,
+        "fromUtc": null,
+        "toUtc": null
+      },
+      "sharedFills": [],
+      "allocationPlays": [],
+      "sharedFillCount": 0,
+      "sharedFillsNextOffset": null
+    }
+  },
+  "openExecution": {
+    "path": "/api/plays/00000000-0000-4000-8000-000000000001/execution",
+    "body": {
+      "playId": "00000000-0000-4000-8000-000000000001",
+      "status": "open",
+      "tracked": false,
+      "reason": "The account needs a source identity to track its orders.",
+      "checkedAtUtc": null,
+      "totals": {
+        "enteredQuantity": "2",
+        "exitedQuantity": "0",
+        "openQuantity": "2",
+        "closedPnlUsd": "0",
+        "closedPnlBasis": "gross",
+        "fees": [
+          {
+            "token": "USDC",
+            "amount": "0.05"
+          }
+        ],
+        "venueNetUsd": "-0.05",
+        "local": {
+          "netUsd": null,
+          "basis": "executions",
+          "reason": "The play is not closed.",
+          "signDiffers": false
+        },
+        "venueNotAllocated": false
+      },
+      "entries": [
+        {
+          "entryId": "e1",
+          "filledQuantity": "2",
+          "averageFillPrice": "51",
+          "restingOrders": 0,
+          "plannedPrice": "50",
+          "plannedQuantity": "4",
+          "planRevision": 1
+        }
+      ],
+      "links": [
+        {
+          "id": "00000000-0000-4000-8000-000000000014",
+          "role": "entry",
+          "entryId": "e1",
+          "levelId": null,
+          "state": "linked",
+          "source": "owner",
+          "order": {
+            "orderId": "order-a18",
+            "side": "sell",
+            "orderType": "Limit",
+            "limitPrice": "51",
+            "triggerPrice": null,
+            "reduceOnly": false,
+            "isPositionTpsl": false,
+            "originalSize": "2",
+            "remainingSize": "0",
+            "placedAtUtc": "2026-10-01T00:00:00+00:00",
+            "status": "filled",
+            "venueStatus": "filled",
+            "statusAtUtc": "2026-10-01T00:00:00+00:00"
+          },
+          "filledQuantity": "2",
+          "fills": [
+            {
+              "sourceFillId": "a18",
+              "direction": "Golden journal",
+              "price": "51",
+              "quantity": "2",
+              "fee": "0.05",
+              "feeToken": "USDC",
+              "closedPnlUsd": "0",
+              "occurredAtUtc": "2026-11-09T12:00:00+00:00",
+              "side": "sell",
+              "positionEffect": "open",
+              "pnlBasis": "gross"
+            }
+          ],
+          "otherPlay": null
+        }
+      ],
+      "suggestions": [],
+      "unlinkedOrders": [],
+      "notice": "Orders and fills come from the venue and link to this play by order ID. Price touches are never treated as fills. Quantities are base units from linked fills; closed PnL and fees are as the venue reports them.",
+      "issues": [],
+      "monitor": null,
+      "discrepancies": [],
+      "watches": [],
+      "receipt": {
+        "firstEntryAtUtc": "2026-11-09T12:00:00+00:00",
+        "lastExitAtUtc": null,
+        "averageEntryPrice": "51",
+        "averageExitPrice": null,
+        "fillCount": 1,
+        "estimatedR": null,
+        "initialRisk": null,
+        "estimatedRReason": "Known once the Play is closed and its fills settle it.",
+        "plannedAfterExecution": false
+      },
+      "earlierOrders": [],
+      "venuePosition": {
+        "signedQuantity": "-2",
+        "entryPrice": "51",
+        "liquidationPrice": null,
+        "marginMode": null,
+        "observedAtUtc": "2026-11-10T12:00:00+00:00"
+      },
+      "riskAtFirstFill": null,
+      "funding": {
+        "state": "incomplete",
+        "reason": "history-unproven",
+        "amountUsd": null,
+        "asset": null,
+        "paymentCount": null,
+        "fromUtc": null,
+        "toUtc": null
+      },
+      "sharedFills": [],
+      "allocationPlays": [],
+      "sharedFillCount": 0,
+      "sharedFillsNextOffset": null
+    }
+  },
+  "history": {
+    "path": "/api/plays/00000000-0000-4000-8000-000000000010/history",
+    "body": {
+      "revisions": [
+        {
+          "number": 1,
+          "status": "planned",
+          "reason": "Planned",
+          "createdAtUtc": "2026-10-27T12:00:00+00:00",
+          "plan": {
+            "direction": "long",
+            "sizingMode": "margin",
+            "size": "100",
+            "leverage": "1",
+            "budgetOverride": null,
+            "entries": [
+              {
+                "id": "e1",
+                "name": "Entry 1",
+                "color": "#b9c9e4",
+                "share": "100",
+                "price": "100",
+                "stops": [
+                  {
+                    "id": "s1",
+                    "unit": "price",
+                    "value": "95",
+                    "share": "100"
+                  }
+                ],
+                "targets": []
+              }
+            ],
+            "notes": {
+              "thesis": "",
+              "invalidation": "",
+              "strategy": "",
+              "evidence": ""
+            }
+          },
+          "preflight": null
+        }
+      ],
+      "statusChanges": [
+        {
+          "from": "draft",
+          "to": "planned",
+          "reason": null,
+          "note": null,
+          "occurredAtUtc": "2026-10-27T12:00:00+00:00",
+          "source": "owner",
+          "unresolvedReason": null,
+          "evidence": null
+        },
+        {
+          "from": "planned",
+          "to": "open",
+          "reason": null,
+          "note": "Filled",
+          "occurredAtUtc": "2026-10-28T12:00:00+00:00",
+          "source": "venue",
+          "unresolvedReason": null,
+          "evidence": null
+        },
+        {
+          "from": "open",
+          "to": "closed",
+          "reason": null,
+          "note": "Flat",
+          "occurredAtUtc": "2026-10-29T13:00:00+00:00",
+          "source": "venue",
+          "unresolvedReason": null,
+          "evidence": null
+        }
+      ],
+      "reviews": []
+    }
+  }
+}

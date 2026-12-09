@@ -91,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<Vessel.Application.Plays.Execution.IPlayExecutionStore, ExecutionStore>();
         services.AddScoped<Vessel.Application.Sizing.ISizingStore, SizingStore>();
         services.AddScoped<Vessel.Application.Risk.IOpenRiskStore, RiskStore>();
+        services.AddScoped<Vessel.Application.Plays.Execution.IPlayLedgerReader, PlayLedgerReader>();
         services.AddScoped<Vessel.Application.Reporting.IReportingStore, ReportingStore>();
         services.AddScoped<Vessel.Application.MarketSources.IMarketSourceStore, MarketSourceStore>();
         services.AddScoped<Vessel.Application.Export.IFactsExportStore, ExportStore>();

@@ -14,7 +14,7 @@ namespace Vessel.Tests;
 /// </summary>
 public sealed class GoldenJournalPostgresTests
 {
-    private static async Task<GoldenJournal> SeedAsync(CoreDatabase database)
+    internal static async Task<GoldenJournal> SeedAsync(CoreDatabase database)
     {
         var j = new GoldenJournal();
         await using var db = database.Context(GoldenJournal.Owner);
