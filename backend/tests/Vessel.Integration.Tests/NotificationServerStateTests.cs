@@ -66,6 +66,10 @@ public sealed class NotificationServerStateTests
         await using (var oldTable = runtime.Services.GetRequiredService<NpgsqlDataSource>()
                          .CreateCommand("SELECT to_regclass('notification_heartbeats') IS NULL"))
             Assert.Equal(true, await oldTable.ExecuteScalarAsync());
+        // The rest of the upgrade: the current API and workers run only on a fully migrated schema.
+        await using (var db = runtime.Database.Context(runtime.First))
+            await db.GetService<IMigrator>().MigrateAsync();
+        Assert.Equal(0, await runtime.CountAsync("server_notification_heartbeats"));
         await using var factory = new CoreApiFactory(runtime.First, connection: runtime.Database.ConnectionString,
             configure: services => services.AddSingleton<TimeProvider>(runtime.Clock));
         using var client = factory.AuthorizedClient();

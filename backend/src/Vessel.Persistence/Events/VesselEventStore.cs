@@ -144,10 +144,10 @@ public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMuta
             draft.OccurredAt.ToUniversalTime(), draft.DetectedAt.ToUniversalTime(), draft.Timeliness,
             draft.Relevance, draft.ExpiresAt?.ToUniversalTime(), draft.Subject, draft.Source, draft.Data);
         await VesselEventSql.ExecuteAsync(db, """
-            INSERT INTO events(owner_id,sequence,event_id,type,account_id,detected_at,expires_at,payload)
-            VALUES(@owner,@sequence,@id,@type,@account,@detected,@expires,CAST(@payload AS jsonb))
+            INSERT INTO events(owner_id,sequence,event_id,type,account_id,run_id,detected_at,expires_at,payload)
+            VALUES(@owner,@sequence,@id,@type,@account,@run,@detected,@expires,CAST(@payload AS jsonb))
             """, ct, ("owner", db.CurrentOwnerId), ("sequence", sequence), ("id", id), ("type", draft.Type),
-            ("account", draft.Subject.AccountId), ("detected", message.DetectedAt), ("expires", message.ExpiresAt),
+            ("account", draft.Subject.AccountId), ("run", message.RunId), ("detected", message.DetectedAt), ("expires", message.ExpiresAt),
             ("payload", JsonSerializer.Serialize(message, VesselEventJson.Options)));
         await outbox.StageAsync(message, ct);
     }

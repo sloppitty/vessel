@@ -45,7 +45,22 @@ under load; the class passed 3 of 3 times alone and in the other full runs. Upgr
 
 ### #178 Indexed run id for notification run grouping
 
-Not started.
+PR [#180](https://github.com/sloppitty/vessel/pull/180). `events.run_id uuid NULL` is written with every event from its
+typed `RunId` (the store's only insert). Migration `20261209114557_EventRunId` backfills rows detected in the last 31 days (older events exceed any `MaxEventAge` and can no longer be grouped; this keeps long retention within the migrate command timeout) in one `UPDATE`
+from `payload->>'runId'` where it is a canonical UUID (malformed, missing, numeric or null stay null), creates
+`ix_events_run_sequence (owner_id, run_id, sequence) WHERE run_id IS NOT NULL` and drops `ix_events_run`, the
+`payload->>'runId'` expression index from 20261017180000 (Down restores it and drops the column). Run grouping
+filters `e.run_id=@run`; every other condition is unchanged. The old query was not a full scan on every page: the
+first page used `ix_events_run`; a later page could use the primary key and discard other runs (12,000 rows for
+a 3,000-row page in the seeded plan test). Now run and sequence bound are index conditions on every page; the
+planner still top-N sorts the run's rows.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 948 passed; UseCases
+739 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1577 passed, 2 skipped, 1 failed:
+`NotificationServerStateTests.Upgrade_discards_owner_heartbeats…` ran current code on a schema stopped at
+20261018120000, so the new insert column was missing. It now finishes the upgrade first; with the new
+`EventRunIdPostgresTests` (backfill, Down and Up again; EXPLAIN before and after) and the notification classes:
+34 passed. Upgrade step: `./vessel upgrade` (adds a column and an index and backfills retained events).
 
 ### #179 Required constructor dependencies
 

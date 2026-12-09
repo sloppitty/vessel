@@ -133,8 +133,8 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/ServerStateStore.cs|c477ef386b9f9cae29887d69c0d3e2337b17906460cae10fdc8d2e989fd4b5dd",
             "Vessel.Persistence/ServerStateStore.cs|e6dc41ee45eddfeaad9785f33c42534223f79ae4627170351a604402d4b9f9fb",
             // Reviewed outside the classifier's owner-safe subset (joins, subqueries, CTEs, OR inside AND-ed groups):
-            // Run grouping: e.owner_id=@owner; cursor, subscription and sources join on e.owner_id.
-            "Vessel.Persistence/Notifications/NotificationStore.cs|2e4a474f20be70278c263306f2ab99290e08adba7c8fe44ab05fc4e3a86c17eb",
+            // Run grouping: e.owner_id=@owner; cursor, subscription and sources join on e.owner_id (by run_id since #178).
+            "Vessel.Persistence/Notifications/NotificationStore.cs|b3012ae18f7a50c1131baee4f1f15be7c20321a6014cd5271ed57965343bbb47",
             // Subject sources: CTE and s are owner-filtered; deliveries join on s.owner_id; the OR is inside an AND.
             "Vessel.Persistence/Notifications/NotificationStore.cs|09e99dedd0ebc3ed0fd43879379b208412b3bb5c3cf6847ded4ae49ed30c57e6",
             // Feed head: every scalar subquery filters owner_id=@owner.
