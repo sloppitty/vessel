@@ -11,6 +11,10 @@ public sealed class MonitorRunLog(ILogger<MonitorRunLog> logger) : IMonitorRunLo
     public void Failed(MonitorLease lease, string errorType) =>
         logger.LogWarning("Monitor run {RequestId} ({Trigger}) for account {AccountId} failed with {ErrorType}.",
             lease.RequestId, lease.Trigger, lease.AccountId, errorType);
+
+    public void WindowReadUnanchored(MonitorLease lease) =>
+        logger.LogWarning("Monitor run {RequestId} ({Trigger}) for account {AccountId}: the fill window did not return the newest stored fill; read the full window instead.",
+            lease.RequestId, lease.Trigger, lease.AccountId);
 }
 
 /// <summary>Renew through separate scopes so the read and its DbContext are never used concurrently.</summary>

@@ -47,7 +47,8 @@ public sealed partial class HyperliquidAdapterTests
             foreach (var body in new[] { Meta, KnownState, $"[{Fill}]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) bodies.Enqueue(body);
             await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(HyperliquidAccount(), null, CancellationToken.None);
             var first = handler.Requests.Count;
-            foreach (var body in new[] { KnownState, "[]", "\"default\"", "{\"balances\":[]}" }) bodies.Enqueue(body);
+            // The window starts before the stored fill, so the venue returns that fill again, as the monitor requires.
+            foreach (var body in new[] { KnownState, $"[{Fill}]", "\"default\"", "{\"balances\":[]}" }) bodies.Enqueue(body);
             clock.Advance(TimeSpan.FromSeconds(20));
             var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(HyperliquidAccount(), WindowStart, CancellationToken.None);
 
@@ -58,9 +59,9 @@ public sealed partial class HyperliquidAdapterTests
             Assert.Equal(WindowStart.ToUnixTimeMilliseconds(), window.GetProperty("startTime").GetInt64());
             Assert.False(window.TryGetProperty("endTime", out _));
             Assert.False(window.GetProperty("aggregateByTime").GetBoolean());
-            Assert.Empty(result.Fills);
+            Assert.Equal("18446744073709551615", Assert.Single(result.Fills).SourceFillId);
             Assert.False(result.FillHistoryTruncated);
-            Assert.Null(result.OldestRawFillAtUtc);
+            Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(StateTime - 1000), result.OldestRawFillAtUtc);
             Assert.Empty(bodies);
         }
     }

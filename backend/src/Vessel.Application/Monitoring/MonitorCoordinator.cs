@@ -245,7 +245,16 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 !await credentials.IsUsableAsync(capture.Account, ct))
                 return await FailAsync(lease, capture, true, "A usable read-only credential is required. Update it to resume monitoring.", ct);
             var reader = venues.Reader(capture.Account.VenueId) ?? throw new VenueReadException("Reader unavailable.");
-            var sync = await reader.ReadAsync(capture.Account, await FillsFromAsync(before, capture, ct), ct);
+            var fillsFrom = await FillsFromAsync(before, capture, ct);
+            var sync = await reader.ReadAsync(capture.Account, fillsFrom, ct);
+            if (fillsFrom is not null && !WindowAnchored(sync, before, capture, fillsFrom.Value))
+            {
+                // #184: a window read that would be trusted as continuous must return the newest stored fill again. One
+                // that does not (a venue ignoring or misreading the start, or returning too little) is replaced by the full
+                // newest-window read in this run, which is judged by the usual continuity rule.
+                log.WindowReadUnanchored(lease);
+                sync = await reader.ReadAsync(capture.Account, null, ct);
+            }
             if (!sync.Fills.All(VenueFactChecks.Valid))
                 throw new VenueReadException("Invalid execution facts.");
             if (refresh)
@@ -805,18 +814,35 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
 
     /// <summary>
     /// #184: where an incremental fill read may start: the continuity boundary minus <see cref="MonitorOptions.FillReadOverlap"/>.
-    /// Null, a full newest-window read, for a first import, while a history gap is open, and right after an import recorded
-    /// a new omission marker, so a full window reads that row again. The boundary only moves forward before the import
-    /// applies, so the start stays at or before the boundary that import's continuity is judged against.
+    /// Null, a full newest-window read, for a first import, while a history gap is open, and while an omission marker
+    /// first recorded within <see cref="MonitorOptions.OmissionRereadPeriod"/> may still be imported (not venue-forced,
+    /// and no retained fill has its source ID), so a row the venue fixes later is read again as the full read always did.
+    /// The boundary only moves forward before the import applies, so the start stays at or before the boundary that
+    /// import's continuity is judged against.
     /// </summary>
     private async Task<DateTimeOffset?> FillsFromAsync(MonitorAccount row, MonitorCapture capture, CancellationToken ct)
     {
         if (row.HasHistoryGap || ContinuityBoundary(row.NewestFillAtUtc, capture.NewestRetainedFillAtUtc) is not { } boundary)
             return null;
-        if (await store.NewestOmissionAtAsync(capture.Account.Id, ct) is { } omission &&
-            (row.LastObservationAtUtc is null || omission >= row.LastObservationAtUtc))
+        if (await store.HasUnresolvedOmissionSinceAsync(capture.Account.Id, time.GetUtcNow() - options.OmissionRereadPeriod, ct))
             return null;
         return boundary - options.FillReadOverlap;
+    }
+
+    /// <summary>
+    /// #184: whether a window read from <paramref name="from"/> can be trusted to cover everything since its start. The
+    /// window starts before the continuity boundary, so a venue that honoured the start returns the newest stored fill
+    /// again: its oldest raw row is at or before the boundary, and the newest retained fill (when it lies inside the
+    /// window) is among its fills or omissions by source ID. A read whose continuity is unknown, or that already shows a
+    /// gap, records no false coverage and is kept as it is.
+    /// </summary>
+    private static bool WindowAnchored(PerpetualVenueReadResult read, MonitorAccount row, MonitorCapture capture, DateTimeOffset from)
+    {
+        var boundary = ContinuityBoundary(row.NewestFillAtUtc, capture.NewestRetainedFillAtUtc);
+        if (read.FillHistoryTruncated is null && !read.FillHistoryComplete || ObservedGap(read, boundary)) return true;
+        if (read.OldestRawFillAtUtc is not { } oldest || oldest > boundary) return false;
+        return capture.NewestRetainedFillId is not { } anchor || capture.NewestRetainedFillAtUtc < from ||
+            read.Fills.Any(f => f.SourceFillId == anchor) || read.Omissions.Any(o => o.SourceId == anchor);
     }
 
     /// <summary>

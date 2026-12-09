@@ -26,13 +26,17 @@ public sealed partial class RisexAdapterTests
     {
         var cache = new RisexCatalogueCache(new FixedTime(Now));
         await Reader(cache: cache).Reader.ReadInstrumentsAsync(default);
-        var (reader, routes) = Reader(new() { ["/v1/trade-history"] = """{"data":{"trades":[],"page":1,"has_next_page":false}}""" }, cache);
+        // The window starts before the stored fill, so the venue returns that fill again, as the monitor requires.
+        var (reader, routes) = Reader(new()
+        {
+            ["/v1/trade-history"] = $$$"""{"data":{"trades":[{{{Trade("0xopen", "1", "BUY", "BUY", "0.086", "-0.086", Now.AddMinutes(-30))}}}],"page":1,"has_next_page":false}}"""
+        }, cache);
         var result = await reader.ReadAsync(RisexAccount(), WindowStart, default);
         Assert.Equal([$"GET /v1/portfolio/details?account={Address}",
             $"GET /v1/trade-history?account={Address}&start_time={Ns(WindowStart)}&end_time={Ns(Now)}&limit=1000&page=1"], routes.Requests);
-        Assert.Empty(result.Fills);
+        Assert.Equal("0xopen", Assert.Single(result.Fills).SourceFillId);
         Assert.False(result.FillHistoryTruncated);
-        Assert.Null(result.OldestRawFillAtUtc);
+        Assert.Equal(Now.AddMinutes(-30), result.OldestRawFillAtUtc);
     }
 
     [Fact]

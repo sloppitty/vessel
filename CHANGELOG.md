@@ -37,8 +37,9 @@
 - Account checks and Refresh make fewer venue requests: after the first import they read only
   fills since the newest stored fill, with a ten-minute overlap (`Vessel:Monitor:FillReadOverlap`),
   and reuse the shared market catalogue unless the read names a market it lacks. A window that
-  reaches the venue's page limit, an open history gap or a new omitted execution still reads the
-  full recent window with the same notices.
+  reaches the venue's page limit, or does not return the newest stored fill, an open history gap
+  or an execution omitted in the last three days (`Vessel:Monitor:OmissionRereadPeriod`) still
+  reads the full recent window with the same notices.
 
 ### Fixed
 

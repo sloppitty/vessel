@@ -15,4 +15,14 @@ public sealed class MonitorFillReadOverlapUnitTests
         Assert.Throws<InvalidOperationException>(() => new MonitorOptions { FillReadOverlap = TimeSpan.FromMinutes(5) }.Validate());
         Assert.Throws<InvalidOperationException>(() => new MonitorOptions { FillReadOverlap = TimeSpan.FromDays(31) }.Validate());
     }
+
+    [Fact]
+    public void Omission_reread_period_defaults_to_three_days_and_is_validated()
+    {
+        Assert.Equal(TimeSpan.FromDays(3), new MonitorOptions().OmissionRereadPeriod);
+        new MonitorOptions { OmissionRereadPeriod = TimeSpan.FromHours(1) }.Validate();
+        new MonitorOptions { OmissionRereadPeriod = TimeSpan.FromDays(30) }.Validate();
+        Assert.Throws<InvalidOperationException>(() => new MonitorOptions { OmissionRereadPeriod = TimeSpan.FromMinutes(59) }.Validate());
+        Assert.Throws<InvalidOperationException>(() => new MonitorOptions { OmissionRereadPeriod = TimeSpan.FromDays(31) }.Validate());
+    }
 }

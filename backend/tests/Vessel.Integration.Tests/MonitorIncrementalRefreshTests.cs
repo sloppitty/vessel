@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Vessel.Application.Monitoring;
 using Vessel.Application.Venues;
 using Vessel.Domain.Accounts;
 using Vessel.Domain.Monitoring;
@@ -9,18 +10,26 @@ namespace Vessel.Tests;
 /// <summary>
 /// #184: a refresh asks the adapter for fills from the newest fill known before it minus the overlap
 /// (<c>Vessel:Monitor:FillReadOverlap</c>, 10 minutes by default), and for the full newest window on a first import,
-/// while a history gap is open, and right after an import recorded a new omission marker.
+/// while a history gap is open, and while a recent omission marker may still be imported. A window read that does not
+/// return the newest stored fill again is replaced by the full read in the same run.
 /// </summary>
 public sealed partial class MonitorPostgresTests
 {
     private static readonly TimeSpan Overlap = TimeSpan.FromMinutes(10);
 
-    /// <summary>A venue with a time-window read: below its cap the window is read to its end, at the cap the full read replaces it.</summary>
+    /// <summary>How a misbehaving venue answers a window read.</summary>
+    private enum WindowFault { None, Empty, LaterThanStart }
+
+    /// <summary>
+    /// A venue with a time-window read: below its cap the window is read to its end, at the cap the full read replaces it.
+    /// <see cref="Fault"/> makes it answer a window as a venue misreading its start would: nothing, or only rows well after it.
+    /// </summary>
     private sealed class WindowReader(VenueHistory venue, Clock clock) : IPerpetualVenueReader
     {
         public List<DateTimeOffset?> Starts { get; } = [];
         public List<string> Reads { get; } = [];
         public IReadOnlyList<VenueOmission> Omissions { get; set; } = [];
+        public WindowFault Fault { get; set; }
         public string VenueId => "hyperliquid";
         public Task<IReadOnlyList<VenueInstrument>> ReadInstrumentsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<VenueInstrument>>([]);
         public Task<PerpetualVenueReadResult> ReadAsync(string source, CancellationToken ct) => throw new InvalidOperationException("The monitor passes its start.");
@@ -29,7 +38,12 @@ public sealed partial class MonitorPostgresTests
             Starts.Add(fillsFromUtc);
             var read = new PerpetualVenueReadResult(new(clock.Now, "synthetic", 100, 100, 0, []), [], [], "Synthetic notice",
                 PositionsComplete: true) { Omissions = Omissions };
-            var window = fillsFromUtc is { } from ? venue.Fills.Where(f => f.OccurredAtUtc >= from).ToArray() : null;
+            var window = fillsFromUtc is { } from ? Fault switch
+            {
+                WindowFault.Empty => [],
+                WindowFault.LaterThanStart => venue.Fills.Where(f => f.OccurredAtUtc >= from + TimeSpan.FromMinutes(30)).ToArray(),
+                _ => venue.Fills.Where(f => f.OccurredAtUtc >= from).ToArray()
+            } : null;
             if (window is null || window.Length >= venue.Cap)
             {
                 Reads.Add("full");
@@ -119,7 +133,44 @@ public sealed partial class MonitorPostgresTests
     }
 
     [PostgresFact]
-    public async Task A_newly_recorded_omission_makes_the_next_read_full_once()
+    public Task An_empty_window_is_replaced_by_the_full_read() => UnanchoredWindowAsync(WindowFault.Empty);
+
+    [PostgresFact]
+    public Task A_window_without_the_newest_stored_fill_is_replaced_by_the_full_read() => UnanchoredWindowAsync(WindowFault.LaterThanStart);
+
+    private static async Task UnanchoredWindowAsync(WindowFault fault)
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid(); var id = (await AccountsAsync(database, owner, 1)).Single();
+        var start = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock(start);
+        await using var db = database.Context(owner);
+        await SeedPlannedAsync(db, clock.Now);
+        var venue = new VenueHistory();
+        venue.Add("BTC", start.AddMinutes(-30));
+        var reader = new WindowReader(venue, clock);
+        var venues = TestVenues.With(reader, new Orders());
+        await MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock);
+
+        // The venue misreads the start: nothing comes back, or only a fill well after it. The run reads the full window
+        // again and imports both new fills instead of recording coverage from the boundary.
+        venue.Add("BTC", start.AddMinutes(5));
+        venue.Add("BTC", start.AddMinutes(25));
+        reader.Fault = fault;
+        clock.Now += TimeSpan.FromMinutes(30);
+        await MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock);
+
+        Assert.Equal([null, start.AddMinutes(-30) - Overlap, null], reader.Starts);
+        Assert.Equal(["full", "window", "full"], reader.Reads);
+        db.ChangeTracker.Clear();
+        Assert.Equal(3, await db.Fills.CountAsync());
+        var row = await MonitorRowAsync(db);
+        Assert.False(row.HasHistoryGap);
+        Assert.Equal(start.AddMinutes(25), row.NewestFillAtUtc);
+    }
+
+    [PostgresFact]
+    public async Task A_transiently_omitted_row_keeps_reads_full_until_a_later_read_imports_it()
     {
         await using var database = await CoreDatabase.CreateAsync();
         var owner = Guid.NewGuid(); var id = (await AccountsAsync(database, owner, 1)).Single();
@@ -138,19 +189,62 @@ public sealed partial class MonitorPostgresTests
         }
 
         await Refresh();
+        // The venue reports a trade without its realized P&L: the read leaves it out and records a marker.
+        reader.Omissions = [new("777", ExecutionOmission.MissingPnl, "no reported realized P&L", "BTC", null, "order-777", start.AddMinutes(15))];
         await Refresh();
-        // This read leaves out a row on a market Vessel does not recognize; its marker is new.
-        reader.Omissions = [new("777", ExecutionOmission.UnrecognizedMarket, "unrecognized market", null, "NEW", null, start.AddMinutes(15))];
+        // The venue has not fixed it yet: the full window reads it again.
         await Refresh();
-        // The next read is the full window, which sees the row again but records nothing new; then windows resume.
-        await Refresh();
+        // The venue now reports the P&L: the full read imports the row, which resolves the marker; windows resume.
         reader.Omissions = [];
+        venue.Add("BTC", start.AddMinutes(15), id: "777", order: "order-777");
+        await Refresh();
         await Refresh();
 
         var boundary = start.AddMinutes(-30) - Overlap;
-        Assert.Equal([null, boundary, boundary, null, boundary], reader.Starts);
+        Assert.Equal([null, boundary, null, null, start.AddMinutes(15) - Overlap], reader.Starts);
+        Assert.Equal(["full", "window", "full", "full", "window"], reader.Reads);
         db.ChangeTracker.Clear();
+        Assert.Contains("777", await db.Fills.Select(f => f.SourceFillId).ToListAsync());
         Assert.Single(await db.ExecutionOmissions.AsNoTracking().ToListAsync());
+        Assert.False((await MonitorRowAsync(db)).HasHistoryGap);
+    }
+
+    [PostgresFact]
+    public async Task Markers_past_the_reread_period_or_venue_forced_do_not_keep_reads_full()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid(); var id = (await AccountsAsync(database, owner, 1)).Single();
+        var start = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock(start);
+        await using var db = database.Context(owner);
+        await SeedPlannedAsync(db, clock.Now);
+        var venue = new VenueHistory();
+        venue.Add("BTC", start.AddMinutes(-30));
+        var reader = new WindowReader(venue, clock);
+        var venues = TestVenues.With(reader, new Orders());
+        async Task Refresh(TimeSpan after)
+        {
+            clock.Now += after;
+            await MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock);
+        }
+
+        await Refresh(TimeSpan.FromMinutes(10));
+        // A row on a market Vessel does not recognize stays omitted on every read.
+        reader.Omissions = [new("777", ExecutionOmission.UnrecognizedMarket, "unrecognized market", null, "NEW", null, start.AddMinutes(15))];
+        await Refresh(TimeSpan.FromMinutes(10));
+        await Refresh(TimeSpan.FromMinutes(10));
+        // Three days after it was first recorded (the default period) the marker no longer keeps the read full.
+        await Refresh(new MonitorOptions().OmissionRereadPeriod);
+        // A venue-forced marker never does: a liquidation never becomes a fill.
+        reader.Omissions = [new("888", ExecutionOmission.Forced, "liquidation", "BTC", null, null, clock.Now.AddMinutes(-1))];
+        await Refresh(TimeSpan.FromMinutes(10));
+        await Refresh(TimeSpan.FromMinutes(10));
+
+        var boundary = start.AddMinutes(-30) - Overlap;
+        Assert.Equal([null, boundary, null, boundary, boundary, boundary], reader.Starts);
+        Assert.Equal(["full", "window", "full", "window", "window", "window"], reader.Reads);
+        db.ChangeTracker.Clear();
+        Assert.Equal(2, await db.ExecutionOmissions.CountAsync());
         Assert.Equal(1, await db.Fills.CountAsync());
     }
 }

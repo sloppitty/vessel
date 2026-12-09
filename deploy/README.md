@@ -898,8 +898,11 @@ to ninety days.
 days) is how far before the newest stored fill a Check or Refresh starts its
 incremental fill read, to catch fills a venue publishes late. It is not in
 `compose.yaml`; set `Vessel__Monitor__FillReadOverlap` on the worker and API in an
-overlay to change it. First imports, open history gaps and the read after a new
-omission still read the venue's full newest window.
+overlay to change it. First imports, open history gaps and a window read that does
+not return the newest stored fill still read the venue's full newest window.
+`Vessel:Monitor:OmissionRereadPeriod` (default `3.00:00:00`, from one hour to
+thirty days) is how long after an omitted execution is first recorded the monitor
+keeps reading the full window, so a row the venue fixes later is still imported.
 Venue HTTP 429 `Retry-After` deadlines are retained in PostgreSQL **per venue,
 server-wide across owners** (`server_venue_deadlines`). Monitor claims, Refresh,
 discovery and credential verification respect the longest deadline across API

@@ -47,7 +47,7 @@ The browser reads the same flag (`capabilities.currentOrderBook`, optional; `Ven
 monitor passes the continuity boundary (the newer of its fill watermark and the newest retained fill) minus
 `Vessel:Monitor:FillReadOverlap` (default ten minutes, validated from ten minutes to thirty days, wider than the
 adapters' five-minute future-time allowance). It passes null, the full newest-window read, for a first import, while a
-history gap is open, and for the read right after an import recorded a new omission marker. The default implementation
+history gap is open, and while a recent omission marker may still be imported (below). The default implementation
 ignores the start, so an adapter without a time-window read keeps its full read.
 
 | Venue | With a start | Falls back to the full read |
@@ -61,6 +61,37 @@ rule records coverage from the boundary and never a gap. Lighter's early stop le
 truncated, but its oldest row is before the start and the boundary, so no gap is recorded; it adds no page-limit notice.
 A fallback returns exactly the full read: the same truncation, boundary, history notice and omission markers. Fills the
 window re-reads inside the overlap are deduplicated by the store's fill identity, as on any repeated read.
+
+**Anchor check.** The window starts before the continuity boundary, so a venue that honours the start returns the newest
+stored fill again. The monitor trusts a window read only when it does: its oldest raw row is at or before the boundary,
+and the newest retained fill, when it lies inside the window, is among its fills or omissions by source fill ID. A read
+that fails the check (nothing back, or only rows after the start, as a venue ignoring or misreading `start_time` would
+return) is replaced in the same run by the full newest-window read, and the run logs a warning
+(`WindowReadUnanchored`, request, trigger and account only). That full read is then judged by the usual continuity rule:
+capped past the boundary it records a gap, below its cap it records coverage, as before #184. A read whose continuity is
+unknown (`FillHistoryTruncated` null) or that already shows a gap records no false coverage and is kept. RISEx's
+`start_time` on `/v1/trade-history` is not verified live (it is ignored on candles); this check is what keeps a misread
+start from losing fills silently.
+
+**Omitted rows.** The full read re-read a set-aside row on every check, so a row the venue fixed later (RISEx D-22 empty
+`realized_pnl`, a Lighter fee fact, a market added to the catalogue later) was imported once it parsed. The monitor keeps
+the full read while the account has an omission marker first recorded within `Vessel:Monitor:OmissionRereadPeriod`
+(default three days, validated from one hour to thirty days) that may still be imported: not venue-forced (a liquidation,
+deleverage or settlement never becomes a fill) and with no retained fill carrying its source ID. A marker resolves as soon
+as a read imports its row, and windows resume on the next check. Markers are never deleted (only with the account), so
+the period, counted from `FirstSeenAtUtc`, is what ages them out of this rule. The period is counted from first record
+rather than from the row's own time because an omitted row's time can be unknown, and it bounds the extra cost per
+marker regardless of the venue's clock.
+
+Steady-state cost: an account with no new omissions reads windows. An account whose trades are omitted for a lasting
+reason (Lighter fee-bearing trades on a non-zero fee tier, RISEx negative fees, unrecognized rows) reads the full window
+for three days after each such trade, which is the cost every check had before #184; it returns to windows three days
+after its last one. Forced markers never cost a full read.
+
+**Remaining risk.** A fill the venue publishes more than `FillReadOverlap` after its own timestamp, older than the
+newest stored fill by more than the overlap, is outside every later window and is read only by a later full read (a
+first import, an open gap, a recent omission or an anchor-check failure). The anchor check cannot see it, since the
+anchor is returned. Raise the overlap on a venue known to publish late; nothing currently forces a periodic full read.
 
 The account read also keeps the shared catalogue cache (60 seconds) instead of forcing a reload. It reloads the
 catalogue once, before parsing, only when the cached copy was not loaded by this read and a position or fill names a

@@ -27,6 +27,12 @@ public sealed class MonitorOptions
     /// late and its clock running ahead, and stays wider than the adapters' five-minute future-time allowance.
     /// </summary>
     public TimeSpan FillReadOverlap { get; set; } = TimeSpan.FromMinutes(10);
+    /// <summary>
+    /// #184: how long after an omission marker is first recorded the monitor keeps reading the full newest window, so a
+    /// row the venue fixes later (a P&amp;L or fee fact published late, a market added to the catalogue) is still read and
+    /// imported. A marker whose row was since imported, and a venue-forced marker, never keep it.
+    /// </summary>
+    public TimeSpan OmissionRereadPeriod { get; set; } = TimeSpan.FromDays(3);
     public static readonly TimeSpan SchedulerTick = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan Lease = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan FirstRetry = TimeSpan.FromMinutes(1);
@@ -51,6 +57,8 @@ public sealed class MonitorOptions
             throw new InvalidOperationException("Vessel:Monitor:UnobservableLifetime must be between 1 hour and 90 days.");
         if (FillReadOverlap < TimeSpan.FromMinutes(10) || FillReadOverlap > TimeSpan.FromDays(30))
             throw new InvalidOperationException("Vessel:Monitor:FillReadOverlap must be between 10 minutes and 30 days.");
+        if (OmissionRereadPeriod < TimeSpan.FromHours(1) || OmissionRereadPeriod > TimeSpan.FromDays(30))
+            throw new InvalidOperationException("Vessel:Monitor:OmissionRereadPeriod must be between 1 hour and 30 days.");
     }
 
     public TimeSpan NextDelay(int failures, double jitter) => failures switch
