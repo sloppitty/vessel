@@ -35,6 +35,27 @@ public sealed class ServerStateStore(NpgsqlDataSource data) : IServerStateStore
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct)
+    {
+        await using var command = data.CreateCommand("SELECT busy_until FROM server_venue_budgets WHERE venue_id = @venue");
+        command.Parameters.AddWithValue("venue", venueId);
+        return await command.ExecuteScalarAsync(ct) is DateTime value ? new DateTimeOffset(value) : null;
+    }
+
+    public async Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct)
+    {
+        // Autocommit on a separate connection, like a venue deadline. Only a bucket that has been spent can refuse, so its row
+        // exists. A hold is never longer than a minute, whatever the caller computed.
+        await using var command = data.CreateCommand("""
+            UPDATE server_venue_budgets SET busy_until = GREATEST(busy_until, @until) WHERE venue_id = @venue
+            """);
+        command.Parameters.AddWithValue("venue", venueId);
+        command.Parameters.AddWithValue("until", untilUtc < now ? now : untilUtc - now > MaxHold ? now + MaxHold : untilUtc);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static readonly TimeSpan MaxHold = TimeSpan.FromMinutes(1);
+
     public async Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct)
     {
         // Only the monitor module's scheduler writes this table, so any deployment that runs it counts.

@@ -70,7 +70,7 @@ public sealed class VenueRequestBudgetTests
     }
 
     [Fact]
-    public async Task A_hyperliquid_candle_read_takes_its_weight_first_and_the_next_request_pays_for_its_size()
+    public async Task A_hyperliquid_candle_read_takes_its_weight_first_and_is_charged_for_its_size_when_it_arrives()
     {
         var rows = new Rows();
         var time = new Fixed(Now);
@@ -83,10 +83,14 @@ public sealed class VenueRequestBudgetTests
         Assert.Equal(130, (await reader.ReadCandlesAsync("BTC", "1m", 0, 130 * 60_000L, default)).Count);
         await reader.ReadInstrumentsAsync(default);
 
-        // candleSnapshot weighs 20; its 130 candles add 2 (one per 60), paid with the metadata read that follows.
-        Assert.Equal([("hyperliquid", 20d, 0d), ("hyperliquid", 20d, 2d)], rows.Takes.Select(t => (t.Venue, t.Weight, t.Charge)));
+        // candleSnapshot weighs 20; its 130 candles add 2 (one per 60), taken from the shared bucket as soon as the candles
+        // arrive, so no restart or other process can lose them.
+        Assert.Equal([("hyperliquid", 20d, 0d), ("hyperliquid", 0d, 2d), ("hyperliquid", 20d, 0d)],
+            rows.Takes.Select(t => (t.Venue, t.Weight, t.Charge)));
         // The burst is half a minute of 780 per minute; a read outside a monitor run leaves half of it as the monitor's reserve.
-        Assert.All(rows.Takes, t => Assert.Equal((390d, 195d), (t.Capacity, t.Floor)));
+        Assert.All(rows.Takes.Where(t => t.Weight > 0), t => Assert.Equal((390d, 195d), (t.Capacity, t.Floor)));
+        // The size charge is taken whatever the bucket holds.
+        Assert.Equal((390d, 0d), (rows.Takes[1].Capacity, rows.Takes[1].Floor));
     }
 
     [Fact]
@@ -131,8 +135,34 @@ public sealed class VenueRequestBudgetTests
                 Assert.Single(rows.Takes);
             }
             finally { mark?.Dispose(); }
+            // Only a refused monitor read holds the venue's new monitor runs, until the bucket would have served it.
+            Assert.Equal(monitor ? Now.AddSeconds(20) : null, await server.VenueBudgetHeldUntilAsync("test", default));
         }
         Assert.Null(await server.VenueRetryAtAsync("test", default));
+    }
+
+    [Fact]
+    public async Task A_standard_read_waits_for_the_budget_at_most_two_seconds_over_all_its_requests()
+    {
+        var time = new ManualTime(Now);
+        // Each request first finds the bucket 1.5 s short (one token per second, 15 reserved): the first waits 1.5 s and is
+        // served; the second would wait another 1.5 s, past the read's 2 s in all, and is refused without being sent.
+        var rows = new Rows { Answer = take => take == 2 ? new(true, 15, null) : new(false, 1 + 15 - 1.5, null) };
+        var budget = Budget(rows, time, [new VenueRequestLimit("test", 60, "test")]);
+        var handler = new Routes((_, _) => Json("{}"));
+        var http = new BoundedJsonHttp(new HttpClient(handler) { BaseAddress = new("https://venue.invalid/") }, time, budget, "test",
+            new StrictJson("invalid"), "unavailable", "timed out");
+        var read = http.ReadBoundedAsync(async ct =>
+        {
+            using (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/a"), 1, ct)) { }
+            using (await http.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/b"), 1, ct)) { }
+            return true;
+        }, default);
+        await time.WhenTimerDue(Now.AddSeconds(1.5));
+        time.Advance(TimeSpan.FromSeconds(1.5));
+        var refused = await Assert.ThrowsAsync<VenueRateLimitException>(() => read.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(refused.SharedBudget);
+        Assert.Equal((1, 3), (handler.Requests, rows.Takes.Count));
     }
 
     [Fact]

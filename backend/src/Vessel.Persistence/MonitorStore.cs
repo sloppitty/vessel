@@ -63,6 +63,9 @@ public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, ISer
     public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) => server.VenueRetriesAsync(ct);
     public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) =>
         server.DeferVenueAsync(venueId, retryAtUtc, now, ct);
+
+    public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) =>
+        server.VenueBudgetHeldUntilAsync(venueId, ct);
     public Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct) => server.HeartbeatAsync(ct);
 
     private IQueryable<Play> ActivePlays => db.Plays.Where(p => p.TradingMode == TradingMode.Real && p.InstrumentSource == InstrumentSource.Venue && p.ContractId != null &&

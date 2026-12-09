@@ -4,6 +4,10 @@ using Vessel.Application.Monitoring;
 
 namespace Vessel.Persistence;
 
+/// <summary>
+/// Server-wide due work, keys only. A venue held by its deadline (a 429) or by its shared request budget (trk #185: the budget
+/// refused a monitor read and holds new runs until it has refilled) offers none of its accounts.
+/// </summary>
 public sealed class SystemMonitorStore(NpgsqlDataSource data, TimeProvider time) : ISystemMonitorStore
 {
     public async Task<IReadOnlyList<DueMonitorCandidate>> DueCandidatesAsync(DueMonitorKey? after, DateTimeOffset dueBy, int limit, CancellationToken ct)
@@ -20,6 +24,8 @@ public sealed class SystemMonitorStore(NpgsqlDataSource data, TimeProvider time)
                     AND (m."LeaseUntilUtc" IS NULL OR m."LeaseUntilUtc" <= @now)
                     AND NOT EXISTS (SELECT 1 FROM server_venue_deadlines d
                         WHERE d.venue_id = a."VenueId" AND d.retry_after_until > @now)
+                    AND NOT EXISTS (SELECT 1 FROM server_venue_budgets vb
+                        WHERE vb.venue_id = a."VenueId" AND vb.busy_until > @now)
             )
             SELECT owner_id, account_id, venue_id, due_at FROM due WHERE due_at <= @due_by
                 AND (@after_due IS NULL OR (due_at, owner_id, account_id) > (@after_due, @after_owner, @after_account))
@@ -50,6 +56,8 @@ public sealed class SystemMonitorStore(NpgsqlDataSource data, TimeProvider time)
                 AND (m."AccountId" IS NULL OR m."ManualState" = 'idle' OR m."LeaseUntilUtc" <= @now)
                 AND NOT EXISTS (SELECT 1 FROM server_venue_deadlines d
                     WHERE d.venue_id = a."VenueId" AND d.retry_after_until > @now)
+                AND NOT EXISTS (SELECT 1 FROM server_venue_budgets vb
+                    WHERE vb.venue_id = a."VenueId" AND vb.busy_until > @now)
                 AND (@after_due IS NULL OR (b."NextPageAtUtc", a."OwnerId", a."Id") > (@after_due, @after_owner, @after_account))
             ORDER BY b."NextPageAtUtc", a."OwnerId", a."Id" LIMIT @limit
             """);
@@ -83,6 +91,8 @@ public sealed class SystemMonitorStore(NpgsqlDataSource data, TimeProvider time)
                 AND (m."AccountId" IS NULL OR m."ManualState" = 'idle' OR m."LeaseUntilUtc" <= @now)
                 AND NOT EXISTS (SELECT 1 FROM server_venue_deadlines d
                     WHERE d.venue_id = a."VenueId" AND d.retry_after_until > @now)
+                AND NOT EXISTS (SELECT 1 FROM server_venue_budgets vb
+                    WHERE vb.venue_id = a."VenueId" AND vb.busy_until > @now)
                 AND (@after_due IS NULL OR (COALESCE(m."NextFundingAtUtc", TIMESTAMPTZ '1970-01-01'), a."OwnerId", a."Id")
                     > (@after_due, @after_owner, @after_account))
             ORDER BY due_at, a."OwnerId", a."Id" LIMIT @limit

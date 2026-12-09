@@ -9,7 +9,11 @@ namespace Vessel.Infrastructure.Venues.Hyperliquid;
 /// funding history add 1 per 20 returned items, candles 1 per 60
 /// (https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits, recorded in
 /// docs/architecture/hyperliquid-capabilities-research.md). Vessel spends 780 per minute by default: with the budget's
-/// half-minute burst, at most 1,170 in any rolling minute.
+/// half-minute burst, the weight taken before requests is at most 1,170 in any rolling minute. The size weight is charged to
+/// the shared bucket as each response arrives, so it is never lost, but it is known only afterwards: a minute in which large
+/// pages arrive can exceed 1,170 by their size weight (up to 100 for a 2,000-fill page) before the bucket, then below zero,
+/// holds the following requests back until it has repaid it. A venue 429 in that case holds every port as usual; a lower
+/// <c>Vessel:VenueBudget:WeightPerMinute:hyperliquid</c> widens the margin.
 /// </summary>
 internal static class HyperliquidRequestWeights
 {

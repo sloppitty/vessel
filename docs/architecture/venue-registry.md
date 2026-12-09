@@ -109,12 +109,14 @@ endpoint's weight from the venue's shared bucket in PostgreSQL (`VenueRequestBud
 
 | Venue | Documented limit | Default per minute | Weights |
 | --- | --- | --- | --- |
-| Hyperliquid | 1,200 weight per minute per IP ([hyperliquid-capabilities-research.md](hyperliquid-capabilities-research.md#limits-and-execution-evidence)) | 780 | `clearinghouseState`, `spotClearinghouseState` 2; every other `/info` type 20; `userFills`, `userFillsByTime`, `historicalOrders`, `userFunding` add 1 per 20 returned items and `candleSnapshot` 1 per 60, charged with the next request (`HyperliquidRequestWeights`) |
+| Hyperliquid | 1,200 weight per minute per IP ([hyperliquid-capabilities-research.md](hyperliquid-capabilities-research.md#limits-and-execution-evidence)) | 780 | `clearinghouseState`, `spotClearinghouseState` 2; every other `/info` type 20; `userFills`, `userFillsByTime`, `historicalOrders`, `userFunding` add 1 per 20 returned items and `candleSnapshot` 1 per 60, charged to the bucket as soon as the response arrives (`HyperliquidRequestWeights`) |
 | RISEx | 500 requests per 10 seconds per IP ([risex-integration.md](risex-integration.md)) | 720 | every request 1 |
 | Lighter, Lighter · Robinhood | 60 requests per rolling minute, unweighted, on a standard account ([lighter-integration.md](lighter-integration.md#rate-limits)) | 38 each | every request 1 |
 
-The bucket holds 30 seconds of the per-minute weight, so the worst rolling minute is 1.5 times the default (Hyperliquid
-1,170, Lighter 57) and the worst ten seconds two thirds of it (RISEx 480). A 429 from any port stores the venue's
+The bucket holds 30 seconds of the per-minute weight, so the weight taken before requests in the worst rolling minute is
+1.5 times the default (Hyperliquid 1,170, Lighter 57) and in the worst ten seconds two thirds of it (RISEx 480).
+Hyperliquid's size weight is known only after a response and may take the bucket below zero, so a minute with large pages
+can exceed 1,170 by their size weight (up to 100 per 2,000-fill page) until later requests have waited it back. A 429 from any port stores the venue's
 `Retry-After` deadline, clamped to one hour, for every port and replica. The budget replaced Lighter's per-process gate of
 two concurrent reads. A new venue registers its limit beside its descriptor; without one it has no bucket.
 

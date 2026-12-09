@@ -249,18 +249,28 @@ from one **shared request budget per venue** in PostgreSQL
 candles, market context, catalogues, market sources, discovery, credential
 verification and Paper candle reads alike. The budget is a token bucket that
 refills at `Vessel:VenueBudget:WeightPerMinute:<venue>` and holds half a minute
-of it, so no rolling minute spends more than 1.5 times that value; the defaults
-keep this below each venue's documented limit (Hyperliquid 1,200 weight per
-minute per IP, RISEx 500 requests per 10 seconds, Lighter 60 requests per
-minute on a standard account). Each adapter declares the weight of every
-endpoint it calls; Hyperliquid's history and candle responses add their size
-weight to the next request. Only monitor reads may spend the last
-`MonitorReservePercent` (default 50) of the bucket, so chart browsing cannot
-starve protection checks. A chart or other interactive read waits at most 2
-seconds for its weight and then gets the usual wait notice (429 with
-`Retry-After`); a monitor read waits at most 15 seconds, and the wait never
-counts against the venue's 20-second read deadline. A refusal by this budget is
-never stored as a venue deadline. Lighter's per-process read gate is gone; the
+of it, so the weight taken before requests in any rolling minute is at most 1.5
+times that value; the defaults keep this below each venue's documented limit
+(Hyperliquid 1,200 weight per minute per IP, RISEx 500 requests per 10 seconds,
+Lighter 60 requests per minute on a standard account). Each adapter declares the
+weight of every endpoint it calls. Hyperliquid's history and candle responses
+add size weight (up to 100 for a 2,000-fill page) that is known only once they
+arrive; it is taken from the shared bucket at once, which can leave the bucket
+below zero, so a minute with several large pages can briefly exceed 1,170 until
+the following requests have waited it back. Lower
+`WeightPerMinute:hyperliquid` if other software shares the IP. Only monitor
+reads may spend the last `MonitorReservePercent` (default 50) of the bucket, so
+chart browsing cannot starve protection checks. A chart or other interactive
+read waits at most 2 seconds for budget in all, over every request it makes,
+and then gets the usual wait notice (429 with `Retry-After`), so it still
+answers within the browser's 25-second timeout; a monitor request waits at most
+15 seconds, and the wait never counts against the venue's 20-second read
+deadline. A refusal by this budget is never stored as a venue deadline. When it
+refuses a monitor read, the scheduled check is postponed until the bucket has
+refilled, with no failure counted and no state change, and the scheduler starts
+no other run on that venue until then (`server_venue_budgets.busy_until`).
+Buckets refill on the database's clock, so replicas with skewed clocks share one
+timeline. Lighter's per-process read gate is gone; the
 budget replaces it, also across replicas. To change a budget, set for example
 `Vessel__VenueBudget__WeightPerMinute__lighter=30` on the API and every worker
 service in an overlay; a lower value is the safe direction when other software

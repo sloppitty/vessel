@@ -58,8 +58,9 @@ read this setting, so a Play on a disabled market keeps linking fills and being 
   Only builder contracts positively identified as non-USDC remain out of scope, not omissions.
 - **Request budget.** Every builder read spends the Hyperliquid bucket like any other request (#185): `clearinghouseState`
   weighs 2, the metadata and `frontendOpenOrders`/`metaAndAssetCtxs` reads 20 each, so an account with many active DEXes
-  costs more of the shared budget. The market-sources list reads the catalogue at chart priority and shows a venue as
-  unavailable, not an error, when the budget or a venue deadline refuses it.
+  costs more of the shared budget. The market-sources list reads the catalogue at chart priority, waiting at most 2 s for
+  budget over all of its requests, and shows a venue as unavailable, not an error, when the budget or a venue deadline
+  refuses it.
 - **Reads.** One `clearinghouseState`, `frontendOpenOrders` and `metaAndAssetCtxs` per DEX with a selectable market. Fills,
   order history, funding, candles and streams needed only the contract check relaxed. Builder funding rows carry an
   all-zero hash, which the reader used to reject, failing the whole funding read of any such account.

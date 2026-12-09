@@ -7,8 +7,9 @@ namespace Vessel.Infrastructure.Venues.Common;
 /// Bounded venue reads: one deadline for a whole multi-request read, a response size cap, strict parsing and
 /// duplicate-key rejection. Failures become <see cref="VenueReadException"/> with the venue's safe messages.
 /// Every request first takes its weight from the venue's shared <see cref="VenueRequestBudget"/> (trk #185); the read's
-/// deadline stops while it waits, so waiting for the budget never eats the time the venue has to answer. A 429 stores the
-/// venue's Retry-After deadline for every port and replica before it is thrown.
+/// deadline stops while it waits, so waiting for the budget never eats the time the venue has to answer. A standard read
+/// waits at most <see cref="VenueRequestBudget.StandardWait"/> in all, so it still ends within the browser's timeout. A 429
+/// stores the venue's Retry-After deadline for every port and replica before it is thrown.
 /// Stateless apart from its constructor arguments and safe for concurrent use; an adapter creates one and keeps it
 /// for its own lifetime, never longer than the HttpClient it was given.
 /// </summary>
@@ -63,8 +64,8 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
 
     /// <summary>
     /// Takes <paramref name="weight"/> from the venue's budget, sends <paramref name="request"/> and parses a bounded JSON
-    /// body. <paramref name="extraWeight"/> is the weight the venue adds for the size of the response, charged with the
-    /// next request. The caller disposes the document.
+    /// body. <paramref name="extraWeight"/> is the weight the venue adds for the size of the response, charged to the shared
+    /// budget as soon as the response is parsed. The caller disposes the document.
     /// </summary>
     public async Task<JsonDocument> SendAsync(HttpRequestMessage request, int weight, CancellationToken cancellationToken,
         Func<JsonDocument, int>? extraWeight = null)
@@ -112,7 +113,7 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
         try
         {
             json.RejectDuplicateProperties(document.RootElement);
-            if (extraWeight is not null) budget.Charge(venueId, extraWeight(document));
+            if (extraWeight is not null) await budget.ChargeAsync(venueId, extraWeight(document));
             return document;
         }
         catch
@@ -131,7 +132,18 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
         private readonly Lock gate = new();
         private DateTimeOffset due = time.GetUtcNow() + Deadline;
         private DateTimeOffset stoppedAt;
+        private TimeSpan waited;
         private int waiting;
+
+        public TimeSpan Waited
+        {
+            get
+            {
+                // The outermost read's clock stops with every wait of the reads inside it, so it holds the whole read's total.
+                if (parent is not null) return parent.Waited;
+                lock (gate) return waiting > 0 ? waited + (time.GetUtcNow() - stoppedAt) : waited;
+            }
+        }
 
         public void Pause()
         {
@@ -153,6 +165,7 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
                 if (--waiting == 0)
                 {
                     var now = time.GetUtcNow();
+                    waited += now - stoppedAt;
                     due += now - stoppedAt;
                     var left = due - now;
                     // A deadline that was already spent stays spent; CancelAfter does nothing once it has fired.

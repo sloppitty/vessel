@@ -10,6 +10,7 @@ namespace Vessel.Tests;
 internal sealed class MonitorServerState(string? connection = null) : IServerStateStore
 {
     private readonly Dictionary<string, DateTimeOffset> deadlines = [];
+    private readonly Dictionary<string, DateTimeOffset> holds = [];
     private ServerMonitorHeartbeat? heartbeat;
     public static IServerStateStore For(VesselDbContext db) => new MonitorServerState(db.GetService<IDbContextOptions>().Extensions.OfType<RelationalOptionsExtension>().Single().ConnectionString!);
     public static AccountReadPolicy Reads(VesselDbContext? db = null, TimeProvider? time = null)
@@ -32,6 +33,13 @@ internal sealed class MonitorServerState(string? connection = null) : IServerSta
     {
         if (connection is not null) await Use(async s => { await s.DeferVenueAsync(venueId, retryAtUtc, now, ct); return true; });
         else deadlines[venueId] = Vessel.Application.Venues.VenueRateLimitException.Clamp(retryAtUtc, now);
+    }
+    public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) => connection is not null
+        ? Use(s => s.VenueBudgetHeldUntilAsync(venueId, ct)) : Task.FromResult(holds.TryGetValue(venueId, out var at) ? (DateTimeOffset?)at : null);
+    public async Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct)
+    {
+        if (connection is not null) await Use(async s => { await s.HoldVenueBudgetAsync(venueId, untilUtc, now, ct); return true; });
+        else holds[venueId] = holds.TryGetValue(venueId, out var at) && at > untilUtc ? at : untilUtc;
     }
     public Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct) => connection is not null
         ? Use(s => s.HeartbeatAsync(ct)) : Task.FromResult(heartbeat);

@@ -65,6 +65,8 @@ public interface IVenueReadDeadline
 {
     void Pause();
     void Resume();
+    /// <summary>How long the whole read (its outermost enclosing read) has waited for budget so far, a wait in progress included.</summary>
+    TimeSpan Waited { get; }
 }
 
 /// <summary>The bucket after one take: whether this request's weight was taken, and any venue deadline in force.</summary>
@@ -86,17 +88,26 @@ public interface IVenueBudgetStore
 /// <summary>
 /// The shared per-venue request budget (trk #185), one token bucket per venue in PostgreSQL so every API and worker replica
 /// spends the same budget. Each bucket refills at the venue's weight per minute and holds at most
-/// <see cref="BurstSeconds"/> of it, so no rolling minute spends more than 1.5 times the configured weight and no ten
-/// seconds more than two thirds of it; the adapters' defaults keep both below the venue's documented limit. Monitor reads
-/// may spend the whole bucket; other reads leave
+/// <see cref="BurstSeconds"/> of it, so the weight taken before requests in any rolling minute is at most 1.5 times the
+/// configured weight, and in any ten seconds at most two thirds of it; the adapters' defaults keep both below the venue's
+/// documented limit. Monitor reads may spend the whole bucket; other reads leave
 /// <see cref="VenueBudgetOptions.MonitorReservePercent"/> of the burst for them. Every request takes its weight before it
-/// is sent; a response whose weight grows with its size is charged with the next request from this process.
+/// is sent. A response whose weight grows with its size (Hyperliquid's fill and candle pages) is charged as soon as it
+/// arrives; that charge can take the bucket below zero, so such a minute can exceed 1.5 times the weight by the size weight
+/// of the responses that arrived in it, and the requests after it wait until the bucket has repaid it.
+/// <para>A monitor read the bucket refuses holds the venue's new monitor runs until the bucket would have served it
+/// (<see cref="IServerStateStore.HoldVenueBudgetAsync"/>), so the scheduler does not send other accounts into the same empty
+/// bucket. The hold is Vessel's own and never a venue deadline.</para>
 /// </summary>
 public sealed class VenueRequestBudget
 {
     /// <summary>The bucket holds half a minute of the per-minute weight.</summary>
     public const double BurstSeconds = 30;
-    /// <summary>How long a read waits for its weight before it is refused as rate limited.</summary>
+    /// <summary>
+    /// How long a read waits for budget before it is refused as rate limited: a standard read at most
+    /// <see cref="StandardWait"/> in all, over every request of the read, so with the read's 20-second deadline it still
+    /// answers within the browser's 25 seconds; a monitor request at most <see cref="MonitorWait"/> each.
+    /// </summary>
     public static readonly TimeSpan StandardWait = TimeSpan.FromSeconds(2), MonitorWait = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan MinimumPause = TimeSpan.FromMilliseconds(20);
 
@@ -123,8 +134,8 @@ public sealed class VenueRequestBudget
     public int? WeightPerMinute(string venueId) => perMinute.TryGetValue(venueId, out var weight) ? weight : null;
 
     /// <summary>
-    /// Takes <paramref name="weight"/> from the venue's budget, waiting at most <see cref="StandardWait"/> (or
-    /// <see cref="MonitorWait"/> for a monitor read) for it. Returns how long it waited.
+    /// Takes <paramref name="weight"/> from the venue's budget, waiting for it at most what is left of <see cref="StandardWait"/>
+    /// for the enclosing read (or <see cref="MonitorWait"/> for a monitor request). Returns how long it waited.
     /// </summary>
     /// <exception cref="VenueRateLimitException">
     /// The venue's own deadline is in force, or the budget would not have the weight in time (<see cref="VenueRateLimitException.SharedBudget"/>).
@@ -147,7 +158,8 @@ public sealed class VenueRequestBudget
         var perSecond = budget / 60.0;
         var floor = monitor ? 0 : capacity * reserve;
         var need = Math.Min(weight, capacity);
-        var patience = monitor ? MonitorWait : StandardWait;
+        // A standard read's waits share one allowance, so a read of many requests cannot wait past the browser's timeout.
+        var patience = monitor ? MonitorWait : StandardWait - (deadline?.Waited ?? TimeSpan.Zero);
         while (true)
         {
             var now = time.GetUtcNow();
@@ -159,14 +171,18 @@ public sealed class VenueRequestBudget
             }
             catch
             {
-                if (charge > 0) Charge(venueId, (int)charge);
+                if (charge > 0) Owe(venueId, charge);
                 throw;
             }
             if (take.RetryAtUtc is { } until && until > now) throw new VenueRateLimitException(until) { ObservedAtUtc = now };
             if (take.Taken) return now - started;
             var ready = now + TimeSpan.FromSeconds(Math.Max(0, need + floor - take.Tokens) / perSecond);
             // Bounded by the time spent waiting as well, so a clock that stands still cannot keep a read waiting.
-            if (ready - now + time.GetElapsedTime(startedAt) > patience) throw new VenueRateLimitException(ready) { SharedBudget = true, ObservedAtUtc = now };
+            if (ready - now + time.GetElapsedTime(startedAt) > patience)
+            {
+                if (monitor) await HoldAsync(venueId, ready, now);
+                throw new VenueRateLimitException(ready) { SharedBudget = true, ObservedAtUtc = now };
+            }
             var pause = ready - now;
             deadline?.Pause();
             try { await Task.Delay(pause < MinimumPause ? MinimumPause : pause, time, ct); }
@@ -174,10 +190,35 @@ public sealed class VenueRequestBudget
         }
     }
 
-    /// <summary>Weight a response turned out to cost after it arrived; the next request from this process pays it.</summary>
-    public void Charge(string venueId, int weight)
+    /// <summary>
+    /// Weight a response turned out to cost after it arrived, taken from the shared bucket at once and unconditionally (it was
+    /// spent at the venue already). Only when the database cannot take it does the next request from this process pay it.
+    /// </summary>
+    public async Task ChargeAsync(string venueId, int weight)
     {
-        if (weight > 0 && perMinute.ContainsKey(venueId)) charges.AddOrUpdate(venueId, weight, (_, owed) => owed + weight);
+        if (weight <= 0 || !perMinute.TryGetValue(venueId, out var budget)) return;
+        try
+        {
+            // Not cancellable: the weight is spent whether or not the read that caused it still wants its answer.
+            await store.TakeAsync(venueId, budget * BurstSeconds / 60, budget / 60.0, weight, 0, 0, 0, time.GetUtcNow(),
+                CancellationToken.None);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Owe(venueId, weight);
+        }
+    }
+
+    private void Owe(string venueId, long weight) => charges.AddOrUpdate(venueId, weight, (_, owed) => owed + weight);
+
+    /// <summary>
+    /// Records that the bucket refused a monitor read until <paramref name="until"/>. Best effort: the refusal itself still
+    /// reaches the run, which postpones the account either way.
+    /// </summary>
+    private async Task HoldAsync(string venueId, DateTimeOffset until, DateTimeOffset now)
+    {
+        try { await server.HoldVenueBudgetAsync(venueId, until, now, CancellationToken.None); }
+        catch (Exception error) when (error is not OutOfMemoryException) { }
     }
 
     /// <summary>A venue's 429: its Retry-After deadline, clamped as every deferral is, holds every port on every replica.</summary>

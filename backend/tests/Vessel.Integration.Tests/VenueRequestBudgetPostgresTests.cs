@@ -174,6 +174,30 @@ public sealed class VenueRequestBudgetPostgresTests
         Assert.Equal((1, 0), (workerVenue.Requests, apiVenue.Requests));
     }
 
+    [PostgresFact]
+    public async Task On_the_system_clock_the_database_clock_times_the_refill()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        await using var data = NpgsqlDataSource.Create(database.ConnectionString);
+        var store = new VenueBudgetStore(data, TimeProvider.System);
+        // A replica whose clock runs an hour fast neither refills the bucket nor moves its refill time ahead of the others.
+        var fast = DateTimeOffset.UtcNow.AddHours(1);
+        Assert.True((await store.TakeAsync("test", 30, 1, 0, 30, 30, 0, fast, default)).Taken);
+        Assert.False((await store.TakeAsync("test", 30, 1, 0, 1, 1, 0, fast.AddHours(1), default)).Taken);
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using (var ahead = new NpgsqlCommand(
+            "SELECT refilled_at <= statement_timestamp() FROM server_venue_budgets WHERE venue_id = 'test'", connection))
+            Assert.True((bool)(await ahead.ExecuteScalarAsync())!);
+        // Ten seconds on the database's clock refill ten tokens, whatever the caller's clock says.
+        await using (var back = new NpgsqlCommand(
+            "UPDATE server_venue_budgets SET refilled_at = statement_timestamp() - interval '10 seconds' WHERE venue_id = 'test'", connection))
+            await back.ExecuteNonQueryAsync();
+        var take = await store.TakeAsync("test", 30, 1, 0, 1, 1, 0, fast.AddDays(-1), default);
+        Assert.True(take.Taken);
+        Assert.InRange(take.Tokens, 9, 10);
+    }
+
     private static HttpResponseMessage Limited(int seconds)
     {
         var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
