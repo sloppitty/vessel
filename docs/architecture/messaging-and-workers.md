@@ -721,7 +721,7 @@ The `notifications` module (plan: [notification-hub-plan.md](notification-hub-pl
 
 ## Configuration reference
 
-Settings use `:` in JSON and `__` in environment variables. The API and the worker both validate `Vessel:Monitor` and `Vessel:Events`; give them the same values (Compose passes `VESSEL_MONITOR_INTERVAL`, `VESSEL_MONITOR_PROTECTION_GRACE` and `VESSEL_MONITOR_MANUAL_COOLDOWN` to both). Neither `backend/src/Vessel.Api/appsettings.json` nor `backend/src/Vessel.Worker/appsettings.json` overrides these defaults.
+Settings use `:` in JSON and `__` in environment variables. The API and every worker validate `Vessel:Monitor` and `Vessel:Events`; give the API and the monitor worker the same values (Compose passes `VESSEL_MONITOR_INTERVAL`, `VESSEL_MONITOR_PROTECTION_GRACE` and `VESSEL_MONITOR_MANUAL_COOLDOWN` to both). The notifications and paper workers validate the monitor settings too but never read them, so the interval alone (or the defaults) is enough there. Neither `backend/src/Vessel.Api/appsettings.json` nor `backend/src/Vessel.Worker/appsettings.json` overrides these defaults.
 
 ### Required
 
