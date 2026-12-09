@@ -1,5 +1,7 @@
 # Foundation implementation state
 
+> Archived 2026-12-09: the September 2026 scaffold's state. It describes runtime Bearer-token access, which Vessel no longer has (hard rule 12, D55); [App today](../app-status.md) describes the current app.
+
 September 30, 2026. The owner authorized scaffolding and delegated frontend/backend work to Sol agents. Perpetuals-first for every venue and simultaneous active plays on the same account/instrument are confirmed.
 
 ## Implemented

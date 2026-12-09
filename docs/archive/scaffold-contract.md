@@ -1,5 +1,7 @@
 # Foundation scaffolding contract
 
+> Archived 2026-12-09: the contract for the finished September 2026 scaffold step. Its Bearer-protected API was replaced by wallet sign-in (D55); current contracts are in `docs/architecture/`.
+
 September 30, 2026. The owner authorized delegated foundation scaffolding after confirming perpetuals-first for every venue and allowing multiple active plays on the same account and instrument.
 
 This is the bounded first implementation step, not the completed trading diary. The disposable `prototype/` and its running LAN service remain unchanged.
@@ -47,7 +49,7 @@ Bearer-protected `GET /api/system`:
 }
 ```
 
-Since October 5, 2026 the venue list is built from the venue registry and each venue states its capabilities; the abbreviated `{ "all": false }` above stands for the seven capability flags. See [venue-registry.md](venue-registry.md).
+Since October 5, 2026 the venue list is built from the venue registry and each venue states its capabilities; the abbreviated `{ "all": false }` above stands for the seven capability flags. See [venue-registry.md](../architecture/venue-registry.md).
 
 The owner UUID is a configurable seeded MVP identity, not a token or a user supplied in API request bodies. The response must not claim that venue integrations are implemented.
 

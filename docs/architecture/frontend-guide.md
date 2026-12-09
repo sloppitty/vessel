@@ -417,7 +417,7 @@ pnpm --filter vessel-frontend build
 
 ## Where to read more
 
-- Product and scope: [`project-brief.md`](../project-brief.md), [`mvp-alignment.md`](mvp-alignment.md)
+- Product and scope: [`project-brief.md`](../project-brief.md), [`app-status.md`](../app-status.md); the original [`mvp-alignment.md`](../archive/mvp-alignment.md) is archived
 - Approved layout: [`approved-baseline.md`](../design/approved-baseline.md), [`plays-workspace-contract.md`](plays-workspace-contract.md)
 - Chart, captures and indicators: [`chart-plan.md`](chart-plan.md); performance: [`performance-plan.md`](performance-plan.md)
 - Themes: [`appearance-settings.md`](appearance-settings.md)

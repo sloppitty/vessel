@@ -1,5 +1,7 @@
 # Runtime and persistence research
 
+> Archived 2026-12-09: research behind the September 2026 stack decision (D08), which is now built; its version facts are dated to that month.
+
 Research only, not an accepted decision. As of September 30, 2026.
 
 ASP.NET Core 10, PostgreSQL, modular clean boundaries and isolated persistence are proposals. This note follows Vessel's [brief](../project-brief.md), [glossary](../../CONTEXT.md) and [approved visual baseline](../design/approved-baseline.md); it imports no architecture from the separate Trading Diary GitLab project. No implementation is authorized here.

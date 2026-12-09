@@ -41,7 +41,18 @@ Not started.
 
 ### #181 Docs and scripts cleanup
 
-Not started.
+Branch `arch/181-docs-scripts-cleanup` (PR linked in trk #181). Archived to `docs/archive/` with a
+banner: `proposal.md`, `runtime-persistence-research.md`, `mvp-alignment.md`, `scaffold-contract.md`,
+`foundation-state.md` (Bearer sign-in) and `wolverine-fit-research.md` (D61); links updated, and
+every relative link in the changed docs resolves. Kept, because a live decision or contract cites
+them: `multi-user-review-log.md` (D42), the backend and frontend reviews (open backlogs), and the
+funding, Paper candle and token storage research. Fixed the RabbitMQ lines in
+`notification-hub-state.md` and the branch-migration, proxy-trust and LAN-address lines in
+`development.md`. Removed `check_decision_log.py` with its test, `review-smoke.cjs` and
+`e2e/shell-e2e.cjs` (only docs referred to them; in git history at `d3b60715`). Kept
+`benchmark.py`: it was extended through November 21 and measures the Activity work in #182 and
+#183. Checks: `python3 -m unittest discover -s scripts -p 'test_*.py'` 293 passed (8 fewer, the
+removed decision-log tests). No backend or frontend change. Upgrade step: none.
 
 ## #173 Activity scaling
 

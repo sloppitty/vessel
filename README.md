@@ -26,10 +26,7 @@ This repository contains the approved Graphite prototype and the React/Vite/Type
 - [Prototype scope and LAN operation](docs/prototype.md)
 - [Frontend guide for newcomers](docs/architecture/frontend-guide.md) and [frontend review and improvement backlog](docs/architecture/frontend-review.md)
 - [Backend guide for newcomers](docs/architecture/backend-guide.md) and [backend review and improvement backlog](docs/architecture/backend-review.md)
-- [Stack and architecture discussion draft](docs/architecture/proposal.md)
-- [Runtime and persistence research](docs/architecture/runtime-persistence-research.md)
-- [MVP alignment, monitoring and ownership](docs/architecture/mvp-alignment.md)
-- [Foundation implementation state](docs/architecture/foundation-state.md)
+- [Archived records](docs/archive/README.md): the September 2026 stack proposal, MVP alignment and scaffold, and finished reviews
 - [Development setup and checks](docs/development.md)
 - [Core workspace contract](docs/architecture/core-workspace-contract.md)
 - [Current core implementation and limits](docs/architecture/core-workspace-state.md)

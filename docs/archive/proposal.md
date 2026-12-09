@@ -1,8 +1,10 @@
 # Stack and architecture proposal
 
+> Archived 2026-12-09: the September 2026 stack proposal. The stack it proposed is built; current rules are in `AGENTS.md` and the [backend](../architecture/backend-guide.md) and [frontend](../architecture/frontend-guide.md) guides. Its single-user token access was replaced by wallet sign-in (D42, D55).
+
 Working architecture context, September 30, 2026. Confirmed MVP direction is recorded in the linked alignment document; the owner subsequently authorized [foundation scaffolding](scaffold-contract.md). See [implementation state](foundation-state.md) for the code that now exists. Remaining business workflows are proposals, and the approved disposable Graphite prototype remains unchanged.
 
-October 1, 2026: [core account/portfolio and Hyperliquid state](core-workspace-state.md) supersedes the first scaffold's delivered/deferred list. The new main shell intentionally does not mount the Play editor. Later monitoring, matching, chart, media and notification workflows remain proposals.
+October 1, 2026: [core account/portfolio and Hyperliquid state](../architecture/core-workspace-state.md) supersedes the first scaffold's delivered/deferred list. The new main shell intentionally does not mount the Play editor. Later monitoring, matching, chart, media and notification workflows remain proposals.
 
 The owner confirmed TypeScript, feature/module boundaries, self-hosted single-user token access, perpetuals-first across venues, multiple active plays, Hyperliquid-first integration, manual venues and the direction of monitored plays and in-page notifications. See [the MVP alignment record](mvp-alignment.md) for scope and remaining decisions. The foundation uses shadcn-derived controls, direct runtime bearer access and minimal EF/PostgreSQL account/play heads. Scheduler, broker, production session policy, final chart renderer and complete schema remain unimplemented.
 

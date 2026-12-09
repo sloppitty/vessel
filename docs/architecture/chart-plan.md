@@ -36,7 +36,7 @@ Store drawings as `{id, schemaVersion, tool, points: [{timeMs, price}], style, l
 
 `takeScreenshot(true)` → compose header (instrument, venue, timeframe, UTC time, "planned levels are not fills") onto a fixed-scale canvas, longest edge capped → `toBlob('image/png')`. No base64 persistence.
 
-Durable storage per [the proposal](proposal.md): PostgreSQL metadata (owner, key, type, size, SHA-256, note, Play association) plus a filesystem `IEvidenceStore` first, served through an authenticated streaming endpoint fetched as a blob. MinIO is no longer a sound choice (maintenance/archived); Garage or SeaweedFS are later S3 options. Because Plays are still in-memory drafts, durable evidence depends on Play persistence.
+Durable storage per [the proposal](../archive/proposal.md) (archived): PostgreSQL metadata (owner, key, type, size, SHA-256, note, Play association) plus a filesystem `IEvidenceStore` first, served through an authenticated streaming endpoint fetched as a blob. MinIO is no longer a sound choice (maintenance/archived); Garage or SeaweedFS are later S3 options. Because Plays are still in-memory drafts, durable evidence depends on Play persistence.
 
 ## Proposed tasks
 

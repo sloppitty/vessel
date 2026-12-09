@@ -167,8 +167,9 @@ fees, risk provenance, bucketing, pagination, authenticated endpoint behavior,
 actual PostgreSQL owner isolation/order completeness, API validation, exact
 formatting, request races, filters, dialogs and draft-safe navigation.
 
-`scripts/review-smoke.cjs` checks the production UI against an isolated real
-API/database. October 9 captures use 525 synthetic closed Plays, never private
+`scripts/review-smoke.cjs` checked the production UI against an isolated real
+API/database. It was removed in December 2026 because nothing ran it; it is in
+git history at `d3b60715`. October 9 captures use 525 synthetic closed Plays, never private
 account data. The check covers all periods, filters, pagination, charts,
 failure/retry, focus restoration and widths 320–1512. Axe reports no violations
 at 390 and 1512 pixels. See

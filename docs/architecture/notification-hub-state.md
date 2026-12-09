@@ -39,13 +39,18 @@ Sol reviewed the first draft before implementation; the findings and the changes
 
 ## Safety
 
-- Tests use newly created disposable PostgreSQL and RabbitMQ containers and synthetic accounts only.
+- Tests use a newly created disposable PostgreSQL database and synthetic accounts only. They needed a
+  RabbitMQ container too until D61 (November 20, 2026) removed the broker; events now wake the
+  workers through PostgreSQL `LISTEN/NOTIFY` (see [messaging and workers](messaging-and-workers.md)).
 - The owner's database and the repository `.env` are never read or migrated. The new migration (`20261017180000_NotificationHub`) is applied only by `migrate`.
 - No image is published and no installation is deployed by this work.
 
 ## Verification
 
-Results are recorded here as each check completes; pending checks are not passing checks.
+Results are recorded here as each check completes; pending checks are not passing checks. The
+runs below date from October 2026, before D61 removed RabbitMQ: where they name it, today's
+suite and release checks use PostgreSQL alone, and catch-up after a missed wake-up comes from
+the 30-second dispatcher pass.
 
 | Check | Result |
 |---|---|

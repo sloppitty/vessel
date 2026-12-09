@@ -1,8 +1,10 @@
 # MVP architecture alignment
 
+> Archived 2026-12-09: the September 2026 MVP scope record. Its open questions were settled by later decisions (D12, D14, D30, D33, D37, D42, D55, D61); current scope is in [the project brief](../project-brief.md) and [App today](../app-status.md).
+
 September 30, 2026. This records the owner's confirmed scope and the implementation details still to settle. The owner subsequently authorized delegated foundation scaffolding, confirmed perpetuals-first for every venue and allowed multiple active plays on the same account/instrument. The bounded first step is defined in [the scaffold contract](scaffold-contract.md). The approved Graphite prototype remains unchanged.
 
-The owner authorized the next core/main-shell step on October 1, 2026. Its delivered routes, read-only Hyperliquid scope, mounted migrations and remaining limits are in [core workspace state](core-workspace-state.md); the original foundation is not the current complete feature list.
+The owner authorized the next core/main-shell step on October 1, 2026. Its delivered routes, read-only Hyperliquid scope, mounted migrations and remaining limits are in [core workspace state](../architecture/core-workspace-state.md); the original foundation is not the current complete feature list.
 
 ## Owner confirmed direction
 
@@ -70,7 +72,7 @@ Application tokens are not venue trading credentials. The MVP should not request
 
 The user should choose no initial import, all history the adapter can actually retrieve, or an explicit requested date range. From/Until fields are a proposed way to avoid the ambiguity of "until a date"; the exact UX remains open.
 
-The job should report requested range, retrieved range/count, progress and whether provider limits or gaps prevent completeness. "All available" must not be presented as proof of a complete account lifetime. Hyperliquid's documented history and candle limits are recorded in [the capability research](hyperliquid-capabilities-research.md).
+The job should report requested range, retrieved range/count, progress and whether provider limits or gaps prevent completeness. "All available" must not be presented as proof of a complete account lifetime. Hyperliquid's documented history and candle limits are recorded in [the capability research](../architecture/hyperliquid-capabilities-research.md).
 
 Keep four distinct records of knowledge:
 

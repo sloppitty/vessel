@@ -424,7 +424,7 @@ dotnet test backend/Vessel.slnx
 
 ## Where to read more
 
-- Product and scope: [`project-brief.md`](../project-brief.md), [`mvp-alignment.md`](mvp-alignment.md)
-- Original architecture decision: [`proposal.md`](proposal.md)
+- Product and scope: [`project-brief.md`](../project-brief.md), [`app-status.md`](../app-status.md); the original [`mvp-alignment.md`](../archive/mvp-alignment.md) is archived
+- Original architecture decision (archived): [`proposal.md`](../archive/proposal.md)
 - Feature contracts: the documents linked in the module table above
 - Improvement backlog: [`backend-review.md`](backend-review.md)
