@@ -82,6 +82,21 @@ public sealed class AccountPosition : IOwned
     public string? MarginMode { get; set; }
 }
 
+/// <summary>
+/// Issue #186: an imported fill's identity within its account is the venue trade ID on the venue-native market. The
+/// native market is <see cref="ImportedFill.VenueContractId"/>, or the canonical <see cref="ImportedFill.ContractId"/>
+/// where an adapter states none because the two are equal (Hyperliquid coins without an alias). Every adapter has stored
+/// it that way since it first imported fills, so the derived name never takes part and a remapped canonical key cannot
+/// import a trade twice, while a trade ID repeated on two native markets stays two fills.
+/// </summary>
+public static class FillIdentity
+{
+    public static string NativeContract(string contractId, string? venueContractId) => venueContractId ?? contractId;
+
+    public static (string NativeContract, string SourceFillId) Of(ImportedFill fill) =>
+        (NativeContract(fill.ContractId, fill.VenueContractId), fill.SourceFillId);
+}
+
 public sealed class ImportedFill : IOwned
 {
     public Guid Id { get; set; }
@@ -185,9 +200,9 @@ public sealed class FillImportConflict : IOwned
 /// <summary>
 /// The venue facts compared when a retained fill ID is reported again. Vessel's own readings (position effect, fee and
 /// P&amp;L bases) are left out: they follow Vessel's rules, not the venue's report. The canonical contract is compared
-/// (issue #186): the fill's identity no longer includes it, so a trade reported under another contract keeps its first
-/// copy and is a conflict. The venue contract and leverage count only when both copies state one; a value newly
-/// reported where none was is not a change.
+/// (issue #186): the fill's identity (<see cref="FillIdentity"/>) uses the native market instead, so a trade reported
+/// under another canonical key keeps its first copy and is a conflict. The venue contract and leverage count only when
+/// both copies state one; a value newly reported where none was is not a change.
 /// </summary>
 public static class FillConflictFields
 {

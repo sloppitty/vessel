@@ -122,11 +122,10 @@ public sealed class CorePostgresTests
     }
 
     [PostgresFact]
-    public async Task Concurrent_syncs_deduplicate_per_account_and_source_id()
+    public async Task Concurrent_syncs_deduplicate_per_account_contract_and_source_id()
     {
         await using var database = await CoreDatabase.CreateAsync(); var owner = Guid.NewGuid(); var reader = new FixtureReader(); Guid id; Guid second;
-        // Duplicate within one response; the same source ID on another contract is the same trade (issue #186): one fill and
-        // a conflict on its contract.
+        // Duplicate within one response; same source ID on another contract is a distinct fact.
         var fill = reader.Result.Fills.Single();
         reader.Result = reader.Result with { Fills = [fill, fill, fill with { ContractId = "ETH" }] };
         await using (var db = database.Context(owner))
@@ -149,10 +148,8 @@ public sealed class CorePostgresTests
         await using (var db = database.Context(owner))
         {
             await Refresh(db, owner, reader, second);
-            Assert.Equal(2, await db.Fills.CountAsync()); Assert.Equal(2, await db.Snapshots.CountAsync()); Assert.Equal(2, await db.Plays.CountAsync());
-            Assert.Equal("BTC", (await db.Fills.SingleAsync(f => f.AccountId == id)).ContractId);
-            Assert.Equal(new[] { (id, "contract"), (second, "contract") }.OrderBy(c => c.Item1),
-                (await db.FillImportConflicts.ToListAsync()).Select(c => (c.AccountId, c.Fields)).OrderBy(c => c.Item1));
+            Assert.Equal(4, await db.Fills.CountAsync()); Assert.Equal(2, await db.Snapshots.CountAsync()); Assert.Equal(2, await db.Plays.CountAsync());
+            Assert.Equal(2, await db.Fills.CountAsync(f => f.AccountId == id));
             Assert.All(await db.Plays.ToListAsync(), p => Assert.Equal(PlayStatus.Draft, p.Status));
         }
     }

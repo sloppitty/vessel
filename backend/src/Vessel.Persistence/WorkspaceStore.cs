@@ -199,9 +199,9 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         var incomingSourceIds = result.Fills.Select(f => f.SourceFillId).Distinct().ToArray();
         var retained = await db.Fills.Where(f => f.AccountId == account.Id && incomingSourceIds.Contains(f.SourceFillId))
             .AsNoTracking().ToListAsync(ct);
-        // Issue #186: a fill's identity is its venue trade ID within the account, never the derived contract name.
-        var existing = retained.Select(f => f.SourceFillId).ToHashSet(StringComparer.Ordinal);
-        var newFills = result.Fills.Where(f => existing.Add(f.SourceFillId)).ToList();
+        // Issue #186: a fill's identity is its venue trade ID on the native market, never the derived contract name.
+        var existing = retained.Select(FillIdentity.Of).ToHashSet();
+        var newFills = result.Fills.Where(f => existing.Add(Identity(f))).ToList();
         // Leverage would be lost with the replaced positions; keep an observation when a position appears or changes,
         // or when new executions show it may have closed and reopened identically since the last refresh.
         if (replacePerps) await RecordLeverageAsync(account, observation, snapshot?.Positions ?? [], newFills, ct);
@@ -296,8 +296,8 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         await DatabaseLimits.LiftStatementLimitAsync(db.Database, ct);
         var ids = fills.Select(f => f.SourceFillId).Distinct().ToArray();
         var retained = await db.Fills.Where(f => f.AccountId == account.Id && ids.Contains(f.SourceFillId)).AsNoTracking().ToListAsync(ct);
-        var existing = retained.Select(f => f.SourceFillId).ToHashSet(StringComparer.Ordinal);
-        var stored = AddFills(account, fills.Where(f => existing.Add(f.SourceFillId)), backfilled: true);
+        var existing = retained.Select(FillIdentity.Of).ToHashSet();
+        var stored = AddFills(account, fills.Where(f => existing.Add(Identity(f))), backfilled: true);
         await RecordFillConflictsAsync(account, retained, stored, fills, observedAt, ct);
         // The page's own rows left out leave markers too; their time is the page's when unreported.
         await RecordOmissionsAsync(account, omissions ?? [], [], null, observedAt, ct);
@@ -379,12 +379,15 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
                 }
     }
 
-    private Dictionary<string, ImportedFill> AddFills(Account account, IEnumerable<VenueFill> newFills, bool backfilled = false)
+    private static (string, string) Identity(VenueFill fill) =>
+        (FillIdentity.NativeContract(fill.ContractId, fill.VenueContractId), fill.SourceFillId);
+
+    private Dictionary<(string, string), ImportedFill> AddFills(Account account, IEnumerable<VenueFill> newFills, bool backfilled = false)
     {
-        var stored = new Dictionary<string, ImportedFill>(StringComparer.Ordinal);
+        var stored = new Dictionary<(string, string), ImportedFill>();
         foreach (var f in newFills)
         {
-            db.Fills.Add(stored[f.SourceFillId] = new ImportedFill
+            db.Fills.Add(stored[Identity(f)] = new ImportedFill
             {
                 Id = Guid.NewGuid(),
                 OwnerId = account.OwnerId,
@@ -415,19 +418,20 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
     /// <summary>
     /// Phase 2, item 14c (F-12, probe V10): a retained fill ID reported again with different venue facts keeps its first
     /// copy and is recorded as a conflict with the differing field names. The row is upserted per fill, never with either
-    /// payload. Issue #186: the identity is the trade ID within the account, so the same trade reported under another
-    /// contract (a renamed or remapped market) is a conflict on its contract, never a second fill.
+    /// payload. Issue #186: the identity is the trade ID on the native market (<see cref="FillIdentity"/>), so the same
+    /// trade reported under another canonical contract (a changed mapping) is a conflict on its contract, never a second
+    /// fill.
     /// </summary>
     private async Task RecordFillConflictsAsync(Account account, List<ImportedFill> retained,
-        Dictionary<string, ImportedFill> added, IReadOnlyList<VenueFill> incoming, DateTimeOffset observedAt,
+        Dictionary<(string, string), ImportedFill> added, IReadOnlyList<VenueFill> incoming, DateTimeOffset observedAt,
         CancellationToken ct)
     {
-        var byIdentity = retained.ToDictionary(f => f.SourceFillId, StringComparer.Ordinal);
-        var firstCopies = new HashSet<string>(StringComparer.Ordinal);
+        var byIdentity = retained.ToDictionary(FillIdentity.Of);
+        var firstCopies = new HashSet<(string, string)>();
         var differing = new Dictionary<Guid, (ImportedFill Fill, HashSet<string> Fields)>();
         foreach (var report in incoming)
         {
-            var key = report.SourceFillId;
+            var key = Identity(report);
             // A fill new in this batch was stored from its first copy; only its later copies are compared with it.
             if (!byIdentity.TryGetValue(key, out var stored) && !(added.TryGetValue(key, out stored) && !firstCopies.Add(key))) continue;
             var fields = DifferingFields(stored!, report);
@@ -464,8 +468,8 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         // PostgreSQL keeps microseconds; compare the report at the precision it can be stored with.
         static DateTimeOffset Stored(DateTimeOffset value) => value.ToUniversalTime().AddTicks(-(value.UtcTicks % 10));
         var fields = new HashSet<string>(StringComparer.Ordinal);
-        // Issue #186: the canonical contract is Vessel's reading of the venue market, but a trade the venue reports under
-        // another one (a renamed market or a changed mapping) must not silently move or duplicate the kept fact.
+        // Issue #186: the canonical contract is Vessel's reading of the native market, but a trade reported under another
+        // one (a changed mapping) must not silently move or duplicate the kept fact.
         if (stored.ContractId != report.ContractId) fields.Add(FillConflictFields.Contract);
         if (stored.Side != report.Side) fields.Add(FillConflictFields.Side);
         // The adapter's wording of the venue's own direction (Hyperliquid's dir, RISEx's position side): a venue fact, unlike

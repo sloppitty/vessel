@@ -11,14 +11,15 @@ using Vessel.Persistence;
 namespace Vessel.Tests;
 
 /// <summary>
-/// Issue #186: an imported fill is identified by its venue trade ID within the account, never by the derived canonical
-/// contract. A trade reported again under another contract (a renamed market or a changed native-to-canonical mapping)
-/// keeps its first copy and is recorded as a conflict; it is never a second fill and never rewritten.
+/// Issue #186: an imported fill is identified by its venue trade ID on the venue-native market within the account, never
+/// by the derived canonical contract. A trade reported again under another canonical contract (a changed
+/// native-to-canonical mapping) keeps its first copy and is recorded as a conflict; it is never a second fill and never
+/// rewritten. The same trade ID on another native market is another fill.
 /// </summary>
 public sealed class FillSourceIdentityPostgresTests
 {
     private const string Previous = "20261209114557_EventRunId";
-    private const string NewIndex = "IX_imported_fills_OwnerId_AccountId_SourceFillId";
+    private const string NewIndex = "IX_imported_fills_OwnerId_AccountId_Native_SourceFillId";
     private const string OldIndex = "IX_imported_fills_OwnerId_AccountId_ContractId_SourceFillId";
     private static readonly DateTimeOffset Start = new(2026, 12, 9, 0, 0, 0, TimeSpan.Zero);
 
@@ -103,42 +104,53 @@ public sealed class FillSourceIdentityPostgresTests
     }
 
     [PostgresFact]
-    public async Task The_identity_is_the_trade_id_within_one_account_across_its_markets()
+    public async Task One_trade_id_on_two_native_markets_is_two_fills_on_refresh_and_backfill()
     {
         await using var database = await CoreDatabase.CreateAsync();
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
-        // RISEx: a retired and a live market reduce to the same canonical key. Its trade ID is unique (derived from the
-        // maker and taker order IDs), so the same ID on another native market is a conflict on the venue market.
+        // RISEx: a retired and a live market reduce to the same canonical key, and the trade ID is not documented as unique
+        // across markets, so the same ID on another native market is another trade.
         var risex = await AccountAsync(db, owner, "risex");
-        await RefreshAsync(db, risex.Id, Read(2, Fill("0xtrade", "DOGE", "13")));
-        await RefreshAsync(db, risex.Id, Read(3, Fill("0xtrade", "DOGE", "14")));
-        // Lighter: one account index sees an exchange-wide trade ID once; another canonical key is a conflict.
-        var lighter = await AccountAsync(db, owner, "lighter");
-        await RefreshAsync(db, lighter.Id, Read(2, Fill("42", "BTC", "1")));
-        await RefreshAsync(db, lighter.Id, Read(3, Fill("42", "ETH", "0")));
+        await RefreshAsync(db, risex.Id, Read(2, Fill("7", "DOGE", "13"), Fill("8", "DOGE", "13", minute: 2)));
+        await RefreshAsync(db, risex.Id, Read(3, Fill("7", "DOGE", "14")));
+        Assert.Equal(["8"], (await BackfillAsync(db, risex.Id, 4, Fill("8", "DOGE", "14", minute: 2))).Select(f => f.SourceFillId).ToArray());
+        // One read holding both, as RisexReader passes them on.
+        await RefreshAsync(db, risex.Id, Read(5, Fill("9", "BTC", "1", minute: 3), Fill("9", "BTC", "2", minute: 3)));
+        // A changed copy on the same native market is still one fill and a conflict.
+        await RefreshAsync(db, risex.Id, Read(6, Fill("7", "DOGE", "14") with { Price = 101 }));
         // The same trade ID in another account (the counterparty, or another venue) is that account's own fill.
         var other = await AccountAsync(db, owner);
-        await RefreshAsync(db, other.Id, Read(2, Fill("0xtrade", "DOGE"), Fill("42", "BTC")));
+        await RefreshAsync(db, other.Id, Read(2, Fill("7", "DOGE")));
 
-        var rows = await db.Fills.AsNoTracking().ToListAsync();
-        Assert.Equal(1, rows.Count(f => f.AccountId == risex.Id));
-        Assert.Equal(1, rows.Count(f => f.AccountId == lighter.Id));
-        Assert.Equal(2, rows.Count(f => f.AccountId == other.Id));
-        var conflicts = await db.FillImportConflicts.AsNoTracking().ToDictionaryAsync(c => c.AccountId, c => c.Fields);
-        Assert.Equal("venueContract", conflicts[risex.Id]);
-        Assert.Equal("contract,venueContract", conflicts[lighter.Id]);
-        Assert.False(conflicts.ContainsKey(other.Id));
+        var rows = await db.Fills.AsNoTracking().Where(f => f.AccountId == risex.Id).OrderBy(f => f.SourceFillId).ThenBy(f => f.VenueContractId).ToListAsync();
+        Assert.Equal([("7", "13"), ("7", "14"), ("8", "13"), ("8", "14"), ("9", "1"), ("9", "2")],
+            rows.Select(f => (f.SourceFillId, f.VenueContractId!)).ToArray());
+        var conflict = await db.FillImportConflicts.AsNoTracking().SingleAsync();
+        Assert.Equal((risex.Id, "7", "price"), (conflict.AccountId, conflict.SourceFillId, conflict.Fields));
+        Assert.Equal(rows.Single(f => f is { SourceFillId: "7", VenueContractId: "14" }).Id, conflict.FillId);
+        Assert.Equal(1, await db.Fills.CountAsync(f => f.AccountId == other.Id));
+    }
 
-        // The database holds the same identity: a second row for a trade ID in one account is refused.
-        db.Fills.Add(new ImportedFill
+    [PostgresFact]
+    public async Task The_database_refuses_a_second_row_for_a_trade_on_its_native_market()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        await using var db = database.Context(owner);
+        var account = await AccountAsync(db, owner);
+        await RefreshAsync(db, account.Id, Read(2, Fill("t1", "kFOO"), Fill("t2", "1000BAR", "kBAR")));
+        db.ChangeTracker.Clear();
+
+        // A stored copy without a venue contract and one naming it as the native market are the same identity, either way round.
+        foreach (var (id, contract, native) in new[] { ("t1", "1000FOO", "kFOO"), ("t2", "kBAR", (string?)null) })
         {
-            Id = Guid.NewGuid(), OwnerId = owner, AccountId = risex.Id, ContractId = "OTHER", SourceFillId = "0xtrade", Side = "buy",
-            Direction = "Open Long", PositionEffect = "open", Price = 1, Quantity = 1, FeeToken = "USDC", FeeBasis = "reported",
-            PnlBasis = "gross", OccurredAtUtc = Start, ExternalOrderId = "o", TransactionHash = "",
-        });
-        var refused = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-        Assert.Equal(NewIndex, Assert.IsType<PostgresException>(refused.InnerException).ConstraintName);
+            db.Fills.Add(Row(owner, account.Id, id, contract, native));
+            var refused = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.Equal(NewIndex, Assert.IsType<PostgresException>(refused.InnerException).ConstraintName);
+            db.ChangeTracker.Clear();
+        }
+        Assert.Equal(["kBAR", "kFOO"], (await db.Fills.AsNoTracking().Select(f => EF.Property<string>(f, "NativeContractId")).ToListAsync()).Order().ToArray());
     }
 
     [PostgresFact]
@@ -146,13 +158,17 @@ public sealed class FillSourceIdentityPostgresTests
     {
         await using var database = await CoreDatabase.CreateAsync(Previous);
         var owner = Guid.NewGuid();
-        var account = await SeedAsync(database, owner, ("t1", "BTC"), ("t2", "BTC"), ("t3", "ETH"));
+        // A trade ID on two canonical contracts with no venue contract is on two native markets, as before.
+        var account = await SeedAsync(database, owner, ("t1", "BTC", null), ("t2", "BTC", null), ("t3", "ETH", null), ("t1", "ETH", null),
+            ("t4", "1000PEPE", "kPEPE"));
         Assert.Equal([OldIndex], await IdentityIndexesAsync(database.ConnectionString));
 
         // As an upgrade runs it.
         await MigrateAsync(database, null);
         Assert.Equal([NewIndex], await IdentityIndexesAsync(database.ConnectionString));
-        Assert.Equal(3L, await ScalarAsync(database.ConnectionString, $"SELECT count(*) FROM imported_fills WHERE \"AccountId\"='{account}'"));
+        Assert.Equal(5L, await ScalarAsync(database.ConnectionString, $"SELECT count(*) FROM imported_fills WHERE \"AccountId\"='{account}'"));
+        Assert.Equal("BTC,BTC,ETH,ETH,kPEPE", await TextAsync(database.ConnectionString,
+            "SELECT string_agg(\"NativeContractId\", ',' ORDER BY \"NativeContractId\") FROM imported_fills"));
 
         await MigrateAsync(database, Previous);
         Assert.Equal([OldIndex], await IdentityIndexesAsync(database.ConnectionString));
@@ -165,37 +181,77 @@ public sealed class FillSourceIdentityPostgresTests
     {
         await using var database = await CoreDatabase.CreateAsync(Previous);
         var owner = Guid.NewGuid();
-        // Two trades stored twice by past renames, and one trade ID shared with another account, which is not a duplicate.
-        var account = await SeedAsync(database, owner, ("t1", "kFOO"), ("t1", "1000FOO"), ("t2", "kBAR"), ("t2", "1000BAR"), ("t3", "BTC"));
-        await SeedAsync(database, owner, ("t3", "BTC"));
+        // Two trades stored twice by past mapping changes (one copy without a venue contract, one naming it), a trade ID on
+        // two native markets, and one trade ID shared with another account: only the first two are duplicates.
+        var account = await SeedAsync(database, owner, ("t1", "kFOO", null), ("t1", "1000FOO", "kFOO"), ("t2", "1000BAR", "kBAR"),
+            ("t2", "kBAR", null), ("t3", "BTC", null), ("t3", "ETH", null));
+        await SeedAsync(database, owner, ("t3", "BTC", null));
         var before = await FactsAsync(database.ConnectionString);
 
         var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, null));
         Assert.Equal(
-            "Fill identity upgrade stopped: 2 imported trade IDs are stored more than once in the same account under different " +
-            "contracts. Nothing was changed. See deploy/README.md, \"Duplicate imported fills\".", refused.MessageText);
+            "Fill identity upgrade stopped: 2 imported trade IDs are stored more than once on the same venue market of an account " +
+            "under different contracts. Nothing was changed. See deploy/README.md, \"Duplicate imported fills\".", refused.MessageText);
         // Nothing was deleted, merged or rewritten, the old index is in place and the migration is not recorded.
         Assert.Equal(before, await FactsAsync(database.ConnectionString));
-        Assert.Equal(5L, await ScalarAsync(database.ConnectionString, $"SELECT count(*) FROM imported_fills WHERE \"AccountId\"='{account}'"));
+        Assert.Equal(6L, await ScalarAsync(database.ConnectionString, $"SELECT count(*) FROM imported_fills WHERE \"AccountId\"='{account}'"));
         Assert.Equal([OldIndex], await IdentityIndexesAsync(database.ConnectionString));
         Assert.Equal(0L, await ScalarAsync(database.ConnectionString,
             "SELECT count(*) FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE '%_FillSourceIdentity'"));
     }
 
-    private static async Task<Guid> SeedAsync(CoreDatabase database, Guid owner, params (string Id, string Contract)[] fills)
+    [PostgresFact]
+    public async Task Rollback_with_a_trade_id_on_two_native_markets_of_one_contract_stops_and_changes_nothing()
     {
-        // The model is the current one; at the earlier migration only the unique index differs, so EF can still write rows.
-        await using var db = database.Context(owner);
-        var account = await AccountAsync(db, owner);
-        foreach (var (id, contract) in fills)
-            db.Fills.Add(new ImportedFill
-            {
-                Id = Guid.NewGuid(), OwnerId = owner, AccountId = account.Id, ContractId = contract, SourceFillId = id, Side = "buy",
-                Direction = "Open Long", PositionEffect = "open", Price = 1, Quantity = 1, FeeToken = "USDC", FeeBasis = "reported",
-                PnlBasis = "gross", OccurredAtUtc = Start, ExternalOrderId = "o-" + id, TransactionHash = "",
-            });
-        await db.SaveChangesAsync();
-        return account.Id;
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        await using (var db = database.Context(owner))
+        {
+            var risex = await AccountAsync(db, owner, "risex");
+            await RefreshAsync(db, risex.Id, Read(2, Fill("7", "DOGE", "13"), Fill("7", "DOGE", "14")));
+        }
+        var before = await FactsAsync(database.ConnectionString);
+
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => MigrateAsync(database, Previous));
+        Assert.Equal("Fill identity rollback stopped: 1 imported trade IDs are stored on more than one venue market of the same " +
+            "contract in an account, which the earlier index cannot hold. Nothing was changed.", refused.MessageText);
+        Assert.Equal(before, await FactsAsync(database.ConnectionString));
+        Assert.Equal([NewIndex], await IdentityIndexesAsync(database.ConnectionString));
+    }
+
+    private static ImportedFill Row(Guid owner, Guid account, string id, string contract, string? native) => new()
+    {
+        Id = Guid.NewGuid(), OwnerId = owner, AccountId = account, ContractId = contract, VenueContractId = native, SourceFillId = id,
+        Side = "buy", Direction = "Open Long", PositionEffect = "open", Price = 1, Quantity = 1, FeeToken = "USDC", FeeBasis = "reported",
+        PnlBasis = "gross", OccurredAtUtc = Start, ExternalOrderId = "o-" + id, TransactionHash = "",
+    };
+
+    private static async Task<Guid> SeedAsync(CoreDatabase database, Guid owner, params (string Id, string Contract, string? Native)[] fills)
+    {
+        // At the earlier migration the generated column does not exist yet, so the rows are written in SQL.
+        Guid accountId;
+        await using (var db = database.Context(owner)) accountId = (await AccountAsync(db, owner)).Id;
+        await using var open = new NpgsqlConnection(database.ConnectionString);
+        await open.OpenAsync();
+        foreach (var (id, contract, native) in fills)
+        {
+            await using var command = new NpgsqlCommand("""
+                INSERT INTO imported_fills ("Id","OwnerId","AccountId","ContractId","VenueContractId","SourceFillId","Side","Direction",
+                  "PositionEffect","Price","Quantity","Fee","FeeToken","FeeBasis","ClosedPnlUsd","PnlBasis","OccurredAtUtc","ExternalOrderId",
+                  "TransactionHash","Backfilled")
+                VALUES (@id,@owner,@account,@contract,@native,@source,'buy','Open Long','open',1,1,0,'USDC','reported',0,'gross',@at,@order,'',false)
+                """, open);
+            command.Parameters.AddWithValue("id", Guid.NewGuid());
+            command.Parameters.AddWithValue("owner", owner);
+            command.Parameters.AddWithValue("account", accountId);
+            command.Parameters.AddWithValue("contract", contract);
+            command.Parameters.AddWithValue("native", (object?)native ?? DBNull.Value);
+            command.Parameters.AddWithValue("source", id);
+            command.Parameters.AddWithValue("at", Start);
+            command.Parameters.AddWithValue("order", "o-" + id);
+            await command.ExecuteNonQueryAsync();
+        }
+        return accountId;
     }
 
     private static async Task MigrateAsync(CoreDatabase database, string? target)
@@ -223,12 +279,21 @@ public sealed class FillSourceIdentityPostgresTests
         await using var open = new NpgsqlConnection(connection);
         await open.OpenAsync();
         await using var command = new NpgsqlCommand("""
-            SELECT "Id"::text || '|' || "AccountId" || '|' || "ContractId" || '|' || "SourceFillId" FROM imported_fills ORDER BY "Id"
+            SELECT "Id"::text || '|' || "AccountId" || '|' || "ContractId" || '|' || coalesce("VenueContractId", '-') || '|' || "SourceFillId"
+              FROM imported_fills ORDER BY "Id"
             """, open);
         await using var reader = await command.ExecuteReaderAsync();
         var rows = new List<string>();
         while (await reader.ReadAsync()) rows.Add(reader.GetString(0));
         return rows.ToArray();
+    }
+
+    private static async Task<string> TextAsync(string connection, string sql)
+    {
+        await using var open = new NpgsqlConnection(connection);
+        await open.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, open);
+        return (string)(await command.ExecuteScalarAsync())!;
     }
 
     private static async Task<long> ScalarAsync(string connection, string sql)

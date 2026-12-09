@@ -2476,6 +2476,13 @@ namespace Vessel.Persistence.Migrations
                     b.Property<int?>("Leverage")
                         .HasColumnType("integer");
 
+                    b.Property<string>("NativeContractId")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasComputedColumnSql("COALESCE(\"VenueContractId\", \"ContractId\")", true);
+
                     b.Property<DateTimeOffset>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -2523,10 +2530,11 @@ namespace Vessel.Persistence.Migrations
 
                     b.HasIndex("OwnerId", "AccountId", "OccurredAtUtc");
 
-                    b.HasIndex("OwnerId", "AccountId", "SourceFillId")
-                        .IsUnique();
-
                     b.HasIndex("OwnerId", "AccountId", "ContractId", "ExternalOrderId");
+
+                    b.HasIndex("OwnerId", "AccountId", "NativeContractId", "SourceFillId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_imported_fills_OwnerId_AccountId_Native_SourceFillId");
 
                     b.ToTable("imported_fills", null, t =>
                         {

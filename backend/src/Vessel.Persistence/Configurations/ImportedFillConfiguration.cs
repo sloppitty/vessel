@@ -7,6 +7,10 @@ namespace Vessel.Persistence.Configurations;
 
 internal sealed class ImportedFillConfiguration : IEntityTypeConfiguration<ImportedFill>
 {
+    /// <summary>The generated column <c>COALESCE("VenueContractId", "ContractId")</c>; see <see cref="FillIdentity"/>.</summary>
+    internal const string NativeContractId = "NativeContractId";
+    internal const string IdentityIndex = "IX_imported_fills_OwnerId_AccountId_Native_SourceFillId";
+
     public void Configure(EntityTypeBuilder<ImportedFill> builder)
     {
         builder.ToTable("imported_fills", table =>
@@ -20,10 +24,14 @@ internal sealed class ImportedFillConfiguration : IEntityTypeConfiguration<Impor
         builder.HasKey(x => x.Id);
         builder.HasOne<Account>().WithMany().HasForeignKey(x => new { x.OwnerId, x.AccountId })
             .HasPrincipalKey(x => new { x.OwnerId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-        // Issue #186: a fill's identity is the venue trade ID within the account. Every supported venue's trade ID is unique
-        // across its markets (execution-facts.md, "Fill identity"); the derived ContractId stays out, so a renamed or
-        // remapped contract cannot import the same trade twice.
-        builder.HasIndex(x => new { x.OwnerId, x.AccountId, x.SourceFillId }).IsUnique();
+        // Issue #186: a fill's identity is the venue trade ID on the venue-native market within the account (FillIdentity).
+        // The derived ContractId stays out, so a remapped canonical key cannot import the same trade twice; the native
+        // market stays in, because a RISEx trade ID is not documented as unique across markets (execution-facts.md,
+        // "Fill identity"). The column is generated, so no stored fact is rewritten.
+        builder.Property<string>(NativeContractId).HasMaxLength(128).IsRequired()
+            .HasComputedColumnSql("COALESCE(\"VenueContractId\", \"ContractId\")", stored: true);
+        builder.HasIndex(nameof(ImportedFill.OwnerId), nameof(ImportedFill.AccountId), NativeContractId, nameof(ImportedFill.SourceFillId))
+            .IsUnique().HasDatabaseName(IdentityIndex);
         builder.HasIndex(x => new { x.OwnerId, x.OccurredAtUtc });
         // Issue #106: per-account time reads (the monitor's newest fill, exports, backfill windows) seek here.
         builder.HasIndex(x => new { x.OwnerId, x.AccountId, x.OccurredAtUtc });

@@ -1165,22 +1165,24 @@ Each section's requirements also apply to every later upgrade that crosses it.
 ### Duplicate imported fills
 
 From the release after v0.4.4, an imported fill is unique on its venue trade ID
-within the account (issue #186), no longer on the trade ID and the derived
-contract name. Earlier versions could store one trade twice when a contract was
-renamed or its mapping changed. The journal migration `FillSourceIdentity`
-checks for that first. If it finds any, `migrate` stops with
-`Fill identity upgrade stopped: N imported trade IDs are stored more than once
-in the same account under different contracts. Nothing was changed.` The
-migration deletes, merges and rewrites nothing, and the old index stays. The
-hosts stay stopped; run the `rollback` that `upgrade` prints to return to the
-previous version.
+on the venue's own market within the account (issue #186), no longer on the
+trade ID and Vessel's derived contract name. Earlier versions could store one
+trade twice when a contract's mapping changed. The journal migration
+`FillSourceIdentity` checks for that first. If it finds any, `migrate` stops
+with `Fill identity upgrade stopped: N imported trade IDs are stored more than
+once on the same venue market of an account under different contracts. Nothing
+was changed.` The migration deletes, merges and rewrites nothing, and the old
+index stays. The hosts stay stopped; run the `rollback` that `upgrade` prints to
+return to the previous version. Without duplicates, the migration adds a stored
+generated column to `imported_fills`, which rewrites that table once.
 
 To see the duplicates (read-only; it lists identities and contracts only):
 
 ```sh
 docker compose exec -T postgres psql -U vessel -d vessel -v ON_ERROR_STOP=1 -c \
-  'SELECT "OwnerId", "AccountId", "SourceFillId", array_agg("ContractId" ORDER BY "Id") AS contracts
-   FROM imported_fills GROUP BY 1, 2, 3 HAVING count(*) > 1 ORDER BY 1, 2, 3;'
+  'SELECT "OwnerId", "AccountId", COALESCE("VenueContractId", "ContractId") AS market, "SourceFillId",
+     array_agg("ContractId" ORDER BY "Id") AS contracts
+   FROM imported_fills GROUP BY 1, 2, 3, 4 HAVING count(*) > 1 ORDER BY 1, 2, 3, 4;'
 ```
 
 Vessel has no automatic repair. Each pair is the same venue trade under an old
