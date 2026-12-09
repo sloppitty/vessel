@@ -25,7 +25,23 @@ At most two agents run at a time. Tasks with a migration run one after another.
 
 ### #177 Template database for PostgreSQL tests
 
-Not started.
+PR: see branch `arch/177-template-test-database`. `JournalTemplate` (Integration tests) migrates one
+`vessel_template_<uuid>` database per test process; every fully migrated `CoreDatabase`, `DiscrepancyDatabase` and
+`PostgresTests` journal is its own `CREATE DATABASE vessel_test_<uuid> TEMPLATE …` copy, dropped `WITH (FORCE)` on
+disposal, and the template is dropped at process exit. GUID names make template creation race-free across parallel
+classes and concurrent runs. Journals at an earlier migration still migrate their own schema; identity schemas keep
+unique names, and tests whose host shares a journal now create the identity schema in that journal's database.
+The no-database guard is unchanged: `[PostgresFact]` still skips without `Vessel_TEST_POSTGRES` and `pnpm check`
+still refuses to run without it. The role now needs `CREATE DATABASE` (test-db.sh and CI use the superuser).
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 948 passed; UseCases
+739 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed (no database tests, so unchanged at about
+2 m 41 s); Integration 1575 passed, 2 skipped (S3), including the new `JournalTemplateTests` (six concurrent copies
+are fully migrated, isolated and dropped). No `vessel_template_*` or `vessel_test_*` database was left on the server.
+Integration timing on this shared 8-core host (other agents' load 2–13): `main` 12 m 10 s and 12 m 50 s; with the
+template 10 m 21 s under heavy load, then 6 m 24 s and 6 m 09 s. Back to back: 12 m 50 s before, 6 m 09 s after.
+One run had `MultiOwnerWorkerTests.A_due_funding_read_waits_behind_a_due_protection_check…` time out its 30 s wait
+under load; the class passed 3 of 3 times alone and in the other full runs. Upgrade step: none (tests only).
 
 ### #178 Indexed run id for notification run grouping
 
