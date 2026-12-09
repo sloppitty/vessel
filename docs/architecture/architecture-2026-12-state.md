@@ -195,10 +195,10 @@ unchanged: `notifications.ts` rejects extra keys, the other guards accept them. 
 
 ### #190 Application ledger builder
 
-PR: PR_URL. `IPlayLedgerReader` (Application port, `Persistence/PlayLedgerReader`) reads a set of Plays' linked links,
+PR: https://github.com/sloppitty/vessel/pull/184. `IPlayLedgerReader` (Application port, `Persistence/PlayLedgerReader`) reads a set of Plays' linked links,
 orders, retained fills and allocations in at most eight owner-scoped queries; `PlayLedgerBuilder` (Application) builds
-each ledger with `FillAllocations.Ledger` and its completeness. `RiskStore` (through `OpenRiskLedger`), `SizingStore` and
-so Review and the journal search projection now use it; the stores only select Plays and load facts. The copies disagreed
+each ledger with `FillAllocations.Ledger` and its completeness. `RiskStore` (through `OpenRiskLedger`) and `SizingStore`,
+and through it Review and the journal search projection, now use it; the stores only select Plays and load facts. The copies disagreed
 on a linked order that is not stored (risk: missing executions; sizing/Review: silently no fills). It cannot occur: the
 link's foreign key to its order is `ON DELETE RESTRICT` with the same owner and account (a new database test shows the
 delete refused with 23001). The builder still treats it as incomplete everywhere. No existing result changed. Event
