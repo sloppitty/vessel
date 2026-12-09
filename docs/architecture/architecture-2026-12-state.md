@@ -202,7 +202,7 @@ and through it Review and the journal search projection, now use it; the stores 
 on a linked order that is not stored (risk: missing executions; sizing/Review: silently no fills). It cannot occur: the
 link's foreign key to its order is `ON DELETE RESTRICT` with the same owner and account (a new database test shows the
 delete refused with 23001). The builder still treats it as incomplete everywhere. No existing result changed. Event
-drafting still re-reads its facts (#191); the Application-side copies in `PlayExecutionService.Settle` (#192) and the
+drafting still re-reads its facts (#191); the Application-side copies in `PlaySettlement.Settle` (formerly `PlayExecutionService.Settle`, #192) and the
 monitor's protection checks remain.
 
 Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 953 passed (5 new builder
