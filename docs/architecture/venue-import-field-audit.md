@@ -52,6 +52,10 @@ import from noticing a failed metadata read. Both paths now use the shared
 cache's existing refresh mechanism. Instrument/chart TTL and single-flight
 behavior are unchanged. Hyperliquid and Lighter already refresh before imports.
 
+Superseded for account imports by #184 (December 9, 2026): they keep the warm catalogue and reload it only when a
+position or fill names a market it does not list, and a failed reload still fails the read. The regressions above still
+pass. Order imports still force a refresh. See [venue-registry.md](venue-registry.md#incremental-refresh-184-december-9-2026).
+
 RISEx missing/null/empty PnL now produces an explicit safe error explaining that
 its net-of-fee result is unknown and the refresh was not imported, instead of a
 generic invalid-response error. This does not yet make such executions importable.

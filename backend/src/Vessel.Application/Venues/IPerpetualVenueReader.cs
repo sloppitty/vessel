@@ -12,6 +12,16 @@ public interface IPerpetualVenueReader
     Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken);
     Task<PerpetualVenueReadResult> ReadAsync(Account account, CancellationToken cancellationToken) =>
         ReadAsync(account.SourceId ?? throw new VenueReadException("Account source is unavailable."), cancellationToken);
+
+    /// <summary>
+    /// #184: an account read whose fills may start at <paramref name="fillsFromUtc"/>, which the monitor sets to the
+    /// newest fill it already holds minus an overlap. An adapter that can read that window within its page bound reports
+    /// it as read to the end (<see cref="PerpetualVenueReadResult.FillHistoryTruncated"/> false, or true while it reaches
+    /// back past the start); one that cannot, or that hits its bound, returns the full newest-window read instead. Null
+    /// always reads the full newest window. The default ignores the hint.
+    /// </summary>
+    Task<PerpetualVenueReadResult> ReadAsync(Account account, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken) =>
+        ReadAsync(account, cancellationToken);
 }
 
 /// <summary>

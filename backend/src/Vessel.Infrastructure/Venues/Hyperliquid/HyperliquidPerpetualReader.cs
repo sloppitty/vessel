@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Text.Json;
 using Vessel.Application.MarketData;
 using Vessel.Application.Venues;
+using Vessel.Domain.Accounts;
 using Vessel.Domain.Workspace;
 using Vessel.Infrastructure.Venues.Common;
 
@@ -102,34 +103,59 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
         public IReadOnlyList<string> Dexes => ActiveDexes ?? [];
     }
 
-    // Imports pass refresh so a market listed within the cache lifetime is not filtered out of their facts.
-    private async Task<Catalogue> CatalogueAsync(CancellationToken ct, bool refresh = false)
-    {
-        var primary = await catalogues.GetAsync(token =>
+    // Fill history and funding pass refresh so a market listed within the cache lifetime is not filtered out of their
+    // facts. An account read uses the cached catalogue and reloads it only when the read names a contract it lacks (#184).
+    private async Task<Catalogue> CatalogueAsync(CancellationToken ct, bool refresh = false) =>
+        Combine(await PrimaryAsync(ct, refresh), await BuildersAsync(ct));
+
+    /// <param name="loaded">Called when this call starts the metadata read, so the catalogue is as new as the read.</param>
+    private Task<Catalogue> PrimaryAsync(CancellationToken ct, bool refresh = false, Action? loaded = null) =>
+        catalogues.GetAsync(token =>
             ReadBoundedAsync(async bounded =>
             {
                 using var meta = await ReadJsonAsync(new { type = "meta", dex = "" }, bounded);
                 return new Catalogue(ReadInstruments(meta.RootElement), ReadInstruments(meta.RootElement, selectableOnly: true));
-            }, token), ct, refresh);
-        if (!builderMarkets) return primary;
+            }, token), ct, refresh, loaded);
+
+    private static readonly Catalogue BuildersFailed = new([], [], BuildersUnavailable: true);
+
+    /// <summary>Builder metadata; null without builder markets, <see cref="BuildersFailed"/> when its read failed.</summary>
+    private async Task<Catalogue?> BuildersAsync(CancellationToken ct)
+    {
+        if (!builderMarkets) return null;
         try
         {
             // Builder metadata changes slowly and costs three reads, so a refresh does not force it.
-            var builders = await catalogues.GetBuildersAsync(token => ReadBoundedAsync(ReadBuildersAsync, token), ct);
-            return new([.. primary.All, .. builders.All], [.. primary.Selectable, .. builders.Selectable], builders.ActiveDexes,
-                ExcludedBuilderContracts: builders.ExcludedBuilderContracts);
+            return await catalogues.GetBuildersAsync(token => ReadBoundedAsync(ReadBuildersAsync, token), ct);
         }
         catch (Exception error) when (WalletFailure(error) && !ct.IsCancellationRequested)
         {
             // Third-party markets never stop the primary read; the result says its coverage is partial.
-            return primary with { BuildersUnavailable = true };
+            return BuildersFailed;
         }
     }
+
+    private static Catalogue Combine(Catalogue primary, Catalogue? builders) => builders switch
+    {
+        null => primary,
+        { BuildersUnavailable: true } => primary with { BuildersUnavailable = true },
+        _ => new([.. primary.All, .. builders.All], [.. primary.Selectable, .. builders.Selectable], builders.ActiveDexes,
+            ExcludedBuilderContracts: builders.ExcludedBuilderContracts)
+    };
+
+    private static HashSet<string> Contracts(Catalogue catalogue) =>
+        catalogue.All.Select(instrument => instrument.VenueContractId ?? instrument.ContractId).ToHashSet(StringComparer.Ordinal);
 
     public async Task<IReadOnlyList<VenueInstrument>> ReadInstrumentsAsync(CancellationToken cancellationToken) =>
         (await CatalogueAsync(cancellationToken)).Selectable;
 
-    public async Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken)
+    public Task<PerpetualVenueReadResult> ReadAsync(string sourceId, CancellationToken cancellationToken) =>
+        ReadAsync(sourceId, null, cancellationToken);
+
+    public Task<PerpetualVenueReadResult> ReadAsync(Account account, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken) =>
+        ReadAsync(account.SourceId ?? throw new VenueReadException("Account source is unavailable."), fillsFromUtc, cancellationToken);
+
+    private async Task<PerpetualVenueReadResult> ReadAsync(string sourceId, DateTimeOffset? fillsFromUtc, CancellationToken cancellationToken)
     {
         var publicAddress = EvmAddress.Require(sourceId);
 
@@ -137,61 +163,118 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
 
         return await ReadBoundedAsync(async token =>
         {
-            var catalogue = await CatalogueAsync(token, refresh: true);
-            var instruments = catalogue.All;
-            var contracts = instruments.Select(instrument => instrument.VenueContractId ?? instrument.ContractId)
-                .ToHashSet(StringComparer.Ordinal);
+            var loaded = false;
+            var primary = await PrimaryAsync(token, loaded: () => loaded = true);
+            var builders = await BuildersAsync(token);
+            var catalogue = Combine(primary, builders);
+            var contracts = Contracts(catalogue);
 
-            using var state = await ReadJsonAsync(
-                new { type = "clearinghouseState", user = publicAddress, dex = "" }, token);
-            var snapshot = ReadSnapshot(state.RootElement, contracts, latestTimestamp, out var positionsComplete);
-            positionsComplete &= !catalogue.BuildersUnavailable;
-            foreach (var dex in catalogue.Dexes)
-            {
-                using var dexState = await ReadJsonAsync(new { type = "clearinghouseState", user = publicAddress, dex }, token);
-                var builder = ReadSnapshot(dexState.RootElement, contracts, latestTimestamp, out var dexComplete);
-                positionsComplete &= dexComplete;
-                snapshot = snapshot with { Positions = [.. snapshot.Positions, .. builder.Positions] };
-            }
-
-            using var fills = await ReadJsonAsync(
-                new { type = "userFills", user = publicAddress, aggregateByTime = false }, token);
-            var omissions = new List<VenueOmission>();
-            var executions = ReadFills(fills.RootElement, contracts, latestTimestamp, out var omitted, omissions,
-                catalogue.ExcludedBuilderContracts, rejectUnknownBuilders: builderMarkets && !catalogue.BuildersUnavailable);
-            var fillCoverage = new RawFillReadCoverage();
-            fillCoverage.Observe(fills.RootElement, row => Timestamp(Property(row, "time"), latestTimestamp));
-
-            using var abstraction = await ReadJsonAsync(new { type = "userAbstraction", user = publicAddress }, token);
-            var accountMode = ReadAccountMode(abstraction.RootElement);
-            VenueStablecoinWallet? wallet;
-            var notice = catalogue.Dexes.Count > 0 ? BuilderHistoryNotice : HistoryNotice;
+            var states = new List<JsonDocument>();
             try
             {
-                using var spotMeta = await ReadJsonAsync(new { type = "spotMeta" }, token);
-                var stablecoins = ReadStablecoinMetadata(spotMeta.RootElement);
-                using var spotState = await ReadJsonAsync(new { type = "spotClearinghouseState", user = publicAddress }, token);
-                wallet = ReadStablecoinWallet(spotState.RootElement, stablecoins, accountMode, timeProvider.GetUtcNow());
+                states.Add(await ReadJsonAsync(new { type = "clearinghouseState", user = publicAddress, dex = "" }, token));
+                foreach (var dex in catalogue.Dexes)
+                    states.Add(await ReadJsonAsync(new { type = "clearinghouseState", user = publicAddress, dex }, token));
+                using var fills = await ReadUserFillsAsync(publicAddress, fillsFromUtc, token);
+
+                // #184: a cached catalogue is reloaded only when this read names a primary contract it does not list. The
+                // builder part stays as read: its DEX list decided which states were read.
+                if (!loaded && (states.Any(state => NamesUnknownPrimary(PositionCoins(state.RootElement), contracts)) ||
+                    NamesUnknownPrimary(FillCoins(fills.RootElement), contracts)))
+                {
+                    catalogue = Combine(await PrimaryAsync(token, refresh: true), builders);
+                    contracts = Contracts(catalogue);
+                }
+
+                var snapshot = ReadSnapshot(states[0].RootElement, contracts, latestTimestamp, out var positionsComplete);
+                positionsComplete &= !catalogue.BuildersUnavailable;
+                foreach (var dexState in states.Skip(1))
+                {
+                    var builder = ReadSnapshot(dexState.RootElement, contracts, latestTimestamp, out var dexComplete);
+                    positionsComplete &= dexComplete;
+                    snapshot = snapshot with { Positions = [.. snapshot.Positions, .. builder.Positions] };
+                }
+
+                var omissions = new List<VenueOmission>();
+                var executions = ReadFills(fills.RootElement, contracts, latestTimestamp, out var omitted, omissions,
+                    catalogue.ExcludedBuilderContracts, rejectUnknownBuilders: builderMarkets && !catalogue.BuildersUnavailable);
+                var fillCoverage = new RawFillReadCoverage();
+                fillCoverage.Observe(fills.RootElement, row => Timestamp(Property(row, "time"), latestTimestamp));
+
+                using var abstraction = await ReadJsonAsync(new { type = "userAbstraction", user = publicAddress }, token);
+                var accountMode = ReadAccountMode(abstraction.RootElement);
+                VenueStablecoinWallet? wallet;
+                var notice = catalogue.Dexes.Count > 0 ? BuilderHistoryNotice : HistoryNotice;
+                try
+                {
+                    var stablecoins = await catalogues.GetStablecoinsAsync(load => ReadBoundedAsync<IReadOnlyDictionary<int, (string Symbol, string TokenId)>>(async bounded =>
+                    {
+                        using var spotMeta = await ReadJsonAsync(new { type = "spotMeta" }, bounded);
+                        return ReadStablecoinMetadata(spotMeta.RootElement);
+                    }, load), token);
+                    using var spotState = await ReadJsonAsync(new { type = "spotClearinghouseState", user = publicAddress }, token);
+                    wallet = ReadStablecoinWallet(spotState.RootElement, stablecoins, accountMode, timeProvider.GetUtcNow());
+                }
+                catch (Exception error) when (WalletFailure(error) && SeparateLedgers(accountMode) && !token.IsCancellationRequested)
+                {
+                    // Phase 2, item 14b (F-14): with separate perps and spot ledgers the wallet is not the perps balance, so its
+                    // failure degrades the wallet alone. The last observed wallet stays, with its own time, and the account's
+                    // balance is unknown until a wallet is read with the perps again. A rate limit or the read's deadline
+                    // still stops the whole read so the venue's backoff holds.
+                    wallet = null;
+                    notice += " " + WalletUnavailableNotice;
+                }
+                // Defer all fills during the fallback: retaining a newer primary fill would become the next import's
+                // continuity boundary, hiding an older builder fill that falls outside a later capped response.
+                // An incremental window is always below the cap (ReadUserFillsAsync), so it reports no truncation.
+                return new PerpetualVenueReadResult(snapshot with { StablecoinWallet = wallet, AccountMode = accountMode }, catalogue.All,
+                    catalogue.BuildersUnavailable ? [] : executions, notice,
+                    PositionsComplete: positionsComplete,
+                    FillHistoryTruncated: catalogue.BuildersUnavailable ? null : fillCoverage.Count == MaxFills,
+                    OldestRawFillAtUtc: catalogue.BuildersUnavailable ? null : fillCoverage.OldestAtUtc, OmittedExecutions: omitted)
+                { Omissions = omissions.DistinctBy(o => o.SourceId).ToList() };
             }
-            catch (Exception error) when (WalletFailure(error) && SeparateLedgers(accountMode) && !token.IsCancellationRequested)
+            finally
             {
-                // Phase 2, item 14b (F-14): with separate perps and spot ledgers the wallet is not the perps balance, so its
-                // failure degrades the wallet alone. The last observed wallet stays, with its own time, and the account's
-                // balance is unknown until a wallet is read with the perps again. A rate limit or the read's deadline
-                // still stops the whole read so the venue's backoff holds.
-                wallet = null;
-                notice += " " + WalletUnavailableNotice;
+                foreach (var state in states) state.Dispose();
             }
-            // Defer all fills during the fallback: retaining a newer primary fill would become the next import's
-            // continuity boundary, hiding an older builder fill that falls outside a later capped response.
-            return new PerpetualVenueReadResult(snapshot with { StablecoinWallet = wallet, AccountMode = accountMode }, instruments,
-                catalogue.BuildersUnavailable ? [] : executions, notice,
-                PositionsComplete: positionsComplete,
-                FillHistoryTruncated: catalogue.BuildersUnavailable ? null : fillCoverage.Count == MaxFills,
-                OldestRawFillAtUtc: catalogue.BuildersUnavailable ? null : fillCoverage.OldestAtUtc, OmittedExecutions: omitted)
-            { Omissions = omissions.DistinctBy(o => o.SourceId).ToList() };
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// #184: with a start, <c>userFillsByTime</c> from it to now. Below its 2,000-row bound that window was read to its end;
+    /// at the bound it may not have been, so the full newest-window <c>userFills</c> read replaces it, with the same
+    /// truncation rule as a read without a start.
+    /// </summary>
+    private async Task<JsonDocument> ReadUserFillsAsync(string user, DateTimeOffset? fromUtc, CancellationToken token)
+    {
+        if (fromUtc is { } from)
+        {
+            var window = await ReadJsonAsync(new
+            {
+                type = "userFillsByTime", user, startTime = Math.Max(0, from.ToUnixTimeMilliseconds()), aggregateByTime = false
+            }, token);
+            if (window.RootElement.ValueKind != JsonValueKind.Array || window.RootElement.GetArrayLength() < MaxFills) return window;
+            window.Dispose();
+        }
+        return await ReadJsonAsync(new { type = "userFills", user, aggregateByTime = false }, token);
+    }
+
+    /// <summary>#184: whether any of the names is a primary perpetual the catalogue does not list. Malformed names are left to the parser.</summary>
+    private static bool NamesUnknownPrimary(IEnumerable<JsonElement> names, HashSet<string> contracts) =>
+        names.Any(name => name.ValueKind == JsonValueKind.String && name.GetString() is { } coin && IsPrimaryContract(coin) &&
+            !contracts.Contains(coin));
+
+    private static IEnumerable<JsonElement> PositionCoins(JsonElement state) =>
+        state.ValueKind == JsonValueKind.Object && state.TryGetProperty("assetPositions", out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Select(row => row.ValueKind == JsonValueKind.Object && row.TryGetProperty("position", out var position) &&
+                position.ValueKind == JsonValueKind.Object && position.TryGetProperty("coin", out var coin) ? coin : default)
+            : [];
+
+    private static IEnumerable<JsonElement> FillCoins(JsonElement fills) =>
+        fills.ValueKind == JsonValueKind.Array
+            ? fills.EnumerateArray().Select(row => row.ValueKind == JsonValueKind.Object && row.TryGetProperty("coin", out var coin) ? coin : default)
+            : [];
 
     /// <summary>Primary perpetual DEX contracts are quoted and margined in USDC.</summary>
     private const string PrimaryQuoteAsset = "USDC";
@@ -422,7 +505,7 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
     }
 
     private static VenueStablecoinWallet ReadStablecoinWallet(
-        JsonElement state, Dictionary<int, (string Symbol, string TokenId)> metadata,
+        JsonElement state, IReadOnlyDictionary<int, (string Symbol, string TokenId)> metadata,
         string accountMode, DateTimeOffset observedAtUtc)
     {
         var observed = new Dictionary<int, VenueStablecoinBalance>();
@@ -482,12 +565,19 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
 /// <summary>Full validated primary metadata, including retired identities; shared across adapter instances.</summary>
 public sealed class HyperliquidCatalogueCache(TimeProvider time)
 {
+    /// <summary>#184: spot token metadata, which names the stablecoins a wallet read validates against, changes slowly.</summary>
+    public static readonly TimeSpan StablecoinLifetime = TimeSpan.FromMinutes(5);
     private readonly BoundedMarketDataCache<HyperliquidPerpetualReader.Catalogue> entries = new(time, 1, 1, _ => 1);
     private readonly BoundedMarketDataCache<HyperliquidPerpetualReader.Catalogue> builders = new(time, 1, 1, _ => 1);
+    private readonly BoundedMarketDataCache<IReadOnlyDictionary<int, (string Symbol, string TokenId)>> stablecoins = new(time, 1, 1, _ => 1);
     internal Task<HyperliquidPerpetualReader.Catalogue> GetBuildersAsync(
         Func<CancellationToken, Task<HyperliquidPerpetualReader.Catalogue>> load, CancellationToken ct) =>
         builders.GetAsync("builders", load, _ => TimeSpan.FromMinutes(5), ct);
     internal Task<HyperliquidPerpetualReader.Catalogue> GetAsync(
-        Func<CancellationToken, Task<HyperliquidPerpetualReader.Catalogue>> load, CancellationToken ct, bool refresh = false) =>
-        entries.GetAsync("primary", load, _ => TimeSpan.FromSeconds(60), ct, refresh);
+        Func<CancellationToken, Task<HyperliquidPerpetualReader.Catalogue>> load, CancellationToken ct, bool refresh = false,
+        Action? loaded = null) =>
+        entries.GetAsync("primary", load, _ => TimeSpan.FromSeconds(60), ct, refresh, loaded);
+    internal Task<IReadOnlyDictionary<int, (string Symbol, string TokenId)>> GetStablecoinsAsync(
+        Func<CancellationToken, Task<IReadOnlyDictionary<int, (string Symbol, string TokenId)>>> load, CancellationToken ct) =>
+        stablecoins.GetAsync("spot", load, _ => StablecoinLifetime, ct);
 }

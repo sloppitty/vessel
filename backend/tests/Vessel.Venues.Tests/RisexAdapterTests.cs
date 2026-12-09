@@ -152,7 +152,10 @@ public sealed partial class RisexAdapterTests
             if (orders) await reader.ReadOrdersAsync(Address, default);
             else await reader.ReadAsync(Address, default);
         });
-        Assert.Equal(["GET /v1/markets"], routes.Requests);
+        // An account read uses the warm catalogue until it names a market the catalogue lacks; its reload then fails the
+        // read rather than parsing with the stale mapping (#184).
+        Assert.Equal("GET /v1/markets", routes.Requests[^1]);
+        if (orders) Assert.Equal(["GET /v1/markets"], routes.Requests);
     }
 
     [Theory]
