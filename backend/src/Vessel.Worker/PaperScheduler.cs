@@ -253,7 +253,7 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
         // Monitor admission takes the venue budget key until its lease commits; count running leases under it. The
         // read itself holds only the paper read key, which admission counts as one used slot instead of waiting for it,
         // so no row lock ever waits on this venue call.
-        await using var claim = AdvisoryKey(connection, "pg_try_advisory_lock", budgetKey);
+        await using var claim = TryLockKey(connection, budgetKey);
         if (await claim.ExecuteScalarAsync(ct) is not true) return null;
         var reading = false;
         try
@@ -269,13 +269,13 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                 capacity.Parameters.AddWithValue("venue", venueId);
                 capacity.Parameters.AddWithValue("now", time.GetUtcNow());
                 if ((long)(await capacity.ExecuteScalarAsync(ct))! >= options.VenueReadConcurrency) return null;
-                await using var read = AdvisoryKey(connection, "pg_try_advisory_lock", paperKey);
+                await using var read = TryLockKey(connection, paperKey);
                 if (await read.ExecuteScalarAsync(ct) is not true) return null;
                 reading = true;
             }
             finally
             {
-                await using var release = AdvisoryKey(connection, "pg_advisory_unlock", budgetKey);
+                await using var release = UnlockKey(connection, budgetKey);
                 await release.ExecuteScalarAsync(CancellationToken.None);
             }
             return await reader.ReadCandlesAsync(contractId, "1m", from.ToUnixTimeMilliseconds(), through.ToUnixTimeMilliseconds() - 1, ct);
@@ -284,14 +284,17 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
         {
             if (reading)
             {
-                await using var release = AdvisoryKey(connection, "pg_advisory_unlock", paperKey);
+                await using var release = UnlockKey(connection, paperKey);
                 await release.ExecuteScalarAsync(CancellationToken.None);
             }
         }
     }
 
-    private static NpgsqlCommand AdvisoryKey(NpgsqlConnection connection, string function, string key) =>
-        new($"SELECT {function}(hashtextextended(@key,0))", connection) { Parameters = { new NpgsqlParameter("key", key) } };
+    private static NpgsqlCommand TryLockKey(NpgsqlConnection connection, string key) =>
+        new("SELECT pg_try_advisory_lock(hashtextextended(@key,0))", connection) { Parameters = { new NpgsqlParameter("key", key) } };
+
+    private static NpgsqlCommand UnlockKey(NpgsqlConnection connection, string key) =>
+        new("SELECT pg_advisory_unlock(hashtextextended(@key,0))", connection) { Parameters = { new NpgsqlParameter("key", key) } };
 
     public static PaperCandle ParseCandle(VenueCandle candle)
     {
