@@ -3,9 +3,11 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Vessel.Application.Common;
 using Vessel.Application.Venues;
 using Vessel.Domain.Accounts;
 using Vessel.Domain.Common;
+using Vessel.Domain.Numerics;
 using Vessel.Domain.Workspace;
 
 namespace Vessel.Application.Activity;
@@ -17,8 +19,10 @@ namespace Vessel.Application.Activity;
 /// <para>
 /// Issue #183: <see cref="ClosedAtUtc"/> and <see cref="NetResultUsd"/> are what Overview sums per account and period in SQL;
 /// <see cref="EntryNotional"/> (the exact entry notional as 10^-56 units), the order keys of its executions (a contract and
-/// external order ID at the same index, ordinal order) and its fill IDs are what the sizing fallback and Review read to score
-/// it and to apply the known-missing-execution and allocated-fill rules. None of them is part of the list row or the version.
+/// external order ID at the same index, ordinal order) with each order's retained quantity across the whole account, and its
+/// fill IDs are what the sizing fallback and Review read to score it and to apply the known-missing-execution and
+/// allocated-fill rules. A retained quantity moves only with the account's fills, so the part's revision covers it; the
+/// order's own status and size do not, and are read live. None of them is part of the list row or the version.
 /// </para>
 /// </summary>
 public sealed record ActivityProjectedOperation(string Id, DateTimeOffset LastOccurredAtUtc, string ContractId, string? Direction,
@@ -29,14 +33,17 @@ public sealed record ActivityProjectedOperation(string Id, DateTimeOffset LastOc
     public string? EntryNotional { get; init; }
     public IReadOnlyList<string> OrderContracts { get; init; } = [];
     public IReadOnlyList<string> OrderIds { get; init; } = [];
+    public IReadOnlyList<string> OrderRetained { get; init; } = [];
     public IReadOnlyList<Guid> FillIds { get; init; } = [];
 
     /// <summary>The order keys and fill IDs as one comparable text, so a stored row is compared without reading the arrays.</summary>
-    public string FactsKey => FactsKeyOf(OrderContracts, OrderIds, FillIds);
+    public string FactsKey => FactsKeyOf(OrderContracts, OrderIds, OrderRetained, FillIds);
 
-    public static string FactsKeyOf(IEnumerable<string> contracts, IEnumerable<string> orders, IEnumerable<Guid> fills) =>
+    public static string FactsKeyOf(IEnumerable<string> contracts, IEnumerable<string> orders, IEnumerable<string> retained,
+        IEnumerable<Guid> fills) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f', contracts) + '\u001e' +
-            string.Join('\u001f', orders) + '\u001e' + string.Join(',', fills.Select(f => f.ToString("D"))))));
+            string.Join('\u001f', orders) + '\u001e' + string.Join('\u001f', retained) + '\u001e' +
+            string.Join(',', fills.Select(f => f.ToString("D"))))));
 
     public bool Equals(ActivityProjectedOperation? other) => other is not null && Id == other.Id &&
         LastOccurredAtUtc == other.LastOccurredAtUtc && ContractId == other.ContractId && Direction == other.Direction &&
@@ -88,6 +95,9 @@ public static class ActivityProjection
             .ToDictionary(g => g.Key, g => g.ToList());
         var unassigned = summaries.UnassignedFunding.GroupBy(p => p.AccountId).ToDictionary(g => g.Key, g => g.ToList());
         var fills = facts.Fills.GroupBy(f => f.AccountId).ToDictionary(g => g.Key, g => g.Count());
+        // Each order's retained executions across its account (the missing-execution rule's sum), by the shared OrderKey.
+        var retained = facts.Fills.Where(f => !string.IsNullOrWhiteSpace(f.ExternalOrderId)).GroupBy(OrderKey.Of)
+            .ToDictionary(g => g.Key, g => g.Aggregate(default(ExactAmount), (sum, f) => sum + ExactAmount.From(f.Quantity)).ToString());
         var snapshots = facts.Snapshots.ToDictionary(s => s.AccountId);
         var states = facts.FundingStates.ToDictionary(s => s.AccountId);
         return facts.Accounts.Select(account =>
@@ -102,11 +112,11 @@ public static class ActivityProjection
                 // In a fixed order: the funding read's order is not one, and pages sort these again anyway.
                 (unassigned.GetValueOrDefault(account.Id) ?? []).OrderBy(p => p.OccurredAtUtc).ThenBy(p => p.SourceId, StringComparer.Ordinal)
                     .ThenBy(p => p.Id).Select(OperationFunding.ToDto).ToList(),
-                rows.Select(Row).ToList());
+                rows.Select(o => Row(o, retained)).ToList());
         }).ToList();
     }
 
-    private static ActivityProjectedOperation Row(ActivityOperationDto o)
+    private static ActivityProjectedOperation Row(ActivityOperationDto o, Dictionary<OrderKey, string> retained)
     {
         var fills = o.SourceFills.ToList();
         // The order keys the missing-execution rule reads (OrderKey.Of each fill with an external order ID), deduplicated.
@@ -120,6 +130,7 @@ public static class ActivityProjection
             ClosedAtUtc = o.ClosedAtUtc, NetResultUsd = o.NetResultUsd,
             EntryNotional = o.ExactEntryNotional?.ToString(CultureInfo.InvariantCulture),
             OrderContracts = orders.Select(k => k.ContractId).ToList(), OrderIds = orders.Select(k => k.ExternalOrderId).ToList(),
+            OrderRetained = orders.Select(k => retained[new OrderKey(o.AccountId, k.ContractId, k.ExternalOrderId)]).ToList(),
             FillIds = fills.Select(f => f.Id).Distinct().Order().ToList()
         };
     }

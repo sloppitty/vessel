@@ -271,14 +271,25 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/ActivityReadModel.cs|e646911e578a7caeba4d7064645b69486df0b66da918dc07f5146d7a7b4f33da",
             // Issue #182: incremental upserts of a part's changed operations: every row's owner_id is bound to db.CurrentOwnerId,
             // and they run only after the part was read as this owner's (owner_id = @owner AND account_id = @account).
-            "Vessel.Persistence/ActivityReadModel.cs|d85ca123c575bbef847805184beecef4d3c767a4432e814d5e1053e7af705672",
-            "Vessel.Persistence/ActivityReadModel.cs|ffd7cfd4673b6e2aa50dab855ff5613ad647a46226d5c657bb744b2a18c7aa13",
+            "Vessel.Persistence/ActivityReadModel.cs|c9c42aee7d5ff4889e9360323798210e64907e8bc79fae88ca69b4a90fa60973",
+            "Vessel.Persistence/ActivityReadModel.cs|e4f9ff9e458bcecf30825bcc6bc09d11f29aa18debaed549d173900a74885ab3",
             // Part replacement by account alone: the account was just checked to be the current owner's through the
             // owner-filtered context; a part another owner left before the account moved is replaced, never read.
             "Vessel.Persistence/ActivityReadModel.cs|a146b9131d7b05a14fd76570fa666edf54aff55a7fcb433c0746eb5027063a4b",
             // Binary COPY of the part's operations and their list rows: every row's owner_id is written as db.CurrentOwnerId.
-            "Vessel.Persistence/ActivityReadModel.cs|a2485e82edaf1bb2c0106bedc6f6d480a95457f5ecf13df6b91ba128d5338250",
-            "Vessel.Persistence/ActivityReadModel.cs|dc3ad801541279c93f98ff3d7afd61a3750f58b2ee461c04578b68aa568235e2",
+            "Vessel.Persistence/ActivityReadModel.cs|99f3fa6ed8dd4bcb96ff3544355e95135e916b3ed64bd605569c01f75c2a11ea",
+            "Vessel.Persistence/ActivityReadModel.cs|f1ea32be2b53a3afe589abbb2d2e198987205a110562c3fc0d34433da0626c01",
+            // Issue #183: the stored rows an incremental rebuild compares with, filtered by owner_id = @owner; the spliced text
+            // is the constant FactsKeySql (a hash expression over the row's own arrays), never a value.
+            "Vessel.Persistence/ActivityReadModel.cs|fd623663a7b5abfd88b4ffee8e8583634369aca0b17b971838065b620f352104",
+            // Issue #183: Overview's per-account results and the closed operations sizing and Review score. Every table they
+            // read (activity_operations, activity_operation_rows and, in the spliced constant MissingSql, imported_orders) is
+            // filtered by owner_id or "OwnerId" = @owner, bound to db.CurrentOwnerId, and the account set comes from the
+            // owner-filtered observation read.
+            "Vessel.Persistence/ActivityReadModel.cs|d5b965685d07f468ac824b03623e22a92b890281bc59e449e70836a7b90015f3",
+            "Vessel.Persistence/ActivityReadModel.cs|362a9427546378c83eba0c57348b63f4d9f88714bb4d1dd8959de5958648d025",
+            // Issue #183: one stored operation by key for an expanded row; both joined tables are filtered by owner_id = @owner.
+            "Vessel.Persistence/ActivityReadModel.cs|e0e57917838c2db397d54c2057a156d29813f0da400eece9d8949901b64f655c",
             // Not SQL: activity-rebuild/activity-verify usage text ("--apply" and words such as "Reads").
             "Vessel.Api/ActivityReadModelCommand.cs|cd718b2ecc53f3e3e81e58eee5392eaec8e4d20a67df50c5c643afe64497a729",
         ];

@@ -37,19 +37,57 @@ public sealed class ActivityStore(VesselDbContext db) : IActivityStore
         var (forced, forcedCounts) = await ForcedAsync(db, ids, ct);
         // Phase 2, item 9b: the revision these facts belong to, read in their snapshot, so a later read can be fenced to it.
         var revision = await RevisionAsync(db, db.CurrentOwnerId, ct);
-        var links = await db.LinkedOrders(db.OrderLinks.Where(l => ids.Contains(l.AccountId) && l.State == OrderLinkState.Linked &&
-            db.Plays.Any(p => p.Id == l.PlayId && p.TradingMode == TradingMode.Real)))
-            .Select(x => new { x.Order.AccountId, x.Order.ContractId, x.Order.ExternalOrderId, x.Link.PlayId }).AsNoTracking().ToListAsync(ct);
-        // A fill belongs to the linked order with its account, contract and external ID.
-        var byOrder = links.ToDictionary(l => new OrderKey(l.AccountId, l.ContractId, l.ExternalOrderId), l => l.PlayId);
-        var playIds = fills.Where(f => byOrder.ContainsKey(OrderKey.Of(f)))
-            .ToDictionary(f => f.Id, f => byOrder[OrderKey.Of(f)]);
+        var playIds = await PlayIdsAsync(ids, fills, ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
         return new(accounts, fills, observed.Snapshots, playIds)
         {
             FundingPayments = funding, FundingStates = observed.FundingStates, LeverageObservations = leverage, Omissions = omissions,
             ForcedEvents = forced, ForcedEventCounts = forcedCounts, Revision = revision
         };
+    }
+
+    public async Task<ActivityFacts> ReadContractAsync(Guid accountId, string contractId, CancellationToken ct)
+    {
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
+        var observed = await ObservationsAsync(db, accountId, TradingMode.Real, ct);
+        var ids = observed.Accounts.Select(a => a.Id).ToArray();
+        // The markets the account's facts pair: a few rows, read from the indexed fact tables without their amounts.
+        var pairs = (await db.Fills.Where(f => ids.Contains(f.AccountId)).Select(f => new { f.ContractId, f.VenueContractId }).Distinct().ToListAsync(ct))
+            .Select(p => (p.ContractId, p.VenueContractId))
+            .Concat((await db.FundingPayments.Where(p => ids.Contains(p.AccountId)).Select(p => new { p.ContractId, p.VenueContractId })
+                .Distinct().ToListAsync(ct)).Select(p => (p.ContractId, p.VenueContractId)))
+            .Concat((await db.LeverageObservations.Where(o => ids.Contains(o.AccountId)).Select(o => new { o.ContractId, o.VenueContractId })
+                .Distinct().ToListAsync(ct)).Select(o => (o.ContractId, o.VenueContractId)))
+            .Concat(observed.Snapshots.SelectMany(s => s.Positions).Select(p => (p.ContractId, p.VenueContractId)));
+        var (contractSet, nativeSet) = ActivitySlice.Component(pairs, contractId);
+        var contracts = contractSet.ToArray();
+        var natives = nativeSet.ToArray();
+        var fills = await db.Fills.Where(f => ids.Contains(f.AccountId) &&
+            (contracts.Contains(f.ContractId) || f.VenueContractId != null && natives.Contains(f.VenueContractId))).AsNoTracking().ToListAsync(ct);
+        var funding = await db.FundingPayments.Where(p => ids.Contains(p.AccountId) &&
+            (contracts.Contains(p.ContractId) || p.VenueContractId != null && natives.Contains(p.VenueContractId))).AsNoTracking().ToListAsync(ct);
+        var leverage = await db.LeverageObservations.Where(o => ids.Contains(o.AccountId) &&
+            (contracts.Contains(o.ContractId) || o.VenueContractId != null && natives.Contains(o.VenueContractId))).AsNoTracking().ToListAsync(ct);
+        var omissions = await OmissionsAsync(db, ids, ct);
+        var revision = await RevisionAsync(db, db.CurrentOwnerId, ct);
+        var playIds = await PlayIdsAsync(ids, fills, ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return new(observed.Accounts, fills, observed.Snapshots, playIds)
+        {
+            FundingPayments = funding, FundingStates = observed.FundingStates, LeverageObservations = leverage, Omissions = omissions,
+            Revision = revision
+        };
+    }
+
+    // A fill belongs to the linked order (of a real Play) with its account, contract and external ID.
+    private async Task<Dictionary<Guid, Guid>> PlayIdsAsync(Guid[] ids, List<ImportedFill> fills, CancellationToken ct)
+    {
+        var links = await db.LinkedOrders(db.OrderLinks.Where(l => ids.Contains(l.AccountId) && l.State == OrderLinkState.Linked &&
+            db.Plays.Any(p => p.Id == l.PlayId && p.TradingMode == TradingMode.Real)))
+            .Select(x => new { x.Order.AccountId, x.Order.ContractId, x.Order.ExternalOrderId, x.Link.PlayId }).AsNoTracking().ToListAsync(ct);
+        var byOrder = links.ToDictionary(l => new OrderKey(l.AccountId, l.ContractId, l.ExternalOrderId), l => l.PlayId);
+        return fills.Where(f => byOrder.ContainsKey(OrderKey.Of(f))).ToDictionary(f => f.Id, f => byOrder[OrderKey.Of(f)]);
     }
 
     /// <summary>

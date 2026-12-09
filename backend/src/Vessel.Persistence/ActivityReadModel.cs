@@ -267,7 +267,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     /// current is rebuilt first, waiting for another builder (summaries are never served from an out-of-date build, so they
     /// equal the in-memory aggregate's). Null when writes kept racing the read; the caller then falls back to the aggregate.
     /// </summary>
-    private async Task<T?> SettledAsync<T>(IReadOnlySet<Guid>? scope, Func<ActivityObservations, Dictionary<Guid, Part>, Task<T>> read,
+    private async Task<T?> SettledAsync<T>(IReadOnlySet<Guid>? scope, Func<ActivityObservations, Dictionary<Guid, Part>, Task<T?>> read,
         CancellationToken ct) where T : class
     {
         for (var attempt = 0; attempt < Attempts; attempt++)
@@ -290,29 +290,23 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     }
 
     /// <summary>
-    /// Issue #183: the operations, among a <c>candidates (account_id, operation_id)</c> CTE, holding an execution of an order
-    /// with known missing executions (<see cref="Vessel.Application.Plays.Execution.ExecutionIntegrity"/>'s rule, by the
-    /// shared <c>OrderKey</c>): executions omitted by an import, or a filled order other than a position TP/SL whose size is
-    /// unreported or larger than its retained executions. Read from the stored order keys, so only those orders and their
-    /// fills are read. Appended to a <c>WITH</c> list; yields the <c>missing</c> CTE.
+    /// Issue #183: whether the stored operation <c>o</c> (columns <c>account_id</c>, <c>operation_id</c>) holds an execution
+    /// of an order with known missing executions (<see cref="Vessel.Application.Plays.Execution.ExecutionIntegrity"/>'s rule,
+    /// by the shared <c>OrderKey</c>): an order an import left an execution of out, or a filled order other than a position
+    /// TP/SL whose size is unreported or larger than its retained executions. The retained quantity is stored with the
+    /// operation (it moves only with the account's fills, which rebuild the part); the order is read live, by its whole
+    /// unique key, one lookup per key of this operation (the <c>OFFSET 0</c> keeps the planner from reading an account's
+    /// orders first). No fill is read.
     /// </summary>
     private const string MissingSql = """
-        keys AS (
-            SELECT DISTINCT c.account_id, k.contract, k.external FROM candidates c
-            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = c.account_id AND r.operation_id = c.operation_id
-            CROSS JOIN LATERAL unnest(r.order_contracts, r.order_ids) AS k(contract, external)),
-        suspect AS (
-            SELECT k.account_id, k.contract, k.external FROM keys k
-            JOIN imported_orders io ON io."OwnerId" = @owner AND io."AccountId" = k.account_id AND io."ContractId" = k.contract
-                AND io."ExternalOrderId" = k.external
-            WHERE io."ExecutionsOmitted" OR io."Status" = 'filled' AND NOT io."IsPositionTpsl" AND (io."OriginalSize" IS NULL OR
-                io."OriginalSize" > coalesce((SELECT sum(f."Quantity") FROM imported_fills f WHERE f."OwnerId" = @owner
-                    AND f."AccountId" = io."AccountId" AND f."ContractId" = io."ContractId" AND f."ExternalOrderId" = io."ExternalOrderId"), 0))),
-        missing AS (
-            SELECT DISTINCT c.account_id, c.operation_id FROM candidates c
-            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = c.account_id AND r.operation_id = c.operation_id
-            CROSS JOIN LATERAL unnest(r.order_contracts, r.order_ids) AS k(contract, external)
-            JOIN suspect s ON s.account_id = c.account_id AND s.contract = k.contract AND s.external = k.external)
+        EXISTS (SELECT 1 FROM activity_operation_rows r
+            CROSS JOIN LATERAL unnest(r.order_contracts, r.order_ids, r.order_retained) AS k(contract, external, retained)
+            CROSS JOIN LATERAL (SELECT io."ExecutionsOmitted", io."Status", io."IsPositionTpsl", io."OriginalSize" FROM imported_orders io
+                WHERE io."OwnerId" = @owner AND io."AccountId" = r.account_id AND io."ContractId" = k.contract
+                    AND io."ExternalOrderId" = k.external OFFSET 0) io
+            WHERE r.owner_id = @owner AND r.account_id = o.account_id AND r.operation_id = o.operation_id
+                AND (io."ExecutionsOmitted" OR io."Status" = 'filled' AND NOT io."IsPositionTpsl" AND
+                    (io."OriginalSize" IS NULL OR io."OriginalSize" > k.retained::numeric)))
         """;
 
     /// <summary>
@@ -330,21 +324,21 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         var coverage = ActivityProjection.Coverage(accounts, states, forced, forcedCounts, observed.FundingStates);
         var results = new Dictionary<Guid, ActivityAccountResult>();
         await using (var command = Command($"""
-            WITH ops AS (
-                SELECT account_id, operation_id, status, closed_at, net_result FROM activity_operations
-                WHERE owner_id = @owner AND account_id = ANY(@accounts) AND status IN ('closed', 'incomplete')
-                    AND coalesce(closed_at, last_occurred_at) <= @to AND coalesce(closed_at, last_occurred_at) >= coalesce(@from, '-infinity')),
-            candidates AS (SELECT account_id, operation_id FROM ops WHERE status = 'closed' AND closed_at IS NOT NULL AND net_result IS NOT NULL),
-            {MissingSql}
-            SELECT o.account_id,
-                count(*) FILTER (WHERE o.status = 'incomplete'),
-                count(*) FILTER (WHERE o.status = 'closed' AND (o.net_result IS NULL OR o.closed_at IS NULL)),
-                count(*) FILTER (WHERE o.status = 'closed' AND o.net_result IS NOT NULL AND o.closed_at IS NOT NULL AND m.operation_id IS NULL),
-                count(m.operation_id),
-                (sum(o.net_result::numeric) FILTER (WHERE o.status = 'closed' AND o.net_result IS NOT NULL AND o.closed_at IS NOT NULL
-                    AND m.operation_id IS NULL))::text
-            FROM ops o LEFT JOIN missing m ON m.account_id = o.account_id AND m.operation_id = o.operation_id
-            GROUP BY o.account_id
+            WITH ops AS MATERIALIZED (
+                SELECT o.account_id, o.status, o.closed_at IS NOT NULL AND o.net_result IS NOT NULL AS known, o.net_result,
+                    CASE WHEN o.status = 'closed' AND o.closed_at IS NOT NULL AND o.net_result IS NOT NULL THEN {MissingSql} ELSE false END
+                        AS missing
+                FROM activity_operations o
+                WHERE o.owner_id = @owner AND o.account_id = ANY(@accounts) AND o.status IN ('closed', 'incomplete')
+                    AND coalesce(o.closed_at, o.last_occurred_at) <= @to AND coalesce(o.closed_at, o.last_occurred_at) >= coalesce(@from, '-infinity'))
+            SELECT account_id,
+                count(*) FILTER (WHERE status = 'incomplete'),
+                count(*) FILTER (WHERE status = 'closed' AND NOT known),
+                count(*) FILTER (WHERE status = 'closed' AND known AND NOT missing),
+                count(*) FILTER (WHERE missing),
+                (sum(net_result::numeric) FILTER (WHERE status = 'closed' AND known AND NOT missing))::text
+            FROM ops
+            GROUP BY account_id
             """, [new("owner", db.CurrentOwnerId), new("accounts", ids), Time("to", FloorMicros(asOf)),
                 Time("from", from is { } start ? CeilingMicros(start) : null)]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
@@ -367,16 +361,11 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     {
         var result = new List<ActivityClosedOperation>();
         await using var command = Command($"""
-            WITH ops AS (
-                SELECT account_id, operation_id, status, net_result, last_occurred_at FROM activity_operations
-                WHERE owner_id = @owner AND account_id = ANY(@accounts) AND status IN ('closed', 'incomplete') AND closed_at IS NOT NULL),
-            candidates AS (SELECT account_id, operation_id FROM ops WHERE status = 'closed' AND net_result IS NOT NULL),
-            {MissingSql}
-            SELECT r.summary, r.contract_identity, r.contract_native, r.basis_notional, r.basis_quantity, r.entry_notional,
-                m.operation_id IS NOT NULL, r.fill_ids && @allocated
-            FROM ops o
-            JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = o.account_id AND r.operation_id = o.operation_id
-            LEFT JOIN missing m ON m.account_id = o.account_id AND m.operation_id = o.operation_id
+            SELECT w.summary, w.contract_identity, w.contract_native, w.basis_notional, w.basis_quantity, w.entry_notional,
+                CASE WHEN o.status = 'closed' AND o.net_result IS NOT NULL THEN {MissingSql} ELSE false END, w.fill_ids && @allocated
+            FROM activity_operations o
+            JOIN activity_operation_rows w ON w.owner_id = @owner AND w.account_id = o.account_id AND w.operation_id = o.operation_id
+            WHERE o.owner_id = @owner AND o.account_id = ANY(@accounts) AND o.status IN ('closed', 'incomplete') AND o.closed_at IS NOT NULL
             ORDER BY o.last_occurred_at DESC, o.account_id, o.operation_id
             """, [new("owner", db.CurrentOwnerId), new("accounts", observed.Accounts.Select(a => a.Id).ToArray()),
                 new("allocated", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = allocatedFillIds.ToArray() }]);
@@ -388,6 +377,20 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 reader.GetBoolean(6), reader.GetBoolean(7)));
         return result;
     }, ct);
+
+    /// <summary>Issue #183: one stored operation of an enabled real account's current part; null when the account is not one.</summary>
+    public Task<ActivityStoredOperation?> OperationAsync(Guid accountId, string operationId, CancellationToken ct) =>
+        SettledAsync(new HashSet<Guid> { accountId }, async (observed, _) =>
+        {
+            if (observed.Accounts.Count == 0) return null;
+            await using var command = Command("""
+                SELECT o.contract_id, r.summary FROM activity_operations o
+                JOIN activity_operation_rows r ON r.owner_id = @owner AND r.account_id = o.account_id AND r.operation_id = o.operation_id
+                WHERE o.owner_id = @owner AND o.account_id = @account AND o.operation_id = @operation
+                """, [new("owner", db.CurrentOwnerId), new("account", accountId), new("operation", operationId)]);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            return await reader.ReadAsync(ct) ? new ActivityStoredOperation(reader.GetString(0), reader.GetString(1)) : new(null, null);
+        }, ct);
 
     // PostgreSQL keeps microseconds: an instant at or before asOf is at or before its whole microsecond, and one at or after
     // the period start is at or after the next whole microsecond, so the SQL period is the in-memory one.
@@ -542,10 +545,11 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
             ], ct);
             await ExecuteAsync("""
                 INSERT INTO activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
-                    basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, fill_ids)
+                    basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, order_retained, fill_ids)
                 SELECT @account, o.id, @owner, o.at, o.identity, o.native, o.notional, o.quantity, o.summary, o.entry,
                     ARRAY(SELECT e FROM jsonb_array_elements_text(o.facts::jsonb -> 'c') WITH ORDINALITY AS x(e, n) ORDER BY n),
                     ARRAY(SELECT e FROM jsonb_array_elements_text(o.facts::jsonb -> 'o') WITH ORDINALITY AS x(e, n) ORDER BY n),
+                    ARRAY(SELECT e FROM jsonb_array_elements_text(o.facts::jsonb -> 'q') WITH ORDINALITY AS x(e, n) ORDER BY n),
                     ARRAY(SELECT e::uuid FROM jsonb_array_elements_text(o.facts::jsonb -> 'f') WITH ORDINALITY AS x(e, n) ORDER BY n)
                 FROM unnest(@ids, @times, @identities, @natives, @notionals, @quantities, @summaries, @entries, @facts)
                     AS o(id, at, identity, native, notional, quantity, summary, entry, facts)
@@ -553,7 +557,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                     contract_identity = EXCLUDED.contract_identity, contract_native = EXCLUDED.contract_native,
                     basis_notional = EXCLUDED.basis_notional, basis_quantity = EXCLUDED.basis_quantity, summary = EXCLUDED.summary,
                     entry_notional = EXCLUDED.entry_notional, order_contracts = EXCLUDED.order_contracts, order_ids = EXCLUDED.order_ids,
-                    fill_ids = EXCLUDED.fill_ids
+                    order_retained = EXCLUDED.order_retained, fill_ids = EXCLUDED.fill_ids
                 """,
             [
                 Account(), Owner(), Ids(), Times(), Texts("identities", changed.Select(o => o.ContractIdentity)),
@@ -580,11 +584,12 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
 
     /// <summary>Issue #183: <see cref="ActivityProjectedOperation.FactsKey"/> computed from a stored row's arrays.</summary>
     private const string FactsKeySql = "encode(sha256(convert_to(array_to_string(order_contracts, chr(31)) || chr(30) || " +
-        "array_to_string(order_ids, chr(31)) || chr(30) || array_to_string(fill_ids, ','), 'UTF8')), 'hex')";
+        "array_to_string(order_ids, chr(31)) || chr(30) || array_to_string(order_retained, chr(31)) || chr(30) || " +
+        "array_to_string(fill_ids, ','), 'UTF8')), 'hex')";
 
     // One operation's order keys and fill IDs, passed per row to an unnest of the changed operations (arrays of unequal length).
     private static string FactsJson(ActivityProjectedOperation o) =>
-        JsonSerializer.Serialize(new { c = o.OrderContracts, o = o.OrderIds, f = o.FillIds });
+        JsonSerializer.Serialize(new { c = o.OrderContracts, o = o.OrderIds, q = o.OrderRetained, f = o.FillIds });
 
     private static NpgsqlParameter[] PartValues(ActivityProjectedAccount part, long revision) =>
     [
@@ -631,7 +636,8 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         }
         await using (var copy = await connection.BeginBinaryImportAsync("""
             COPY activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
-                basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, fill_ids) FROM STDIN (FORMAT BINARY)
+                basis_notional, basis_quantity, summary, entry_notional, order_contracts, order_ids, order_retained, fill_ids)
+                FROM STDIN (FORMAT BINARY)
             """, ct))
         {
             foreach (var o in part.Operations)
@@ -649,6 +655,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 await WriteNullableAsync(copy, o.EntryNotional, ct);
                 await copy.WriteAsync(o.OrderContracts.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text, ct);
                 await copy.WriteAsync(o.OrderIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text, ct);
+                await copy.WriteAsync(o.OrderRetained.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text, ct);
                 await copy.WriteAsync(o.FillIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid, ct);
             }
             await copy.CompleteAsync(ct);
@@ -745,7 +752,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         var result = new Dictionary<Guid, Dictionary<string, ActivityProjectedOperation>>();
         await using (var command = Command("""
             SELECT account_id, operation_id, last_occurred_at, contract_identity, contract_native, basis_notional, basis_quantity, summary,
-                entry_notional, order_contracts, order_ids, fill_ids
+                entry_notional, order_contracts, order_ids, order_retained, fill_ids
             FROM activity_operation_rows WHERE owner_id = @owner AND account_id = ANY(@accounts)
             """, [new("owner", db.CurrentOwnerId), new("accounts", ids)]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
@@ -763,7 +770,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 {
                     ClosedAtUtc = n.ClosedAt, NetResultUsd = n.Net, EntryNotional = reader.IsDBNull(8) ? null : reader.GetString(8),
                     OrderContracts = reader.GetFieldValue<string[]>(9), OrderIds = reader.GetFieldValue<string[]>(10),
-                    FillIds = reader.GetFieldValue<Guid[]>(11)
+                    OrderRetained = reader.GetFieldValue<string[]>(11), FillIds = reader.GetFieldValue<Guid[]>(12)
                 };
             }
         // Narrow rows without a list row are extra operations to the comparison.

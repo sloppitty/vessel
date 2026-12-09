@@ -758,7 +758,8 @@ SQL page (the page reads its rows and observations from PostgreSQL each time); a
 rows, all scoped funding payments and markers: 0.5 s at scale 1 and 1.6 s at scale 4 for most reads. The first read
 after the write ("Activity, page 1", the first Activity endpoint of each round) costs more in both modes, as in the #107
 table; the cause was not isolated here. Reads still built from the in-memory aggregate (Review with imported positions,
-the Overview summary, row expansion, Sizing's fallback, a Play's funding proof) are unchanged.
+the Overview summary, row expansion, Sizing's fallback, a Play's funding proof) are unchanged. Since #183 (December 9)
+only a Play's funding proof still is; see `activity-operations.md`.
 
 **Storage.** Operations are kept in two tables: `activity_operations` holds only what SQL counts, filters and sorts by,
 and `activity_operation_rows` the roughly 1 KB list row a page returns. With one wide table the planner sorted whole rows

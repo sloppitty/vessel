@@ -275,6 +275,10 @@ documented Plays weighing more, a toggle and a configurable threshold.
   is net over entry notional. Positions have no plan, R, review or Play-local
   result, are placed at their last exit and never become Plays or links.
   Linked and mixed operations are left out, so a Play is never counted twice.
+  Since #183 (December 9, 2026) the positions come from the operations stored
+  in the Activity read model, with both exclusion rules applied in SQL, not from
+  an aggregate of every retained fill; the rule is unchanged. Every period's
+  totals use them, so all of the scope's closed positions are read.
 - **Modes.** `GET /api/review` accepts `positions=exclude|include|auto`
   (default `exclude` for older clients) and `minPlays` (0–1000, default 5).
   `auto` includes positions while the selection (scope, asset and period) has

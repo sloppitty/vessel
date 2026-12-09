@@ -370,6 +370,44 @@ The worker rebuilds out-of-date parts ahead of reads; a read never waits for it.
 - **Unchanged.** The in-memory fallback after three attempts that cannot settle, `Vessel:Activity:ReadModel=Memory`,
   `activity-rebuild` and `activity-verify`, and Paper Activity (never stored).
 
-Still read from the in-memory aggregate (#107's cache): one operation's executions, the Overview summary, Review's
-imported positions and unassigned counts, the sizing fallback, and a Play's funding proof. Paper Activity is not
-stored; its pages stay in memory.
+### December 9, 2026: summaries from the read model (#183)
+
+Overview, the sizing fallback, Review's imported positions and an expanded row no longer aggregate an owner's whole
+retained history. Their figures are unchanged (the recorded API fixtures are byte-identical, and tests compare every
+Overview grouping, period and scope, sizing, Review's positions and every row's executions with the in-memory aggregate
+on the golden journal and a synthetic journal with edge cases).
+
+- **Stored columns.** `activity_operations` also keeps each operation's exit time and net result (an exact decimal
+  string, summed as `numeric` and printed back through `ExactAmount`); `activity_operation_rows` keeps its exact entry
+  notional (10^-56 units), the order keys (contract and external order ID) of its executions with each order's retained
+  quantity across the account, and its fill IDs. Migration
+  `20261209230000_ActivityOperationResults` adds them and marks every stored part out of date (revision -1), so the
+  worker, a read or `activity-rebuild --apply` builds each account again; no fact changes.
+- **Current parts only.** These reads never use an out-of-date build: a part that is not current is rebuilt first,
+  waiting for another builder if one holds it (pages, by contrast, serve the last build with a notice). After three
+  attempts that cannot settle they fall back to the in-memory aggregate, as pages do.
+- **Overview.** Per account and period, SQL counts the closed and incomplete operations placed by their exit (else their
+  last execution), the closed ones whose exit or net result is unknown, the known ones, and the known ones holding an
+  execution of an order with known missing executions, and sums the rest. The period's bounds are compared at
+  PostgreSQL's microsecond precision. Coverage, snapshots and fill counts come from the parts and observations.
+- **Missing executions in SQL.** `ExecutionIntegrity.MissingExecutions` is applied per candidate operation to its stored
+  order keys: an order an import left an execution of out, or a filled order other than a position TP/SL whose size is
+  unreported or larger than its retained executions (by the shared `OrderKey`). The retained quantity is stored with the
+  key, since it moves only with the account's fills, which move its revision. An order's status, size and omission flag
+  do not, so the order itself is read live, one unique-key lookup per key; no fill is read. On a synthetic journal of
+  6,250 fills and 774 closed operations the Overview read and the closed-operation read take about 70 ms each, against
+  about 150 ms for the in-memory aggregate alone; a first plan was quadratic on tables without statistics, which is why
+  each order lookup is fenced (`OFFSET 0`) to use its whole key.
+- **Sizing fallback and Review.** The closed operations with an exit time come from the stored rows with both rules
+  (missing executions, allocated fills by `fill_ids && allocated`) applied in SQL; `SizingService.CompleteOperationsAsync`
+  keeps the same candidate rule in Application.
+- **Expanded row.** The operation is found by key in the account's current part (absent is 404 without any other
+  read). Its executions come from an aggregate of the account's facts on the markets connected to its contract
+  (`ActivitySlice`: the canonical contracts and native markets paired by any fill, funding settlement, leverage
+  observation or snapshot position), with the account's observations and every omission marker. When that operation's
+  list row differs from the stored one, the account's whole aggregate answers, as before.
+- **Still in memory.** Paper (never stored), `Vessel:Activity:ReadModel=Memory`, a read that cannot settle, and a Play's
+  funding proof, which reads its account's aggregate through #107's cache: its sole-exposure, identity and allocated-fill
+  checks span the account's partitions and are fenced to the owner's facts revision, and a narrower read has not been
+  shown equal for them. Sizing's Play record still reads every closed Play with its revisions and linked fills
+  ([sizing](sizing-suggestions.md#bounded-reads-december-9-2026)).

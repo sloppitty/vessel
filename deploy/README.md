@@ -1169,6 +1169,15 @@ unchanged.
 - Backups need nothing new: the tables are derived and can always be rebuilt.
   Rolling back: restore the pre-upgrade backup with the previous images; the
   down migration also simply drops the tables and triggers.
+- Since issue #183 the Overview totals, Review's imported positions, the sizing
+  fallback and an expanded Activity row read the stored operations too. The
+  migration `ActivityOperationResults` adds the columns they read and marks
+  every stored part out of date; it changes no fact. After `migrate`, the
+  monitor worker rebuilds each account on its first sweep, and these reads
+  rebuild an account themselves if it is still out of date, waiting for it, so
+  the first Overview load after the upgrade can be as slow as one before it. To
+  rebuild ahead, run `activity-rebuild --apply` as above. With
+  `Vessel:Activity:ReadModel=Memory` they keep the in-memory aggregate.
 
 ## Upgrade
 

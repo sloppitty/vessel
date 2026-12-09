@@ -83,7 +83,16 @@ public interface IActivityPageReader
     /// </summary>
     Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds, IReadOnlySet<Guid> allocatedFillIds,
         CancellationToken ct);
+
+    /// <summary>
+    /// One operation's stored list row from the current part of an enabled real account (<see cref="ActivityStoredOperation.Summary"/>
+    /// null when the part has no such operation), or null when the read model cannot answer.
+    /// </summary>
+    Task<ActivityStoredOperation?> OperationAsync(Guid accountId, string operationId, CancellationToken ct);
 }
+
+/// <summary>Issue #183: a stored operation's canonical contract and list row (as the version hashes it); both null when absent.</summary>
+public sealed record ActivityStoredOperation(string? ContractId, string? Summary);
 
 /// <summary>
 /// <c>Vessel:Activity:ReadModel=Memory</c>: no read model, so every page and summary comes from the in-memory aggregate.
@@ -99,6 +108,9 @@ public sealed class AggregateActivityPages : IActivityPageReader
 
     public Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds,
         IReadOnlySet<Guid> allocatedFillIds, CancellationToken ct) => Task.FromResult<IReadOnlyList<ActivityClosedOperation>?>(null);
+
+    public Task<ActivityStoredOperation?> OperationAsync(Guid accountId, string operationId, CancellationToken ct) =>
+        Task.FromResult<ActivityStoredOperation?>(null);
 }
 
 /// <summary>
@@ -137,6 +149,12 @@ public interface IActivityStore
     // All retained facts, not the overview's most recent 100; owner-scoped and enabled accounts only.
     // An optional account set restricts every fact query; an empty set reads no facts.
     Task<ActivityFacts> ReadAsync(Guid? accountId, TradingMode tradingMode, CancellationToken ct, IReadOnlySet<Guid>? accountIds = null);
+    /// <summary>
+    /// Issue #183: one enabled real account's facts on the markets connected to <paramref name="contractId"/>
+    /// (<see cref="ActivitySlice"/>), with its observations and every omission marker, in one snapshot. No accounts when the
+    /// account is disabled; 404 when it is missing or foreign.
+    /// </summary>
+    Task<ActivityFacts> ReadContractAsync(Guid accountId, string contractId, CancellationToken ct);
     /// <summary>
     /// The titles of the owner's Plays among <paramref name="playIds"/>, read for the rows of one Activity page. Other
     /// owners' Plays, and Plays that no longer exist, are left out.

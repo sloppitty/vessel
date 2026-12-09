@@ -11,6 +11,10 @@ public interface IActivityStoreDefaults : IActivityStore
 
     Task<ActivityFacts> IActivityStore.ReadAsync(Guid? accountId, TradingMode tradingMode, CancellationToken ct, IReadOnlySet<Guid>? accountIds) =>
         ReadAsync(accountId, ct, accountIds);
+
+    /// <summary>Issue #183: the fake's facts sliced in memory by the store's rule.</summary>
+    async Task<ActivityFacts> IActivityStore.ReadContractAsync(Guid accountId, string contractId, CancellationToken ct) =>
+        ActivitySlice.Of(await ReadAsync(accountId, ct), accountId, contractId);
 }
 
 /// <summary>

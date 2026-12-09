@@ -9,6 +9,10 @@
 
 ### Changed
 
+- The Overview totals, Review's imported positions, the sizing fallback from Activity and an
+  expanded Activity row read Activity's stored operations instead of loading your whole trading
+  history; their figures are unchanged. After upgrading, the worker rebuilds each account's stored
+  Activity once.
 - Candle requests within the same candle interval (at most one hour) share one cached venue
   read, and each user can start at most 30 candle venue reads per minute; further reads get
   a wait notice.
