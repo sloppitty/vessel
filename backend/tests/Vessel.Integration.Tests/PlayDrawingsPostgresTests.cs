@@ -84,8 +84,8 @@ public sealed class PlayDrawingsPostgresTests
         foreach (var (id, owner, document) in plays)
         {
             await using var db = database.Context(owner);
-            var dto = await new PlayService(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), TimeProvider.System,
-                TestUnitOfWork.For(db)).GetAsync(id, default);
+            var dto = await new PlayService(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System,
+                TestUnitOfWork.For(db), TestCollaborators.NoPaper).GetAsync(id, default);
             using var expected = JsonDocument.Parse(document);
             Assert.True(JsonElement.DeepEquals(expected.RootElement, dto.Drawings));
             Assert.Equal(documents.Length + 1, await db.PlayDrawings.CountAsync());

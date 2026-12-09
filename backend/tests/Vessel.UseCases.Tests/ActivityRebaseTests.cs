@@ -204,8 +204,8 @@ public sealed class ActivityRebaseTests
         var clock = new Clock(Start.AddDays(1));
         foreach (var query in new ActivityQuery[] { new(PageSize: "25"), new(PageSize: "25", Direction: "long", Status: "closed") })
         {
-            var expected = await new ActivityService(new Store(facts), workspace, clock).PageAsync(query, default);
-            var page = await new ActivityService(new Store(facts), workspace, clock, summaries: new Reader(cached)).PageAsync(query, default);
+            var expected = await TestCollaborators.Activity(new Store(facts), workspace, clock).PageAsync(query, default);
+            var page = await TestCollaborators.Activity(new Store(facts), workspace, clock, summaries: new Reader(cached)).PageAsync(query, default);
             Assert.Equal(Json(expected), Json(page));
         }
     }

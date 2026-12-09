@@ -10,7 +10,7 @@ using Vessel.Domain.Workspace;
 
 namespace Vessel.Persistence;
 
-public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider? time = null) : IWorkspaceStore
+public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider time) : IWorkspaceStore
 {
     public Task<List<Portfolio>> PortfoliosAsync(TradingMode tradingMode, CancellationToken ct) =>
         db.Portfolios.Where(x => x.TradingMode == TradingModes.Validate(tradingMode)).OrderBy(x => x.Name).ThenBy(x => x.Id).ToListAsync(ct);
@@ -153,7 +153,7 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         {
             await new PaperStore(db, unitOfWork).WithSettingsLockAsync(async () =>
             {
-                var now = (time ?? TimeProvider.System).GetUtcNow();
+                var now = time.GetUtcNow();
                 var settings = await db.PaperSettings.SingleOrDefaultAsync(ct);
                 var simulations = await db.PaperSimulations.Where(s => s.AccountId == accountId &&
                     db.Plays.Any(p => p.Id == s.PlayId && (p.Status == Vessel.Domain.Plays.PlayStatus.Planned ||
@@ -321,7 +321,7 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         if (markers.Count == 0) return;
         // An unreported time lies before the read finished, which can be after its snapshot: Lighter reads its trades
         // later (Sol round 1). Recording happens after the read, so its time bounds it.
-        var recordedAt = (time ?? TimeProvider.System).GetUtcNow();
+        var recordedAt = time.GetUtcNow();
         var readBy = recordedAt > observedAt ? recordedAt : observedAt;
         var ids = markers.Select(m => m.SourceId).Distinct().ToArray();
         var known = (await db.ExecutionOmissions.Where(m => m.AccountId == account.Id && ids.Contains(m.SourceId)).ToListAsync(ct))

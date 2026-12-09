@@ -47,9 +47,9 @@ public sealed partial class MonitorPostgresTests
         var store = MonitorTestPaths.Store(db, work);
         var evaluator = new MonitorDiscrepancyService(new MonitorDiscrepancyStore(db, work), work, new CoreOwner(owner), new EventSink(),
             new MonitorOptions(), clock);
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work), new Importer(),
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
             TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner),
-            new MonitorOptions(), clock, evaluator);
+            new MonitorOptions(), clock, evaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
 
         // Nothing is left to schedule, yet the announcement still awaits the owner.
         Assert.False(await store.EligibleAsync(id, clock.Now, default));
@@ -123,9 +123,9 @@ public sealed partial class MonitorPostgresTests
         var work = TestUnitOfWork.For(db);
         var evaluator = new MonitorDiscrepancyService(new MonitorDiscrepancyStore(db, work), work, new CoreOwner(owner), new EventSink(),
             new MonitorOptions(), clock);
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work), clock), new WorkspaceStore(db, work),
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work), clock), new WorkspaceStore(db, work, TimeProvider.System),
             new Importer(), TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(),
-            new CoreOwner(owner), new MonitorOptions(), clock, evaluator);
+            new CoreOwner(owner), new MonitorOptions(), clock, evaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
 
         foreach (var monitor in new[] { Assert.Single((await coordinator.SummaryAsync(default)).Accounts), await coordinator.AccountAsync(id, default) })
         {

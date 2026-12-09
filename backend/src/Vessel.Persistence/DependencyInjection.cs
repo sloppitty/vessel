@@ -27,6 +27,7 @@ public static class DependencyInjection
 
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration config, DatabaseLimits? limits)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<OwnerScopeAssignment>();
         services.TryAddSingleton<IOwnerScopeFactory, OwnerScopeFactory>();
         NpgsqlDataSource Create(bool pooled)
@@ -67,8 +68,7 @@ public static class DependencyInjection
         services.AddScoped<Vessel.Application.Activity.IActivityStore, ActivityStore>();
         var activityCacheBytes = config.GetValue<long?>("Vessel:Activity:CacheCapacityBytes") ?? 256L * 1024 * 1024;
         if (activityCacheBytes < 0) throw new InvalidOperationException("Vessel:Activity:CacheCapacityBytes must be non-negative.");
-        services.AddSingleton(sp => new ActivitySummaryCache(activityCacheBytes,
-            logger: sp.GetService<Microsoft.Extensions.Logging.ILogger<ActivitySummaryCache>>()));
+        services.AddSingleton(sp => new ActivitySummaryCache(sp.GetRequiredService<ILogger<ActivitySummaryCache>>(), activityCacheBytes));
         services.AddScoped<Vessel.Application.Activity.IActivitySummaryReader, CachedActivitySummaryReader>();
         // Issue #108: Activity pages come from the per-account read model unless Vessel:Activity:ReadModel is Memory, which keeps
         // the in-memory aggregate until activity-verify has passed on an installation's own data.
@@ -79,7 +79,9 @@ public static class DependencyInjection
             case "Projection":
                 services.AddScoped<Vessel.Application.Activity.IActivityPageReader>(sp => sp.GetRequiredService<ActivityReadModel>());
                 break;
-            case "Memory": break;
+            case "Memory":
+                services.AddScoped<Vessel.Application.Activity.IActivityPageReader, Vessel.Application.Activity.AggregateActivityPages>();
+                break;
             default: throw new InvalidOperationException("Vessel:Activity:ReadModel must be Projection or Memory.");
         }
         services.AddScoped<Vessel.Application.Credentials.IAccountCredentialStore, AccountCredentialStore>();

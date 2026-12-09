@@ -13,7 +13,7 @@ public sealed record PlaySearchRebuildResult(int Plays, int Pending, int Project
 /// ID order. A dry run only counts. It takes the same per-Play locks as live writes, so it is safe beside running hosts, and
 /// running it again finds nothing left to do.
 /// </summary>
-public sealed class PlaySearchRebuild(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider? time = null)
+public sealed class PlaySearchRebuild(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider time)
 {
     public const int DefaultBatch = 100, MaxBatch = 500;
 
@@ -34,7 +34,7 @@ public sealed class PlaySearchRebuild(VesselDbContext db, UnitOfWork unitOfWork,
             var page = await candidates.OrderBy(p => p.Id).Select(p => p.Id).Take(batch).ToListAsync(ct);
             if (page.Count == 0) break;
             projected += await unitOfWork.ExecuteAsync(() =>
-                PlaySearchProjection.ProjectAsync(db, page, (time ?? TimeProvider.System).GetUtcNow(), ct), ct);
+                PlaySearchProjection.ProjectAsync(db, page, time.GetUtcNow(), ct), ct);
             after = page[^1];
         }
         return new(plays, pending, projected);
@@ -43,7 +43,7 @@ public sealed class PlaySearchRebuild(VesselDbContext db, UnitOfWork unitOfWork,
     // Not indexed with the current rules, or holding an exclusion whose recheck time has passed.
     private IQueryable<Vessel.Domain.Plays.Play> Pending()
     {
-        var now = (time ?? TimeProvider.System).GetUtcNow();
+        var now = time.GetUtcNow();
         return db.Plays.Where(p => !db.PlaySearch.Any(s => s.PlayId == p.Id && s.Version == JournalSearch.Version &&
             (s.RecheckAtUtc == null || s.RecheckAtUtc > now)));
     }

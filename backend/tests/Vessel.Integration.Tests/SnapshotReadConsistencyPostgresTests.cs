@@ -29,7 +29,7 @@ public sealed class SnapshotReadConsistencyPostgresTests
     private static async Task SaveAsync(VesselDbContext db, Guid accountId, PerpetualVenueReadResult read)
     {
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(accountId, async locked =>
         {
             await store.SaveRefreshAsync(locked, read, default);
@@ -67,7 +67,7 @@ public sealed class SnapshotReadConsistencyPostgresTests
         });
         await using var reader = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(gate).Options, new CoreOwner(owner));
-        var store = new WorkspaceStore(reader, TestUnitOfWork.For(reader));
+        var store = new WorkspaceStore(reader, TestUnitOfWork.For(reader), TimeProvider.System);
         var snapshot = single ? await store.SnapshotAsync(account.Id, default) : Assert.Single(await store.SnapshotsAsync(default));
         Assert.True(gate.Ran);
 
@@ -88,13 +88,13 @@ public sealed class SnapshotReadConsistencyPostgresTests
         await using (var db = database.Context(owner)) await SaveAsync(db, account.Id, Read(1, 40, null));
         await using (var db = database.Context(owner))
         {
-            var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
+            var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
             var unread = await service.AccountAsync(account.Id, TradingMode.Real, default);
             Assert.Null(unread.BalanceUsd);
             Assert.Equal(("40", "withdrawable"), (unread.AvailableBalanceUsd, unread.AvailableBalanceSource));
             Assert.Equal((0, "unavailable"), ((await service.OverviewAsync(TradingMode.Real, default)).Totals.BalanceAccountCount,
                 (await service.OverviewAsync(TradingMode.Real, default)).Totals.BalanceCoverage));
-            var summary = await new Vessel.Application.Overview.OverviewSummaryService(new WorkspaceStore(db, TestUnitOfWork.For(db)), service,
+            var summary = await new Vessel.Application.Overview.OverviewSummaryService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), service,
                 ActivityTestSupport.Activity(db), new SizingStore(db, TestUnitOfWork.For(db)), TimeProvider.System).GetAsync("account", "all", "all", TradingMode.Real, default);
             Assert.Null(summary.Totals.Balance.AmountUsd);
             Assert.Contains(summary.Totals.Balance.Coverage.Reasons, r => r is { Reason: WorkspaceService.WalletNotReadReason, Count: 1 });
@@ -104,7 +104,7 @@ public sealed class SnapshotReadConsistencyPostgresTests
         await using (var db = database.Context(owner)) await SaveAsync(db, account.Id, Read(2, 40, 0));
         await using (var db = database.Context(owner))
         {
-            var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
+            var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
             Assert.Equal("40", (await service.AccountAsync(account.Id, TradingMode.Real, default)).BalanceUsd);
             Assert.Equal("0", (await service.SnapshotAsync(account.Id, TradingMode.Real, default))!.StablecoinWallet!.TotalNominalUsd);
         }

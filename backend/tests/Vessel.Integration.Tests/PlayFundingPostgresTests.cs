@@ -40,9 +40,9 @@ public sealed class PlayFundingPostgresTests
     private static PlayExecutionService Service(VesselDbContext db, bool funding = true)
     {
         var venues = funding ? TestVenues.With(new FundingVenue()) : TestVenues.With();
-        return new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), venues, TimeProvider.System,
-            TestUnitOfWork.For(db), activity: new ActivityService(new ActivityStore(db), new WorkspaceStore(db, TestUnitOfWork.For(db)),
-                TimeProvider.System, venues));
+        return new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), venues, TimeProvider.System,
+            TestUnitOfWork.For(db), activity: TestCollaborators.Activity(new ActivityStore(db), new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System),
+                TimeProvider.System, venues), credentials: TestCollaborators.NoCredentials, executionOptions: new Vessel.Application.Plays.Execution.PlayExecutionOptions(), diary: TestCollaborators.NoDiary);
     }
 
     private static async Task<PlayFundingDto?> FundingAsync(CoreDatabase database, Guid owner, Guid playId, bool funding = true)
@@ -391,10 +391,9 @@ public sealed class PlayFundingPostgresTests
     {
         await using var db = database.Context(owner);
         var venues = TestVenues.With(new FundingVenue());
-        var activity = new ActivityService(new ActivityStore(db), new WorkspaceStore(db, TestUnitOfWork.For(db)), TimeProvider.System, venues,
+        var activity = TestCollaborators.Activity(new ActivityStore(db), new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), TimeProvider.System, venues,
             new EarlierSummaries(summaries));
-        return (await new PlayExecutionService(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-            venues, TimeProvider.System, TestUnitOfWork.For(db), activity: activity).GetAsync(playId, default)).Funding;
+        return (await TestCollaborators.Execution(db, venues, activity: activity).GetAsync(playId, default)).Funding;
     }
 
     [PostgresFact]

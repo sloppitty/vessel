@@ -90,7 +90,7 @@ public sealed partial class DiaryPostgresTests
         await using var verify = database.Context(owner);
         Assert.Empty(await verify.Fills.ToListAsync()); Assert.Empty(await verify.Orders.ToListAsync());
         Assert.Empty((await ActivityTestSupport.Activity(verify).PageAsync(null)).Operations);
-        var report = await new ReviewService(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System).GetAsync(new(Period: "all"), default);
+        var report = await TestCollaborators.Review(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System).GetAsync(new(Period: "all"), default);
         Assert.Equal(1, report.Metrics.Count);
         Assert.Equal(("manual", "planned", "-0.4"), (report.Plays[0].ExecutionSource, report.Plays[0].Origin, report.Plays[0].Net));
     }
@@ -125,7 +125,7 @@ public sealed partial class DiaryPostgresTests
             (closed.Receipt!.EstimatedR, closed.Receipt.InitialRisk, closed.Receipt.AverageEntryPrice, closed.Receipt.AverageExitPrice,
                 closed.Receipt.LastExitAtUtc, closed.Receipt.FillCount));
         await using var verify = database.Context(owner);
-        var report = await new ReviewService(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
+        var report = await TestCollaborators.Review(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
             .GetAsync(new(Period: "all"), default);
         Assert.Equal(closed.Receipt.EstimatedR, Assert.Single(report.Plays).RMultiple);
         Assert.Equal(closed.Receipt, (await client.GetFromJsonAsync<ManualExecutionsDto>($"/api/plays/{play.Summary.Id}/manual-executions"))!.Receipt);
@@ -150,7 +150,7 @@ public sealed partial class DiaryPostgresTests
             closed.Play.Plan, closed.Play.Drawings, "", StructuredReview: new("followed"));
         (await client.PutAsJsonAsync($"/api/plays/{planned.Summary.Id}", followed)).EnsureSuccessStatusCode();
         await using var verify = database.Context(owner);
-        var report = await new ReviewService(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
+        var report = await TestCollaborators.Review(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
             .GetAsync(new(Period: "all"), default);
         var row = Assert.Single(report.Plays);
         Assert.Equal((true, "10"), (row.PlannedAfterExecution, row.Net));
@@ -208,12 +208,12 @@ public sealed partial class DiaryPostgresTests
         Assert.Null(Assert.Single((await client.GetFromJsonAsync<PlayHistoryDto>($"/api/plays/{older.Summary.Id}/history"))!.Revisions).Preflight);
 
         await using var verify = database.Context(owner);
-        var report = await new ReviewService(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
+        var report = await TestCollaborators.Review(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
             .GetAsync(new(Period: "all"), default);
         Assert.Equal((1, 1), (report.Preflight!.Recorded, report.Preflight.NotRecorded));
         Assert.Equal(["priced-stops:1", "allocations:0", "thesis:0", "risk:0", "liquidation:0", "loss-limit:1"],
             report.Preflight.Skipped.Select(c => $"{c.Code}:{c.Count}"));
-        var reached = await new ReviewService(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
+        var reached = await TestCollaborators.Review(new ReviewStore(verify, new SizingStore(verify, TestUnitOfWork.For(verify))), TimeProvider.System)
             .ProcessAsync(new(new(Period: "all"), SkippedCheck: "loss-limit"), default);
         Assert.Equal([draft.Summary.Id], reached.Items.Select(i => i.Id));
     }
@@ -288,7 +288,7 @@ public sealed partial class DiaryPostgresTests
         Guid paperPlay;
         await using (var db = database.Context(owner))
         {
-            var workspace = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner),
+            var workspace = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner),
                 TestVenues.With(new FixtureReader()), TestUnitOfWork.For(db));
             var portfolio = await workspace.CreatePortfolioAsync(new("Paper", TradingMode: "paper"), default);
             var created = await workspace.CreateAccountAsync(new(portfolio.Id, "Paper", "hyperliquid", TradingMode: "paper"), default);
@@ -338,7 +338,7 @@ public sealed partial class DiaryPostgresTests
         async Task<int> Reviewed()
         {
             await using var read = database.Context(owner);
-            return (await new ReviewService(new ReviewStore(read, new SizingStore(read, TestUnitOfWork.For(read))), TimeProvider.System)
+            return (await TestCollaborators.Review(new ReviewStore(read, new SizingStore(read, TestUnitOfWork.For(read))), TimeProvider.System)
                 .GetAsync(new(Period: "all"), default)).Metrics.Reviewed;
         }
         // Before, the note made it "Reviewed" on close. Now it needs review until the owner completes it.
@@ -421,7 +421,7 @@ public sealed partial class DiaryPostgresTests
         async Task<int> Write(Guid playId, string text)
         {
             await using var db = database.Context(owner);
-            var service = new PlayService(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db));
+            var service = new PlayService(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoPaper);
             try { await service.AddNoteAsync(playId, new(request, text, null), default); return 200; }
             catch (ProblemException problem) { return problem.StatusCode; }
         }
@@ -616,7 +616,7 @@ public sealed partial class DiaryPostgresTests
         Side = side, OrderType = "limit", LimitPrice = 100, OriginalSize = quantity, RemainingSize = 0,
         PlacedAtUtc = At, Status = "filled", VenueStatus = "filled", StatusAtUtc = At.AddSeconds(2), ObservedAtUtc = At.AddSeconds(3)
     };
-    internal static DiaryService Service(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db)), new DiaryStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
+    internal static DiaryService Service(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new DiaryStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
 
     [PostgresFact]
     public async Task Retrospective_preview_atomic_creation_provenance_review_only_save_and_sizing_exclusion()
@@ -795,7 +795,7 @@ public sealed partial class DiaryPostgresTests
         // An unfilled linked entry is already protected.
         await using (var editing = database.Context(owner))
         {
-            var service = new PlayService(new PlayStore(editing, TestUnitOfWork.For(editing)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(editing));
+            var service = new PlayService(new PlayStore(editing, TestUnitOfWork.For(editing), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(editing), TestCollaborators.NoPaper);
             var dto = await service.GetAsync(play.Id, default);
             Assert.Equal(409, (await Assert.ThrowsAsync<ProblemException>(() => service.UpdateAsync(play.Id,
                 new(dto.Summary.Version, account.Id, "BTC", "venue", dto.Summary.Title, dto.Plan with
@@ -804,7 +804,7 @@ public sealed partial class DiaryPostgresTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var syncing = database.Context(owner);
-        var sync = TestUnitOfWork.For(syncing).ExecuteAsync(() => new WorkspaceStore(syncing, TestUnitOfWork.For(syncing)).WithAccountLockAsync(account.Id, async _ =>
+        var sync = TestUnitOfWork.For(syncing).ExecuteAsync(() => new WorkspaceStore(syncing, TestUnitOfWork.For(syncing), TimeProvider.System).WithAccountLockAsync(account.Id, async _ =>
         {
             entered.TrySetResult(); await release.Task;
             syncing.Fills.Add(Imported(account, "synced", "pending", "buy", "open", 1, 100, 0));
@@ -812,7 +812,7 @@ public sealed partial class DiaryPostgresTests
         }, default), default);
         await entered.Task;
         await using var writing = database.Context(owner);
-        var editor = new PlayService(new PlayStore(writing, TestUnitOfWork.For(writing)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(writing));
+        var editor = new PlayService(new PlayStore(writing, TestUnitOfWork.For(writing), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(writing), TestCollaborators.NoPaper);
         var current = await editor.GetAsync(play.Id, default);
         var update = editor.UpdateAsync(play.Id, new(current.Summary.Version, account.Id, "BTC", "venue", current.Summary.Title,
             current.Plan with { Entries = [current.Plan.Entries[0] with { Stops = [new("stop-1", "price", "97", "100")] }] },
@@ -952,7 +952,7 @@ public sealed partial class DiaryPostgresTests
             seed.Orders.AddRange(entry, exit); await seed.SaveChangesAsync();
         }
         await using var reading = database.Context(owner);
-        var service = new ReviewService(new ReviewStore(reading, new SizingStore(reading, TestUnitOfWork.For(reading))), TimeProvider.System);
+        var service = TestCollaborators.Review(new ReviewStore(reading, new SizingStore(reading, TestUnitOfWork.For(reading))), TimeProvider.System);
         var report = await service.GetAsync(new(Period: "all"), default);
         var excluded = await service.ExclusionsAsync(new(Period: "all"), default);
         Assert.Equal(report.Coverage.IncompleteExecutions, excluded.Total);

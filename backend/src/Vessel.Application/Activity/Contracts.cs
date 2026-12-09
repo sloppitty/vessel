@@ -70,6 +70,16 @@ public interface IActivityPageReader
 }
 
 /// <summary>
+/// <c>Vessel:Activity:ReadModel=Memory</c>: no read model, so every page comes from the in-memory aggregate. Registered
+/// explicitly by that mode in place of the read model.
+/// </summary>
+public sealed class AggregateActivityPages : IActivityPageReader
+{
+    public Task<ActivityProjectedPage?> PageAsync(IReadOnlySet<Guid> accountIds, ActivityFilter filter, int page, int pageSize,
+        CancellationToken ct) => Task.FromResult<ActivityProjectedPage?>(null);
+}
+
+/// <summary>
 /// Issue #108: one read model page, as <see cref="ActivityService.PageAsync"/> builds it from the aggregate: the clamped page,
 /// counts, version, facets and coverage, every unattributed funding payment, and the observed accounts and snapshots the
 /// unrealized marks read. <see cref="Rows"/> carry only what the list and the marks read, never constituent executions.

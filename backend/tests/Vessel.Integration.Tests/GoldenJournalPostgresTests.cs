@@ -34,20 +34,20 @@ public sealed class GoldenJournalPostgresTests
         return j;
     }
 
-    private static UnitOfWork Projected(VesselDbContext db) => new(db, [new PlaySearchProjector(db, new GoldenClock())]);
+    private static UnitOfWork Projected(VesselDbContext db) => new(db, [new PlaySearchProjector(db, new GoldenClock())], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
 
     private static GoldenJournalScreens Screens(VesselDbContext db)
     {
         var unit = TestUnitOfWork.For(db);
         var sizing = new SizingStore(db, unit);
-        return GoldenJournalScreens.Create(new ActivityStore(db), new WorkspaceStore(db, unit), new ReviewStore(db, sizing), sizing,
+        return GoldenJournalScreens.Create(new ActivityStore(db), new WorkspaceStore(db, unit, TimeProvider.System), new ReviewStore(db, sizing), sizing,
             new RiskStore(db, unit), unit);
     }
 
     private static async Task<Dictionary<string, PlayOutcomeSummaryDto>> ListAsync(VesselDbContext db, GoldenJournal j)
     {
         var unit = TestUnitOfWork.For(db);
-        var list = await new PlayService(new PlayStore(db, unit, new GoldenClock()), new MemoryObjectStore(), new GoldenClock(), unit)
+        var list = await new PlayService(new PlayStore(db, unit, new GoldenClock()), new MemoryObjectStore(), new GoldenClock(), unit, TestCollaborators.NoPaper)
             .ListAsync("all", null, null, null, "100", TradingMode.Real, default);
         return list.Plays.ToDictionary(p => GoldenJournalChecks.Name(j, p.Id), p => p.Outcome!);
     }

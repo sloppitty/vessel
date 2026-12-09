@@ -38,17 +38,17 @@ public sealed partial class LighterReader
     private readonly BoundedJsonHttp Http;
 
     public LighterReader(HttpClient httpClient, TimeProvider timeProvider, IAccountCredentialReader credentials,
-        LighterCatalogueCache? catalogueCache = null, LighterExchange? exchange = null)
+        LighterCatalogueCache catalogueCache, LighterExchange exchange)
     {
-        venue = exchange ?? LighterExchange.Mainnet;
+        venue = exchange;
         // A shared cache would serve one exchange's market IDs to the other.
-        if (catalogueCache is not null && catalogueCache.VenueId != venue.VenueId)
+        if (catalogueCache.VenueId != venue.VenueId)
             throw new ArgumentException("The catalogue cache belongs to another Lighter exchange.", nameof(catalogueCache));
         this.timeProvider = timeProvider;
         this.credentials = credentials;
         json = venue.Json;
         readSlots = Gates.GetOrAdd(venue.VenueId, _ => new SemaphoreSlim(2, 2));
-        catalogues = catalogueCache ?? new(timeProvider, venue.VenueId);
+        catalogues = catalogueCache;
         Http = new(httpClient, timeProvider, json, venue.Unavailable, venue.TimedOut);
     }
 

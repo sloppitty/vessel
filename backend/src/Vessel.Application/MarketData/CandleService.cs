@@ -35,7 +35,7 @@ public sealed class CandleCache(TimeProvider time)
             owner is { } user ? () => refreshLimits.Admit(user, ReadSeries, MaxUserReadsPerMinute) : null);
 }
 
-public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, CandleCache cache, TimeProvider time, IJournalOwnerContext? owner = null)
+public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, CandleCache cache, TimeProvider time, IJournalOwnerContext owner)
 {
     public const int MaxCandles = 500;
     /// <summary>Used when the venue's descriptor has no notice of its own.</summary>
@@ -73,7 +73,7 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
             throw new ProblemException(502, VenueFailure);
         }
 
-        if (refresh == "true") cache.AdmitRefresh(owner?.OwnerId ?? Guid.Empty, $"{account.VenueId}|{instrument}|{interval}");
+        if (refresh == "true") cache.AdmitRefresh(owner.OwnerId, $"{account.VenueId}|{instrument}|{interval}");
 
         var nowMs = now.ToUnixTimeMilliseconds();
         var to = endTime ?? nowMs / CacheBucketMs * CacheBucketMs;
@@ -104,7 +104,7 @@ public sealed class CandleService(IWorkspaceStore store, IVenueRegistry venues, 
                     .ToList();
                 return new CandleResponseDto(account.VenueId, market.ContractId, interval, "trades", candles, windowFrom,
                     windowTo, time.GetUtcNow(), candles.Count == 0, venue?.CandleNotice ?? Notice);
-            }, ct, owner?.OwnerId ?? Guid.Empty);
+            }, ct, owner.OwnerId);
             // Inclusive aligned windows can contain 501 opens; retain the newest 500.
             var served = window.Candles.Where(c => c.OpenTime >= from && c.OpenTime <= to).TakeLast(MaxCandles).ToList();
             return window with { Candles = served, RequestedFrom = from, RequestedTo = to, HistoryExhausted = served.Count == 0 };

@@ -38,7 +38,7 @@ public sealed class AccountSecurityPostgresTests
         var position = await db.Positions.SingleAsync();
         Assert.Equal("1000PEPE", position.ContractId); Assert.Equal("kPEPE", position.VenueContractId);
         Assert.False(db.Database.HasPendingModelChanges());
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(db));
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(db));
         var duplicate = await Assert.ThrowsAsync<ProblemException>(() => service.CreateAccountAsync(new(null, "Duplicate", "hyperliquid", Address: SecurityFixture.Address), default));
         Assert.Equal(409, duplicate.StatusCode);
         var created = await service.CreateAccountAsync(new(null, "Index", SecurityFixture.Venue.Id, SourceId: "9223372036854775807"), default);
@@ -47,7 +47,7 @@ public sealed class AccountSecurityPostgresTests
         Assert.False(disabled.IsEnabled);
         Assert.Equal(409, (await Assert.ThrowsAsync<ProblemException>(() => service.CreateAccountAsync(new(null, "Again", SecurityFixture.Venue.Id, SourceId: created.SourceId), default))).StatusCode);
         await using var other = database.Context(Guid.NewGuid());
-        var otherService = new WorkspaceService(new WorkspaceStore(other, TestUnitOfWork.For(other)), new CoreOwner(other.CurrentOwnerId), SecurityFixture.Registry(), TestUnitOfWork.For(other));
+        var otherService = new WorkspaceService(new WorkspaceStore(other, TestUnitOfWork.For(other), TimeProvider.System), new CoreOwner(other.CurrentOwnerId), SecurityFixture.Registry(), TestUnitOfWork.For(other));
         Assert.NotNull(await otherService.CreateAccountAsync(new(null, "Other owner", SecurityFixture.Venue.Id, SourceId: created.SourceId), default));
     }
 
@@ -74,7 +74,7 @@ public sealed class AccountSecurityPostgresTests
     {
         await using var database = await CoreDatabase.CreateAsync(); var owner = Guid.NewGuid();
         await using var db = database.Context(owner); var account = SecurityFixture.Account(owner); db.Accounts.Add(account); await db.SaveChangesAsync();
-        var store = new WorkspaceStore(db, TestUnitOfWork.For(db)); var credentialStore = new AccountCredentialStore(db, TestUnitOfWork.For(db)); using var vault = SecurityFixture.Vault();
+        var store = new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System); var credentialStore = new AccountCredentialStore(db, TestUnitOfWork.For(db)); using var vault = SecurityFixture.Vault();
         var service = SecurityFixture.Service(owner, store, credentialStore, vault, unitOfWork: TestUnitOfWork.For(db));
         await service.PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default);
         var row = await db.AccountCredentials.AsNoTracking().SingleAsync();
@@ -86,7 +86,7 @@ public sealed class AccountSecurityPostgresTests
         await using var foreign = database.Context(Guid.NewGuid());
         Assert.Empty(await foreign.AccountCredentials.ToListAsync());
         Assert.Null(await new AccountCredentialStore(foreign, TestUnitOfWork.For(foreign)).FindAsync(account.Id, row.Purpose, default));
-        var foreignService = SecurityFixture.Service(foreign.CurrentOwnerId, new WorkspaceStore(foreign, TestUnitOfWork.For(foreign)), new AccountCredentialStore(foreign, TestUnitOfWork.For(foreign)), vault, unitOfWork: TestUnitOfWork.For(foreign));
+        var foreignService = SecurityFixture.Service(foreign.CurrentOwnerId, new WorkspaceStore(foreign, TestUnitOfWork.For(foreign), TimeProvider.System), new AccountCredentialStore(foreign, TestUnitOfWork.For(foreign)), vault, unitOfWork: TestUnitOfWork.For(foreign));
         Assert.Equal(404, (await Assert.ThrowsAsync<ProblemException>(() => foreignService.GetAsync(account.Id, default))).StatusCode);
         await Assert.ThrowsAsync<PostgresException>(() => foreign.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO account_credentials ("OwnerId", "AccountId", "Purpose", "KeyId", "Nonce", "Ciphertext", "Tag", "Scope", "ExpiresAt", "CreatedAt", "LastVerifiedAt")
@@ -110,10 +110,10 @@ public sealed class AccountSecurityPostgresTests
         await using (var seed = database.Context(owner)) { seed.Accounts.Add(account); await seed.SaveChangesAsync(); }
         await using var writerDb = database.Context(owner); await using var managementDb = database.Context(owner);
         using var vault = SecurityFixture.Vault(); var verifier = new BlockingVerifier();
-        var writer = new AccountCredentialService(new WorkspaceStore(writerDb, TestUnitOfWork.For(writerDb)), new AccountCredentialStore(writerDb, TestUnitOfWork.For(writerDb)), new CoreOwner(owner), SecurityFixture.Registry(verifier), vault, SecurityFixture.Clock, TestUnitOfWork.For(writerDb), MonitorServerState.Reads(writerDb, SecurityFixture.Clock));
+        var writer = new AccountCredentialService(new WorkspaceStore(writerDb, TestUnitOfWork.For(writerDb), TimeProvider.System), new AccountCredentialStore(writerDb, TestUnitOfWork.For(writerDb)), new CoreOwner(owner), SecurityFixture.Registry(verifier), vault, SecurityFixture.Clock, TestUnitOfWork.For(writerDb), MonitorServerState.Reads(writerDb, SecurityFixture.Clock));
         var saving = writer.PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default);
         await verifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        var management = new WorkspaceService(new WorkspaceStore(managementDb, TestUnitOfWork.For(managementDb)), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(managementDb));
+        var management = new WorkspaceService(new WorkspaceStore(managementDb, TestUnitOfWork.For(managementDb), TimeProvider.System), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(managementDb));
         // Verification holds no transaction or account lock, so disabling does not wait for the venue.
         Assert.False((await management.UpdateAccountAsync(account.Id, new("Disabled", null, false, 1), TradingMode.Real, default).WaitAsync(TimeSpan.FromSeconds(5))).IsEnabled);
         verifier.Release.SetResult();
@@ -121,7 +121,7 @@ public sealed class AccountSecurityPostgresTests
         Assert.Equal(409, refused.StatusCode); Assert.Equal(AccountCredentialService.ChangedWhileVerifying, refused.Message);
         await using var check = database.Context(owner);
         Assert.False((await check.Accounts.SingleAsync()).IsEnabled); Assert.Empty(await check.AccountCredentials.ToListAsync());
-        var reader = new AccountCredentialReader(new WorkspaceStore(check, TestUnitOfWork.For(check)), new AccountCredentialStore(check, TestUnitOfWork.For(check)), new CoreOwner(owner), vault, SecurityFixture.Clock, TestUnitOfWork.For(check));
+        var reader = new AccountCredentialReader(new WorkspaceStore(check, TestUnitOfWork.For(check), TimeProvider.System), new AccountCredentialStore(check, TestUnitOfWork.For(check)), new CoreOwner(owner), vault, SecurityFixture.Clock, TestUnitOfWork.For(check));
         Assert.Equal(409, (await Assert.ThrowsAsync<ProblemException>(() => reader.ReadAsync(account.Id, default))).StatusCode);
         await management.DeleteAccountAsync(account.Id, TradingMode.Real, default); Assert.Empty(await check.AccountCredentials.AsNoTracking().ToListAsync());
     }
@@ -133,14 +133,14 @@ public sealed class AccountSecurityPostgresTests
         await using (var seed = database.Context(owner)) { seed.Accounts.Add(account); await seed.SaveChangesAsync(); }
         await using var syncDb = database.Context(owner); await using var writeDb = database.Context(owner);
         using var vault = SecurityFixture.Vault();
-        var syncStore = new WorkspaceStore(syncDb, TestUnitOfWork.For(syncDb));
+        var syncStore = new WorkspaceStore(syncDb, TestUnitOfWork.For(syncDb), TimeProvider.System);
         var credentials = new AccountCredentialReader(syncStore, new AccountCredentialStore(syncDb, TestUnitOfWork.For(syncDb)), new CoreOwner(owner), vault, SecurityFixture.Clock, TestUnitOfWork.For(syncDb));
         var reader = new BlockingReader(credentials);
         var syncing = MonitorTestPaths.RefreshAsync(syncDb, owner, SecurityFixture.Registry(reader), account.Id, credentials);
         await reader.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // The refresh holds its monitor lease, not the account row, while the venue read is outstanding.
         var verifier = new BlockingVerifier(); verifier.Release.SetResult();
-        var writer = new AccountCredentialService(new WorkspaceStore(writeDb, TestUnitOfWork.For(writeDb)), new AccountCredentialStore(writeDb, TestUnitOfWork.For(writeDb)), new CoreOwner(owner), SecurityFixture.Registry(reader, verifier), vault, SecurityFixture.Clock, TestUnitOfWork.For(writeDb), MonitorServerState.Reads(writeDb, SecurityFixture.Clock));
+        var writer = new AccountCredentialService(new WorkspaceStore(writeDb, TestUnitOfWork.For(writeDb), TimeProvider.System), new AccountCredentialStore(writeDb, TestUnitOfWork.For(writeDb)), new CoreOwner(owner), SecurityFixture.Registry(reader, verifier), vault, SecurityFixture.Clock, TestUnitOfWork.For(writeDb), MonitorServerState.Reads(writeDb, SecurityFixture.Clock));
         try { await writer.PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default).WaitAsync(TimeSpan.FromSeconds(5)); }
         finally { reader.Release.TrySetResult(); }
         Assert.True(verifier.Entered.Task.IsCompleted);

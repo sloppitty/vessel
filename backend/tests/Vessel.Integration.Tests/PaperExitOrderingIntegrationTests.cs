@@ -34,7 +34,7 @@ public sealed class PaperExitOrderingIntegrationTests : PaperExitOrderingTestsVa
         await db.SaveChangesAsync();
         var work = TestUnitOfWork.For(db);
         var paper = new PaperTradingService(new PaperStore(db, work), work, new ConfiguredOwnerDirectory(owner), TestVenues.With(), clock);
-        var plays = new PlayService(new PlayStore(db, work), new MemoryObjectStore(), clock, work, paper);
+        var plays = new PlayService(new PlayStore(db, work, TimeProvider.System), new MemoryObjectStore(), clock, work, paper);
         var saved = await plays.CreateAsync(new(account.Id, "BTC", "venue", "Exit ordering", plan), TradingMode.Paper, default);
         await plays.ChangeStatusAsync(saved.Summary.Id, new(saved.Summary.Version, "planned"), default);
         clock.Now = First.AddMinutes(3).AddSeconds(10);
@@ -46,7 +46,7 @@ public sealed class PaperExitOrderingIntegrationTests : PaperExitOrderingTestsVa
         Assert.Equal(pnl, state.Executions.Sum(e => decimal.Parse(e.PnlUsd, System.Globalization.CultureInfo.InvariantCulture)));
         Assert.Equal("near", Assert.Single(state.Executions, e => e.Role == role).LevelId);
         Assert.Equal("closed", (await plays.GetAsync(saved.Summary.Id, default)).Summary.Status);
-        var workspace = new WorkspaceService(new WorkspaceStore(db, work), new CoreOwner(owner), TestVenues.With(), work);
+        var workspace = new WorkspaceService(new WorkspaceStore(db, work, TimeProvider.System), new CoreOwner(owner), TestVenues.With(), work);
         var balance = Assert.Single(await workspace.AccountsAsync(TradingMode.Paper, default));
         var expected = (4000 + pnl).ToString(System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal(expected, balance.BalanceUsd);

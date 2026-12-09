@@ -14,7 +14,7 @@ namespace Vessel.Persistence;
 public readonly record struct ActivitySummaryKey(Guid OwnerId, long Revision, Guid? AccountId, string Accounts, TradingMode TradingMode);
 
 /// <summary>Process-local, size-bounded LRU. Failed and abandoned computations never enter the cache.</summary>
-public sealed class ActivitySummaryCache(long capacity = 256 * 1024 * 1024, int entryLimit = 64, ILogger<ActivitySummaryCache>? logger = null)
+public sealed class ActivitySummaryCache(ILogger<ActivitySummaryCache> logger, long capacity = 256 * 1024 * 1024, int entryLimit = 64)
 {
     private readonly object gate = new();
     private readonly Dictionary<ActivitySummaryKey, Flight> flights = [];
@@ -155,7 +155,7 @@ public sealed class ActivitySummaryCache(long capacity = 256 * 1024 * 1024, int 
         if (Environment.TickCount64 is var now &&
             (Interlocked.Read(ref warnedAt) is var warned && (warned == 0 || now - warned >= 3_600_000)) &&
             Interlocked.CompareExchange(ref warnedAt, now, warned) == warned)
-            logger?.LogWarning("An Activity aggregate of {FillCount} fills and {OperationCount} operations (estimated {ChargeBytes} bytes) " +
+            logger.LogWarning("An Activity aggregate of {FillCount} fills and {OperationCount} operations (estimated {ChargeBytes} bytes) " +
                 "exceeds the Activity cache capacity of {CapacityBytes} bytes and is not cached; every read recomputes it. " +
                 "Raise Vessel:Activity:CacheCapacityBytes if the host has memory to spare.",
                 value.Facts.Fills.Count, value.Operations.Count, charge, capacity);

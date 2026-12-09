@@ -63,7 +63,7 @@ public sealed class HyperliquidFundingTests
     }
 
     private static HyperliquidPerpetualReader Reader(Handler handler) =>
-        new(new HttpClient(handler) { BaseAddress = new("https://api.hyperliquid.xyz/") }, new Clock());
+        TestCollaborators.Hyperliquid(new HttpClient(handler) { BaseAddress = new("https://api.hyperliquid.xyz/") }, new Clock());
 
     [Fact]
     public async Task Reads_actual_signed_exact_USDC_payments_and_preserves_native_retired_and_canonical_contracts()

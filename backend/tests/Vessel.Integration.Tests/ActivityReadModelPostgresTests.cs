@@ -37,12 +37,12 @@ public sealed class ActivityReadModelPostgresTests
         {
             VesselDbContext Context() { var db = database.Context(owner); contexts.Add(db); return db; }
             var memory = Context();
-            Memory = new ActivityService(new ActivityStore(memory), new WorkspaceStore(memory, TestUnitOfWork.For(memory)), clock, venues,
+            Memory = TestCollaborators.Activity(new ActivityStore(memory), new WorkspaceStore(memory, TestUnitOfWork.For(memory), TimeProvider.System), clock, venues,
                 marks: new MarketContextCache(clock));
             var model = Context();
             Model = new ActivityReadModel(model, new ActivityStore(model), state ?? new ActivityReadModelState(), venues);
             var projected = Context();
-            Projected = new ActivityService(new ActivityStore(projected), new WorkspaceStore(projected, TestUnitOfWork.For(projected)), clock,
+            Projected = TestCollaborators.Activity(new ActivityStore(projected), new WorkspaceStore(projected, TestUnitOfWork.For(projected), TimeProvider.System), clock,
                 venues, marks: new MarketContextCache(clock), pages: Model);
         }
 
@@ -300,7 +300,7 @@ public sealed class ActivityReadModelPostgresTests
         await using var db2 = database.Context(GoldenJournal.Owner);
         var unit = TestUnitOfWork.For(db2);
         var sizing = new SizingStore(db2, unit);
-        var screens = GoldenJournalScreens.Create(new ActivityStore(db2), new WorkspaceStore(db2, unit), new ReviewStore(db2, sizing), sizing,
+        var screens = GoldenJournalScreens.Create(new ActivityStore(db2), new WorkspaceStore(db2, unit, TimeProvider.System), new ReviewStore(db2, sizing), sizing,
             new RiskStore(db2, unit), unit, paths.Model);
         await GoldenJournalChecks.ActivityAsync(j, screens);
         await GoldenJournalChecks.IdentitiesAsync(j, screens);

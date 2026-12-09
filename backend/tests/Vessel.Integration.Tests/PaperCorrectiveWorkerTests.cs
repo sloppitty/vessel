@@ -106,7 +106,7 @@ public sealed class PaperCorrectiveWorkerTests
             var heartbeat = Path.Combine(Path.GetTempPath(), "vessel-opus-r3-" + Guid.NewGuid().ToString("N"));
             var scheduler = new PaperScheduler(provider.GetRequiredService<IOwnerScopeFactory>(), directory,
                 provider.GetRequiredService<NpgsqlDataSource>(), provider.GetRequiredService<IServerStateStore>(),
-                new() { HeartbeatFile = heartbeat, MaxCandlesPerRead = maxCandlesPerRead }, clock, NullLogger<PaperScheduler>.Instance);
+                new() { HeartbeatFile = heartbeat, MaxCandlesPerRead = maxCandlesPerRead }, clock, NullLogger<PaperScheduler>.Instance, new Vessel.Worker.WorkerProgress(TimeProvider.System));
             await Task.CompletedTask;
             return new(database, provider, clock, reader, scheduler, heartbeat);
         }
@@ -249,7 +249,7 @@ public sealed class PaperCorrectiveWorkerTests
         var seed = await SeedAccountAsync(database, owner, ("BTC", Never, 100));
         var clock = new Clock { Now = FirstOpen.AddMinutes(2).AddSeconds(15) };
         using var client = new HttpClient(new SourceHandler(status, timeout, malformed)) { BaseAddress = new("https://example.invalid/") };
-        var reader = new HyperliquidPerpetualReader(client, clock);
+        var reader = TestCollaborators.Hyperliquid(client, clock);
         await using var worker = await Worker.CreateAsync(database, [owner], reader, clock, 3);
         await worker.Scheduler.TickAsync(default);
         clock.Now = clock.Now.AddMinutes(5);

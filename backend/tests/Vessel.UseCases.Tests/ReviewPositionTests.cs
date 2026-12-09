@@ -190,7 +190,7 @@ public sealed class ReviewPositionTests
         var claimed = new Dictionary<Guid, Guid> { [fills[2].Id] = playId, [fills[3].Id] = playId };
         var workspace = new MemoryWorkspaceStore(owner);
         workspace.Accounts.Add(account);
-        var activity = new ActivityService(new Store(new ActivityFacts([account], fills, [], claimed)), workspace, TimeProvider.System);
+        var activity = TestCollaborators.Activity(new Store(new ActivityFacts([account], fills, [], claimed)), workspace, TimeProvider.System);
         var positions = await new ActivityReviewPositions(activity, new MemorySizingStore()).ReadAsync(new HashSet<Guid> { account.Id }, default);
         var position = Assert.Single(positions);
         Assert.Equal((10m, "long"), (position.Outcome!.NetResult, position.Direction));

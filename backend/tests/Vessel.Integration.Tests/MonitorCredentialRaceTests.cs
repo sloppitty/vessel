@@ -18,12 +18,12 @@ public sealed class MonitorCredentialRaceTests
             seed.Add(account);
             await seed.SaveChangesAsync();
             var work = TestUnitOfWork.For(seed);
-            await SecurityFixture.Service(owner, new WorkspaceStore(seed, work), new AccountCredentialStore(seed, work),
+            await SecurityFixture.Service(owner, new WorkspaceStore(seed, work, TimeProvider.System), new AccountCredentialStore(seed, work),
                 vault, unitOfWork: work).PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default);
         }
         await using var worker = database.Context(owner);
         var workerWork = TestUnitOfWork.For(worker);
-        var reader = new AccountCredentialReader(new WorkspaceStore(worker, workerWork),
+        var reader = new AccountCredentialReader(new WorkspaceStore(worker, workerWork, TimeProvider.System),
             new AccountCredentialStore(worker, workerWork), new CoreOwner(owner), vault, SecurityFixture.Clock, workerWork);
         foreach (var replacement in new[] { SecurityFixture.Token, SecurityFixture.Token + "-replacement" })
         {
@@ -31,7 +31,7 @@ public sealed class MonitorCredentialRaceTests
             await using (var api = database.Context(owner))
             {
                 var work = TestUnitOfWork.For(api);
-                await SecurityFixture.Service(owner, new WorkspaceStore(api, work), new AccountCredentialStore(api, work),
+                await SecurityFixture.Service(owner, new WorkspaceStore(api, work, TimeProvider.System), new AccountCredentialStore(api, work),
                     vault, unitOfWork: work).PutAsync(account.Id, new() { Token = replacement }, default);
             }
             await reader.MarkRefusedAsync(account.Id, attempt.Revision, default);

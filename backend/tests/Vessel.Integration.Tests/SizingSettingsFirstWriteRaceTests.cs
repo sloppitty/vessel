@@ -10,7 +10,7 @@ namespace Vessel.Tests;
 public sealed class SizingSettingsFirstWriteRaceTests
 {
     private static SizingService Service(VesselDbContext db, Guid owner) =>
-        new(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
+        TestCollaborators.Sizing(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
 
     [PostgresFact]
     public async Task A_first_write_waiting_on_another_uncommitted_first_write_updates_the_same_row()

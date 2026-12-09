@@ -14,7 +14,7 @@ namespace Vessel.Application.Monitoring;
 public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore workspace, IMonitorImporter executions,
     IVenueRegistry venues, IAccountCredentialReader credentials, IUnitOfWork unitOfWork,
     IVesselEventSink events, IMonitorWakeSignal wake, IJournalOwnerContext owner, MonitorOptions options,
-    TimeProvider time, IMonitorEvaluator? evaluator = null, IMonitorRunLog? log = null, FundingOptions? funding = null)
+    TimeProvider time, IMonitorEvaluator evaluator, IMonitorRunLog log, FundingOptions funding)
 {
     public async Task<MonitorSummaryDto> SummaryAsync(CancellationToken ct)
     {
@@ -282,7 +282,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 {
                     // Refresh imports public facts even when private/order coverage is unavailable.
                     // Never expose exception text, which can contain credentials or request URLs.
-                    log?.Failed(lease, ex.GetType().Name);
+                    log.Failed(lease, ex.GetType().Name);
                     orders = null;
                     if (ex is VenueRateLimitException limited)
                         await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
@@ -300,12 +300,12 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         }
         catch (Exception ex) when (ex is VenueCredentialRejectedException or CredentialStorageException)
         {
-            log?.Failed(lease, ex.GetType().Name);
+            log.Failed(lease, ex.GetType().Name);
             return await FailAsync(lease, capture, true, "The read-only credential is unavailable or was refused. Update it to resume monitoring.", ct, snapshotApplied);
         }
         catch (VenueRateLimitException limited)
         {
-            log?.Failed(lease, limited.GetType().Name);
+            log.Failed(lease, limited.GetType().Name);
             // A throttle is valid even when this account's lease or settings were superseded.
             await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
             return await FailAsync(lease, capture, false, "The venue rate limit deferred the next account check.", ct, snapshotApplied);
@@ -314,7 +314,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             (ex is not OperationCanceledException || !ct.IsCancellationRequested))
         {
             // Do not log exception payloads: HTTP errors may contain credential-bearing request information.
-            log?.Failed(lease, ex.GetType().Name);
+            log.Failed(lease, ex.GetType().Name);
             var credential = !refresh && venues.Descriptor(capture.Account.VenueId)?.Capabilities.ReadOnlyCredential == true &&
                 !await credentials.IsUsableAsync(capture.Account, ct);
             return await FailAsync(lease, capture, credential, credential ?
@@ -440,7 +440,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             // imports and records coverage, and checks only for an open position with no resting stop and no Play: the
             // other comparisons would flag every untracked position.
             var compare = protection || await store.ProtectionEligibleAsync(account.Id, now, ct);
-            var evaluation = evaluator is null ? new MonitorEvaluationResult(null) : await evaluator.EvaluateAsync(
+            var evaluation = await evaluator.EvaluateAsync(
                 new(lease.RequestId, account, read, previousSuccess, previousFill, gap, lease.Trigger, currentBook, compare,
                     gap ? await GapEndAsync(account.Id, ct) : null), ct);
             if (evaluation.Coverage is { } coverage)
@@ -547,14 +547,14 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 catch (VenueRateLimitException limited)
                 {
                     // The venue's deadline holds for every account; the backfill waits for a later run.
-                    log?.Failed(lease, limited.GetType().Name);
+                    log.Failed(lease, limited.GetType().Name);
                     await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
                     return true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     // Never record exception text, which can carry request details.
-                    log?.Failed(lease, ex.GetType().Name);
+                    log.Failed(lease, ex.GetType().Name);
                     await BackfillUnitAsync(lease, capture, active.Id, (_, _, backfill, now) =>
                     {
                         backfill.Failure("The venue read failed. The backfill will retry.", now);
@@ -596,7 +596,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     private async Task<(VenueFundingReadResult Result, string? Error, bool Limited)> ReadFundingAsync(IVenueFundingReader reader,
         Account account, DateTimeOffset to, CancellationToken ct)
     {
-        var settings = funding ?? new FundingOptions();
+        var settings = funding;
         FundingCursor? cursor = null;
         try
         {
@@ -636,7 +636,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     /// </summary>
     private async Task<bool> RunFundingAsync(MonitorLease lease, MonitorCapture capture, CancellationToken ct)
     {
-        var settings = funding ?? new FundingOptions();
+        var settings = funding;
         DateTimeOffset? next = null;
         try
         {
@@ -656,7 +656,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 return false;
             }
             var read = await ReadFundingAsync(reader, account, DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds()), ct);
-            if (read.Error is { } error) log?.Failed(lease, error);
+            if (read.Error is { } error) log.Failed(lease, error);
             ct.ThrowIfCancellationRequested();
             if (!await FundingUnitAsync(lease, capture, read.Result, ct)) return false;
             if (!read.Limited) next = time.GetUtcNow() + settings.Interval;
@@ -666,7 +666,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         {
             // Never record exception text, which can carry request details. A conflicting settlement rolled its unit back.
             // A busy database is not a failed read: the funding read stays due.
-            log?.Failed(lease, ex.GetType().Name);
+            log.Failed(lease, ex.GetType().Name);
             if (!DatabaseBusy.Is(ex)) next = time.GetUtcNow() + settings.Interval;
             return false;
         }
@@ -915,7 +915,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     /// nothing and, like owner refreshes, only ages outstanding work. An evaluated check settles inside the evaluator.
     /// </summary>
     private Task SettleDiscrepanciesAsync(Account account, MonitorLease lease, CancellationToken ct, bool attempted = true) =>
-        evaluator?.SettleAsync(account, lease.RequestId, lease.Trigger, interrupted: attempted && lease.Trigger != "refresh", ct) ?? Task.CompletedTask;
+        evaluator.SettleAsync(account, lease.RequestId, lease.Trigger, interrupted: attempted && lease.Trigger != "refresh", ct);
 
     private Task<int> DeferThrottledLeaseAsync(MonitorLease lease, CancellationToken ct) =>
         unitOfWork.ExecuteAsync(() => store.LockedAsync(lease.AccountId, async (account, row) =>
@@ -1007,7 +1007,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         IEnumerable<MonitorCoverage> coverage, int uncheckedPlays, CancellationToken ct)
     {
         var state = row.State == "live" && row.LastSuccessAtUtc < time.GetUtcNow() - options.Interval * 2 ? "stale" : row.State;
-        var records = evaluator is null ? new MonitorDiscrepancyList([], false) : await evaluator.ReadListAsync(row.AccountId, null, ct);
+        var records = await evaluator.ReadListAsync(row.AccountId, null, ct);
         return new(row.AccountId, state, row.LastAttemptAtUtc, row.LastSuccessAtUtc,
             row.NextRunAtUtc is null ? null : Later(row.NextRunAtUtc, venueDeadline),
             row.ManualState, RunTrigger(row), Later(row.NextManualAllowedAtUtc, venueDeadline), row.Error, online,

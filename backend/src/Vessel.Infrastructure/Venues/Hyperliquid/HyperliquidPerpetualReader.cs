@@ -14,7 +14,7 @@ namespace Vessel.Infrastructure.Venues.Hyperliquid;
 /// HttpClient with BaseAddress https://api.hyperliquid.xyz/ (and no signing credentials).
 /// </summary>
 public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, TimeProvider timeProvider,
-    HyperliquidCatalogueCache? catalogueCache = null, bool builderMarkets = false)
+    HyperliquidCatalogueCache catalogueCache, bool builderMarkets = false)
     : IPerpetualVenueReader, ICandleReader, IVenueFundingReader
 {
     // Official schemas and bounds, checked October 1, 2026:
@@ -92,7 +92,7 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
     private static decimal ParseDecimal(string text) => Json.ParseDecimal(text);
     private static void RejectDuplicateProperties(JsonElement element) => Json.RejectDuplicateProperties(element);
 
-    private readonly HyperliquidCatalogueCache catalogues = catalogueCache ?? new(timeProvider);
+    private readonly HyperliquidCatalogueCache catalogues = catalogueCache;
     /// <param name="ActiveDexes">Builder DEXes with a selectable market: their positions, books and contexts need one read each.</param>
     /// <param name="BuildersUnavailable">Builder metadata failed, so this catalogue is primary only and coverage is partial.</param>
     internal sealed record Catalogue(IReadOnlyList<VenueInstrument> All, IReadOnlyList<VenueInstrument> Selectable,

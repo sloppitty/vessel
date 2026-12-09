@@ -44,13 +44,13 @@ public sealed class IfThenRulePostgresTests
         var owner = Guid.NewGuid();
         await using var first = database.Context(owner);
         var work = TestUnitOfWork.For(first);
-        var service = new PlayService(new Vessel.Persistence.PlayStore(first, work), null!, TimeProvider.System, work);
+        var service = new PlayService(new Vessel.Persistence.PlayStore(first, work, TimeProvider.System), null!, TimeProvider.System, work, TestCollaborators.NoPaper);
         await service.SetRuleAsync(TradingMode.Real, new("the stop is hit", "I wait a day"), default);
         var pause = new PauseActiveRead();
         await using var second = new Vessel.Persistence.VesselDbContext(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Vessel.Persistence.VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(pause).Options, new CoreOwner(owner));
         var secondWork = TestUnitOfWork.For(second);
-        var stale = new PlayService(new Vessel.Persistence.PlayStore(second, secondWork), null!, TimeProvider.System, secondWork);
+        var stale = new PlayService(new Vessel.Persistence.PlayStore(second, secondWork, TimeProvider.System), null!, TimeProvider.System, secondWork, TestCollaborators.NoPaper);
         var late = staleIsArchive ? stale.ArchiveRuleAsync(TradingMode.Real, 1, default)
             : stale.SetRuleAsync(TradingMode.Real, new("the stop is hit twice", "I stop for the week", ExpectedVersion: 1), default);
         await pause.Selected.Task.WaitAsync(TimeSpan.FromSeconds(15));

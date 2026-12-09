@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -22,7 +23,10 @@ namespace Vessel.Tests;
 
 /// <summary>
 /// Both hosts share one application composition: their containers validate on build and resolve the same
-/// implementations for the use cases the monitor depends on. Nothing connects; the hosts are never started.
+/// implementations for the use cases the monitor depends on. Services take required dependencies (trk #179), so every
+/// host, each worker module combination and the offline commands must resolve every Vessel service, and a missing
+/// registration fails when the container is built instead of degrading to a constructor default. Nothing connects; the
+/// hosts are never started.
 /// </summary>
 public sealed class HostCompositionTests
 {
@@ -102,11 +106,90 @@ public sealed class HostCompositionTests
         Assert.NotNull(scope.ServiceProvider.GetService<WorkspaceService>());
         Assert.Null(scope.ServiceProvider.GetService<MonitorCoordinator>());
         Assert.Null(scope.ServiceProvider.GetService<MonitorRunExecutor>());
-        Assert.Null(scope.ServiceProvider.GetService<MonitorOptions>());
         Assert.DoesNotContain(worker.Services.GetServices<IHostedService>(), service => service is MonitorScheduler);
+        // The settings are bound in every host: open risk, the monitor store and Play execution read them too.
+        Assert.NotNull(scope.ServiceProvider.GetService<MonitorOptions>());
+        Assert.NotNull(scope.ServiceProvider.GetService<PlayExecutionOptions>());
+        Assert.NotNull(scope.ServiceProvider.GetService<FundingOptions>());
     }
 
-    private static IHost Worker(Guid owner, string? modules)
+    [Theory]
+    [InlineData("")]
+    [InlineData("monitor")]
+    [InlineData("notifications")]
+    [InlineData("verification")]
+    [InlineData("monitor,notifications")]
+    [InlineData("monitor,notifications,verification")]
+    [InlineData("paper")]
+    public void Every_worker_module_combination_resolves_every_service(string modules)
+    {
+        // Worker validates on build and resolves every registered Vessel service type. No module is the default, monitor.
+        using var worker = Worker(Guid.NewGuid(), modules.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        using var scope = worker.Services.CreateScope();
+        Assert.NotNull(scope.ServiceProvider.GetService<Vessel.Application.Plays.PlayService>());
+        Assert.NotNull(scope.ServiceProvider.GetService<Vessel.Application.Export.PlayBundleService>());
+    }
+
+    [Fact]
+    public void The_api_resolves_every_service()
+    {
+        var owner = Guid.NewGuid();
+        List<ServiceDescriptor> registered = [];
+        using var api = new CoreApiFactory(owner, connection: UnusedDatabase).WithWebHostBuilder(builder =>
+        {
+            builder.UseDefaultServiceProvider(options => { options.ValidateOnBuild = true; options.ValidateScopes = true; });
+            builder.ConfigureServices(services => registered = services.ToList());
+        });
+        using var scope = api.Services.CreateScope();
+        var vessel = VesselServices(registered);
+        Assert.Contains(typeof(Vessel.Application.Plays.PlayService), vessel);
+        foreach (var type in vessel) Assert.True(scope.ServiceProvider.GetService(type) is not null, type.FullName);
+    }
+
+    [Fact]
+    public void A_missing_registration_fails_when_the_container_is_built()
+    {
+        // Before trk #179 Review took an optional position source and silently left imported positions out.
+        var error = Assert.Throws<AggregateException>(() => Worker(Guid.NewGuid(), [],
+            services => services.RemoveAll<Vessel.Application.Review.IReviewPositionSource>()));
+        Assert.Contains(error.InnerExceptions, e => e.Message.Contains(nameof(Vessel.Application.Review.ReviewService), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Offline_commands_resolve_the_services_they_use()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Vessel"] = UnusedDatabase
+        }).Build();
+        var owner = Guid.NewGuid();
+        await using (var activity = Vessel.Api.ActivityReadModelCommand.Services(configuration))
+        {
+            await using var scope = activity.GetRequiredService<IOwnerScopeFactory>().Create(owner);
+            Assert.NotNull(scope.Services.GetRequiredService<ActivityReadModel>());
+            Assert.NotNull(scope.Services.GetRequiredService<Vessel.Application.Activity.ActivityService>());
+        }
+        await using (var search = Vessel.Api.PlaySearchCommand.Services(configuration))
+        {
+            await using var scope = search.GetRequiredService<IOwnerScopeFactory>().Create(owner);
+            Assert.NotNull(scope.Services.GetRequiredService<Vessel.Persistence.Search.PlaySearchRebuild>());
+        }
+        await using (var provisioning = Vessel.Messaging.MessagingProvisioning.RegistrationServices(configuration))
+        {
+            Assert.NotNull(provisioning.GetRequiredService<Vessel.Persistence.Events.Subscriptions.SystemEventSubscriptionStore>());
+            await using var scope = provisioning.GetRequiredService<IOwnerScopeFactory>().Create(owner);
+            Assert.NotNull(scope.Services.GetRequiredService<Vessel.Persistence.Events.Subscriptions.EventReceiptAdmin>());
+        }
+    }
+
+    private static Type[] VesselServices(IEnumerable<ServiceDescriptor> services) => services
+        .Where(d => !d.IsKeyedService && !d.ServiceType.ContainsGenericParameters &&
+            d.ServiceType.Namespace?.StartsWith("Vessel.", StringComparison.Ordinal) == true)
+        .Select(d => d.ServiceType).Distinct().ToArray();
+
+    private static IHost Worker(Guid owner, string? modules) => Worker(owner, modules is null ? [] : [modules]);
+
+    private static IHost Worker(Guid owner, string[] moduleList, Action<IServiceCollection>? configure = null)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         var settings = new Dictionary<string, string?>
@@ -117,20 +200,18 @@ public sealed class HostCompositionTests
             ["Vessel:Messaging:Verification"] = "true",
             ["Vessel:Monitor:HeartbeatFile"] = Path.Combine(Path.GetTempPath(), "vessel-composition-test-" + Guid.NewGuid().ToString("N"))
         };
-        if (modules is not null) settings["Vessel:Worker:Modules:0"] = modules;
+        for (var i = 0; i < moduleList.Length; i++) settings[$"Vessel:Worker:Modules:{i}"] = moduleList[i];
         builder.Configuration.AddInMemoryCollection(settings);
         builder.Logging.ClearProviders();
         WorkerHost.Configure(builder);
         VesselEventTestHosting.ConfigureServices(builder.Services);
+        configure?.Invoke(builder.Services);
         // As in Development: every registration must be constructible, and every Vessel service is then resolved.
         builder.ConfigureContainer(new DefaultServiceProviderFactory(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }));
-        var vessel = builder.Services
-            .Where(d => !d.IsKeyedService && !d.ServiceType.ContainsGenericParameters &&
-                d.ServiceType.Namespace?.StartsWith("Vessel.", StringComparison.Ordinal) == true)
-            .Select(d => d.ServiceType).Distinct().ToArray();
+        var vessel = VesselServices(builder.Services);
         var host = builder.Build();
         using var scope = host.Services.CreateScope();
-        foreach (var type in vessel) Assert.NotNull(scope.ServiceProvider.GetService(type));
+        foreach (var type in vessel) Assert.True(scope.ServiceProvider.GetService(type) is not null, type.FullName);
         return host;
     }
 }

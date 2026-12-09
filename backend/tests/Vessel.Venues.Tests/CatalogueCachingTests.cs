@@ -92,8 +92,9 @@ public sealed class CatalogueCachingTests
 
     private static IPerpetualVenueReader Reader(string venue, HttpClient client, Clock clock, object? cache = null) => venue switch
     {
-        "hyperliquid" => new HyperliquidPerpetualReader(client, clock, cache as HyperliquidCatalogueCache),
-        "lighter" => new LighterReader(client, clock, new NoCredentials(), cache as LighterCatalogueCache),
+        "hyperliquid" => new HyperliquidPerpetualReader(client, clock, cache as HyperliquidCatalogueCache ?? new(clock)),
+        "lighter" => new LighterReader(client, clock, new NoCredentials(), cache as LighterCatalogueCache ?? new(clock, LighterExchange.Mainnet.VenueId),
+            LighterExchange.Mainnet),
         _ => new RisexReader(client, clock, (RisexCatalogueCache?)cache ?? new(clock))
     };
 
@@ -175,7 +176,7 @@ public sealed class CatalogueCachingTests
         var account = new Account(Guid.NewGuid(), owner, venue, "Test", TradingMode.Real);
         store.Accounts.Add(account);
         var cache = new CandleCache(clock);
-        var service = new CandleService(store, registry, cache, clock);
+        var service = new CandleService(store, registry, cache, clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-1).ToUnixTimeMilliseconds();
         await service.CandlesAsync(account.Id, "BTC", "1h", end, default);
         Assert.Contains(venue == "lighter" ? "market_id=1" : "/id/1/", handler.LastCandleUrl);
@@ -204,7 +205,7 @@ public sealed class CatalogueCachingTests
         var owner = Guid.NewGuid(); var store = new MemoryWorkspaceStore(owner);
         var account = new Account(Guid.NewGuid(), owner, "hyperliquid", "Test", TradingMode.Real); store.Accounts.Add(account);
         var cache = new CandleCache(clock);
-        var service = new CandleService(store, TestVenues.With(reader), cache, clock);
+        var service = new CandleService(store, TestVenues.With(reader), cache, clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-1).ToUnixTimeMilliseconds();
         Assert.Single((await service.CandlesAsync(account.Id, "BTC", "1h", end, default)).Candles);
         handler.Meta = Metadata("hyperliquid", active: false);

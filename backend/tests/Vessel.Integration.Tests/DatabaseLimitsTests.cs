@@ -42,6 +42,7 @@ public sealed class DatabaseLimitsTests
         services.AddVesselInfrastructure(configuration);
         if (offline) services.AddVesselOfflinePersistence(configuration);
         else services.AddVesselPersistence(configuration);
+        services.AddSingleton(new Vessel.Application.Monitoring.MonitorOptions());
         services.Replace(ServiceDescriptor.Singleton<IJournalOwnerDirectory>(new ConfiguredOwnerDirectory(Guid.NewGuid())));
         return services.BuildServiceProvider();
     }
@@ -224,7 +225,8 @@ public sealed class DatabaseLimitsTests
             Assert.Equal((JournalOwnerStatus.Active, (DateTimeOffset?)null), (status, deadline));
         }
 
-        using var scheduler = ActivatorUtilities.CreateInstance<PaperScheduler>(provider, new PaperWorkerOptions());
+        using var scheduler = ActivatorUtilities.CreateInstance<PaperScheduler>(provider, new PaperWorkerOptions(),
+            new WorkerProgress(TimeProvider.System));
         await scheduler.TickAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
     }
 

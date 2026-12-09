@@ -54,7 +54,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             """;
         using var handler = Fixtures(candle);
         using var client = Client(handler);
-        var candles = await new HyperliquidPerpetualReader(client, new TestClock()).ReadCandlesAsync(canonical, "1m", 0, 59999, default);
+        var candles = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadCandlesAsync(canonical, "1m", 0, 59999, default);
         Assert.Equal("0.00150", Assert.Single(candles).Close);
         Assert.Equal("123.40", candles[0].Volume);
         using var request = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
@@ -73,7 +73,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = Fixtures(meta);
         using var client = Client(handler);
         await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
         await Invalid(() => Read(meta));
     }
 
@@ -84,7 +84,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = Fixtures(Meta.Replace("\"BTC\"", "\"1000PEPE\""));
         using var client = Client(handler);
         await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         var meta = """{"universe":[{"name":"kDOGS","szDecimals":0,"maxLeverage":3,"isDelisted":true}]}""";
         using var handler = Fixtures(meta);
         using var client = Client(handler);
-        Assert.Empty(await new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+        Assert.Empty(await TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
         var result = await Read(meta, State.Replace("\"BTC\"", "\"kDOGS\""), $"[{Fill.Replace("\"BTC\"", "\"kDOGS\"")}]");
         Assert.Equal("1000DOGS", Assert.Single(result.Fills).ContractId);
         Assert.Equal("kDOGS", Assert.Single(result.Fills).VenueContractId);
@@ -109,7 +109,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         var history = $$"""[{"order":{{order}},"status":"filled","statusTimestamp":1790812800000}]""";
         using var handler = Fixtures(Meta.Replace("\"BTC\"", "\"kPEPE\""), history, $"[{order.Replace("\"oid\":123", "\"oid\":124")}]");
         using var client = Client(handler);
-        var result = await new HyperliquidPerpetualReader(client, new TestClock()).ReadOrdersAsync(Address, default);
+        var result = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadOrdersAsync(Address, default);
         Assert.Equal(2, result.Orders.Count);
         Assert.All(result.Orders, item =>
         {
@@ -143,7 +143,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         var meta = $$"""{"universe":[{"name":"kPEPE"},{"name":"{{(collision ? "1000PEPE" : "BTC")}}"}]}""";
         using var handler = Fixtures($"[{meta},[{HyperliquidCanonicalStreamTests.Context},{HyperliquidCanonicalStreamTests.Context}]]");
         using var client = Client(handler);
-        var reader = new HyperliquidPerpetualReader(client, new TestClock());
+        var reader = TestCollaborators.Hyperliquid(client, new TestClock());
         if (collision)
             await Assert.ThrowsAsync<VenueReadException>(() => reader.ReadMarketContextsAsync(default));
         else
@@ -178,7 +178,7 @@ public sealed class HyperliquidCanonicalStreamTests
     {
         var sockets = new FakeSocketFactory();
         var time = new ManualTime(DateTimeOffset.FromUnixTimeMilliseconds(1790812800000));
-        await using var stream = new HyperliquidMarketStream(sockets, time, NullLogger<HyperliquidMarketStream>.Instance);
+        await using var stream = new HyperliquidMarketStream(sockets, time, NullLogger<HyperliquidMarketStream>.Instance, HyperliquidMarketStream.DefaultEndpoint);
         using var first = stream.Subscribe("1000PEPE", "1m");
         await Eventually.True(() => sockets.Sockets.Count == 1 && sockets.Sockets[0].Sent.Count == 2, "native subscriptions sent");
         var socket = sockets.Sockets[0];

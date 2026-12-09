@@ -8,7 +8,7 @@ internal static class TestUnitOfWork
 {
     // Manually constructed test services still share exactly one boundary per context, as DI does.
     private static readonly ConditionalWeakTable<VesselDbContext, UnitOfWork> Units = new();
-    public static UnitOfWork For(VesselDbContext db) => Units.GetValue(db, context => new UnitOfWork(context));
+    public static UnitOfWork For(VesselDbContext db) => Units.GetValue(db, context => new UnitOfWork(context, [], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance));
     public static IUnitOfWork None { get; } = new MemoryUnitOfWork();
     public static IUnitOfWork Saving(Func<CancellationToken, Task> save) => new MemoryUnitOfWork(save);
 

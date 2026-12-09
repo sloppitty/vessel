@@ -37,8 +37,7 @@ public sealed class PriceRulePostgresTests
             Status = "open", VenueStatus = "open", StatusAtUtc = Created.AddMinutes(2), ObservedAtUtc = Created.AddMinutes(2),
         });
         await db.SaveChangesAsync();
-        var service = new PlayExecutionService(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-            TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
+        var service = TestCollaborators.Execution(db, TestVenues.With());
         await TestUnitOfWork.For(db).ExecuteAsync(async () =>
         {
             await service.ReconcileImportedAsync(account, new VenueOrderReadResult([], Created.AddMinutes(5), "test"),

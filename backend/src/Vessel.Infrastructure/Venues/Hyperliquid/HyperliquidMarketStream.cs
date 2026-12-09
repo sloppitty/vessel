@@ -49,10 +49,10 @@ public sealed class HyperliquidMarketStream : IMarketStream, IAsyncDisposable
     private Task loop = Task.CompletedTask;
 
     public HyperliquidMarketStream(IWebSocketTransportFactory transports, TimeProvider time, ILogger<HyperliquidMarketStream> logger,
-        Uri? endpoint = null)
+        Uri endpoint)
     {
         this.transports = transports; this.time = time; this.logger = logger;
-        this.endpoint = endpoint ?? DefaultEndpoint;
+        this.endpoint = endpoint;
     }
 
     public string VenueId => HyperliquidPerpetualReader.Id;

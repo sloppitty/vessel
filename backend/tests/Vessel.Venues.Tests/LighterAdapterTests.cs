@@ -115,7 +115,7 @@ public sealed partial class LighterAdapterTests
     private static HttpResponseMessage Response(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private static LighterReader Reader(Handler handler, Credentials? credentials = null, TimeProvider? clock = null) =>
-        new(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
+        TestCollaborators.Lighter(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
             { BaseAddress = new Uri("https://mainnet.zklighter.elliot.ai") }, clock ?? new Clock(), credentials ?? new(null));
     private static Account Account(string source = Source)
     {
@@ -429,8 +429,10 @@ public sealed partial class LighterAdapterTests
                     ? Response(Trades(string.Join(",", rows)))
                     : request.RequestUri.AbsolutePath.EndsWith("/account", StringComparison.Ordinal)
                         ? Response(Snapshot.Replace("USDC", exchange.Collateral, StringComparison.Ordinal)) : null };
+            var clock = new Clock();
             var reader = new LighterReader(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
-                { BaseAddress = new Uri("https://fixture.invalid") }, new Clock(), new Credentials(null), exchange: exchange);
+                { BaseAddress = new Uri("https://fixture.invalid") }, clock, new Credentials(null), new LighterCatalogueCache(clock, exchange.VenueId),
+                exchange);
             var result = await reader.ReadAsync(Source, default);
             Assert.Equal(30, result.Fills.Count);
             Assert.Equal(20, result.Fills.Count(f => f.PositionEffect == ExecutionFacts.Open && f.ClosedPnlUsd == 0m));

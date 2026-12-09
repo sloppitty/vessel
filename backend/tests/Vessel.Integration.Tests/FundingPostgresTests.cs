@@ -44,7 +44,7 @@ public sealed class FundingPostgresTests
         }
     }
     private static WorkspaceService Service(VesselDbContext db, Guid owner, Reader reader) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
     private static Task<AccountDto> Refresh(VesselDbContext db, Guid owner, Reader reader, Guid id, CancellationToken ct = default) =>
         MonitorTestPaths.RefreshAsync(db, owner, TestVenues.With(reader), id, ct: ct);
     private static async Task<Guid> Account(VesselDbContext db, Guid owner)

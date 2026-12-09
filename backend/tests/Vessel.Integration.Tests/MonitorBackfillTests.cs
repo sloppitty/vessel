@@ -74,8 +74,8 @@ public sealed partial class MonitorPostgresTests
         var options = new MonitorOptions();
         var store = MonitorTestPaths.Store(db, work, options);
         var sink = new EventSink();
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work), new Importer(),
-            TestVenues.With(venue, new Orders()), new Credentials(), work, sink, new Commands(), new CoreOwner(owner), options, clock);
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
+            TestVenues.With(venue, new Orders()), new Credentials(), work, sink, new Commands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         await ScheduledCheckAsync(coordinator, store, clock);
         VenueFill? oldest = null;
         for (var i = 1; i <= 6; i++) { var fill = venue.Add(start.AddMinutes(i)); if (i == 4) oldest = fill; }

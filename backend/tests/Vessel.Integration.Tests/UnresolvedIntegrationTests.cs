@@ -22,7 +22,7 @@ namespace Vessel.Tests;
 public sealed partial class ExecutionPostgresTests
 {
     private static ReviewService Review(Harness h) =>
-        new(new ReviewStore(h.Db, new SizingStore(h.Db, TestUnitOfWork.For(h.Db))), TimeProvider.System);
+        TestCollaborators.Review(new ReviewStore(h.Db, new SizingStore(h.Db, TestUnitOfWork.For(h.Db))), TimeProvider.System);
 
     private static async Task<int> StatusOf(Func<Task> action) =>
         (await Assert.ThrowsAsync<ProblemException>(action)).StatusCode;
@@ -174,8 +174,8 @@ public sealed partial class ExecutionPostgresTests
         current = await h.Plays.GetAsync(id, default);
         await h.Execution.ReturnToOpenAsync(id, new(current.Summary.Version, "Relinking again."), default);
         var stepped = new SteppedBack(second.AddTicks(-10));
-        var (third, thirdWatch) = await DeclareAndCheck("Stuck a third time.", new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db)),
-            new ExecutionStore(h.Db, TestUnitOfWork.For(h.Db)), TestVenues.With(h.Orders), stepped, TestUnitOfWork.For(h.Db)));
+        var (third, thirdWatch) = await DeclareAndCheck("Stuck a third time.", new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db), TimeProvider.System),
+            new ExecutionStore(h.Db, TestUnitOfWork.For(h.Db)), TestVenues.With(h.Orders), stepped, TestUnitOfWork.For(h.Db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary));
         Assert.True(third < second);
         Assert.Equal((third, (string?)null), (thirdWatch.StartedAtUtc, thirdWatch.Outcome));
     }
@@ -223,7 +223,7 @@ public sealed class UnresolvedEventTests
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
         var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()));
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         await work.ExecuteAsync(async () =>
         {
             await store.EnsureMonitoringBaselineAsync(account.Id, default);

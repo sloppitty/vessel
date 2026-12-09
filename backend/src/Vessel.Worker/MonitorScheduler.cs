@@ -86,7 +86,7 @@ internal static class MonitorSchedulerLoop
 /// </summary>
 public sealed class MonitorScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirectory owners, TimeProvider time, MonitorOptions options,
     MonitorWakeup wakeup, ILogger<MonitorScheduler> logger, ISystemMonitorStore candidates, IServerStateStore server,
-    WorkerSettings worker, WorkerProgress? progress = null) : BackgroundService
+    WorkerSettings worker, WorkerProgress progress) : BackgroundService
 {
     private readonly string workerId = Guid.NewGuid().ToString("N");
     private readonly List<Task> running = [];
@@ -247,7 +247,7 @@ public sealed class MonitorScheduler(IOwnerScopeFactory scopes, IJournalOwnerDir
         {
             await HeartbeatFile.WriteAsync(file, now, options.HeartbeatTimeout, ct);
             await server.RecordHeartbeatAsync(worker.Deployment!, now, ct);
-            progress?.Advance(Vessel.Messaging.Modules.Monitor.MonitorModule.ModuleName);
+            progress.Advance(Vessel.Messaging.Modules.Monitor.MonitorModule.ModuleName);
         }
         catch
         {

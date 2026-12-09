@@ -89,8 +89,8 @@ public sealed class LighterRobinhoodTests
     }
 
     private static LighterReader Reader(Handler handler, LighterExchange? exchange = null, LighterCatalogueCache? cache = null, string host = "https://api.rh.lighter.xyz/") =>
-        new(new HttpClient(new LighterAuthenticationHandler((exchange ?? Rh).Name) { InnerHandler = handler }) { BaseAddress = new Uri(host) },
-            new Clock(), new NoCredentials(), cache, exchange ?? Rh);
+        TestCollaborators.Lighter(new HttpClient(new LighterAuthenticationHandler((exchange ?? Rh).Name) { InnerHandler = handler }) { BaseAddress = new Uri(host) },
+            new Clock(), new NoCredentials(), exchange ?? Rh, cache);
 
     [Fact]
     public void Longest_combined_stored_notice_keeps_the_same_margin_as_mainnet()

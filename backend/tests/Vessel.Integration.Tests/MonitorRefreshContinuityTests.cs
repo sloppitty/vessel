@@ -88,9 +88,9 @@ public sealed partial class MonitorPostgresTests
         var options = new MonitorOptions();
         var store = MonitorTestPaths.Store(scope.Db, scope.Work, options);
         var evaluator = new MonitorDiscrepancyService(scope.Store, scope.Work, new CoreOwner(f.Account.OwnerId), scope.Events, options, f.Clock);
-        var coordinator = new MonitorCoordinator(store, new WorkspaceStore(scope.Db, scope.Work), new Importer(),
+        var coordinator = new MonitorCoordinator(store, new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new Importer(),
             TestVenues.With(new Reader { Shape = _ => venue.Shape(f.Observation().Read.Sync, f.Clock.Now) }, new FixtureOrders(f)),
-            new Credentials(), scope.Work, scope.Events, new Commands(), new CoreOwner(f.Account.OwnerId), options, f.Clock, evaluator);
+            new Credentials(), scope.Work, scope.Events, new Commands(), new CoreOwner(f.Account.OwnerId), options, f.Clock, evaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         async Task<MonitorAccount> Row()
         {
             scope.Db.ChangeTracker.Clear();

@@ -510,7 +510,7 @@ internal sealed class OwnerEventRuntime : IAsyncDisposable
     }
 
     public SubscriptionMaintenanceService Maintenance() => new(new("tests", []), Scopes, Directory, Store, Clock,
-        NullLogger<SubscriptionMaintenanceService>.Instance);
+        NullLogger<SubscriptionMaintenanceService>.Instance, []);
 
     public async Task<long> CountAsync(string sql)
     {

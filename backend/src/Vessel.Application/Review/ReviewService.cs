@@ -19,8 +19,8 @@ namespace Vessel.Application.Review;
 /// Read-only reporting. Never assigns fills, mutates lifecycle or refreshes a venue. The venue registry supplies each
 /// venue's quote asset for the Play-local result; without it that result is unknown.
 /// </summary>
-public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueRegistry? venues = null,
-    IReviewPositionSource? positionSource = null)
+public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueRegistry venues,
+    IReviewPositionSource positionSource)
 {
     public const int PageSize = 50;
     /// <summary>How many imported positions one Play counts as in rate metrics. Dollar totals are never weighted.</summary>
@@ -259,11 +259,10 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
             candidates = evaluated.Where(e => window.Contains(e.ClosedAt)).ToList();
             // Auto counts the scored Plays of the selected scope and period, and the decision applies to every period total.
             playCount = accepted.Count(e => window.Contains(e.ClosedAt));
-            include = positionSource is not null &&
-                (query.Positions == "include" || query.Positions == "auto" && playCount < query.MinPlays);
+            include = (query.Positions == "include" || query.Positions == "auto" && playCount < query.MinPlays);
             read = [];
             if (!include) break;
-            read = (await positionSource!.ReadAsync(scoped, ct)).Where(p => accounts.ContainsKey(p.AccountId)).ToList();
+            read = (await positionSource.ReadAsync(scoped, ct)).Where(p => accounts.ContainsKey(p.AccountId)).ToList();
             // Plays and position claims come from separate reads. A Play created or linked in between (a retrospective
             // conversion) would hide its result or count it twice, so the Play snapshot must be unchanged around them.
             if (Claims(facts) == Claims(await store.ReadAsync(query, now, window, ct))) break;
@@ -648,7 +647,7 @@ public sealed class ReviewService(IReviewStore store, TimeProvider time, IVenueR
         {
             Local = score.Exclusion is not null ? null : facts.Play.TradingMode == TradingMode.Paper
                 ? PaperPlayFacts.Local(score.Result!)
-                : PlayLocalResult.From(facts, venues?.Descriptor(facts.Play.VenueId)?.QuoteAsset),
+                : PlayLocalResult.From(facts, venues.Descriptor(facts.Play.VenueId)?.QuoteAsset),
         };
     }
 

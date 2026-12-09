@@ -45,7 +45,7 @@ public sealed class ReviewPositionRegressionIntegrationTests : ReviewPositionReg
         var sizing = new SizingStore(read, TestUnitOfWork.For(read));
         var store = new ReviewStore(read, sizing);
         var source = new ActivityReviewPositions(ActivityTestSupport.Activity(read, new ReviewClock()), sizing);
-        var before = await new ReviewService(store, new ReviewClock(), TestVenues.With(), source)
+        var before = await TestCollaborators.Review(store, new ReviewClock(), TestVenues.With(), source)
             .GetAsync(new(Positions: "include"), default);
         Assert.Equal(("10", 1, 1), (before.Metrics.Net, before.Metrics.Count, before.Metrics.Positions));
 
@@ -61,9 +61,9 @@ public sealed class ReviewPositionRegressionIntegrationTests : ReviewPositionReg
                     i == 0 ? "retrospective" : null, null, OrderLinkState.Linked, OrderLinkSource.Owner, ReviewClock.Now));
             await write.SaveChangesAsync(); // Atomic conversion, as another request could commit.
         });
-        var during = await new ReviewService(interleaved, new ReviewClock(), TestVenues.With(), source)
+        var during = await TestCollaborators.Review(interleaved, new ReviewClock(), TestVenues.With(), source)
             .GetAsync(new(Positions: "include"), default);
-        var after = await new ReviewService(store, new ReviewClock(), TestVenues.With(), source)
+        var after = await TestCollaborators.Review(store, new ReviewClock(), TestVenues.With(), source)
             .GetAsync(new(Positions: "include"), default);
         Assert.Equal(("10", 1, 0), (after.Metrics.Net, after.Metrics.Count, after.Metrics.Positions));
 
@@ -94,7 +94,7 @@ public sealed class ReviewPositionRegressionIntegrationTests : ReviewPositionReg
         }
         await using var db = database.Context(f.Owner);
         var sizing = new SizingStore(db, TestUnitOfWork.For(db));
-        var service = new ReviewService(new ReviewStore(db, sizing), new ReviewClock(), TestVenues.With(),
+        var service = TestCollaborators.Review(new ReviewStore(db, sizing), new ReviewClock(), TestVenues.With(),
             new ActivityReviewPositions(ActivityTestSupport.Activity(db, new ReviewClock()), sizing));
         Assert.Equal(("20", 2), ((await service.GetAsync(new(Positions: "include"), default)).Metrics.Net,
             (await service.GetAsync(new(Positions: "include"), default)).Metrics.Count));

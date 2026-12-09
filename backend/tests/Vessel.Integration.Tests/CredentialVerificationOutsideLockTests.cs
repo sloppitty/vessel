@@ -91,7 +91,7 @@ public sealed class CredentialVerificationOutsideLockTests
         var saving = Service(writerDb, owner, vault, verifier).PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default);
         await verifier.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // A monitor read refused the stored token meanwhile; LastError is not part of the credential revision.
-        var reader = new AccountCredentialReader(new WorkspaceStore(readerDb, TestUnitOfWork.For(readerDb)),
+        var reader = new AccountCredentialReader(new WorkspaceStore(readerDb, TestUnitOfWork.For(readerDb), TimeProvider.System),
             new AccountCredentialStore(readerDb, TestUnitOfWork.For(readerDb)), new CoreOwner(owner), vault, SecurityFixture.Clock, TestUnitOfWork.For(readerDb));
         var attempt = (await reader.ReadAttemptAsync(account.Id, default))!;
         await reader.MarkRefusedAsync(account.Id, attempt.Revision, default);
@@ -162,11 +162,11 @@ public sealed class CredentialVerificationOutsideLockTests
 
     private static AccountCredentialService Service(VesselDbContext db, Guid owner, ICredentialVault vault, GatedVerifier verifier,
         TimeProvider? clock = null) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new AccountCredentialStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner),
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new AccountCredentialStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner),
             SecurityFixture.Registry(verifier), vault, clock ?? SecurityFixture.Clock, TestUnitOfWork.For(db), MonitorServerState.Reads(db, clock ?? SecurityFixture.Clock));
 
     private static WorkspaceService Management(VesselDbContext db, Guid owner) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(db));
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), SecurityFixture.Registry(), TestUnitOfWork.For(db));
 
     private sealed class GatedVerifier(Func<bool>? unitOpen = null, DateTimeOffset? expires = null) : IVenueCredentialVerifier
     {

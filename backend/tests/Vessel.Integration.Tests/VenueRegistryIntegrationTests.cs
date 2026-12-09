@@ -41,7 +41,7 @@ public sealed class VenueRegistryIntegrationTests : VenueRegistryTestsSupport
         await using var db = database.Context(owner);
         var noSync = Other with { Capabilities = Other.Capabilities with { Sync = false } };
         var registry = new VenueRegistry([VenueDescriptor.Manual, HyperliquidPerpetualReader.Descriptor, noSync], [new FixtureReader(), new OtherReader()], [], [], [], [], [], []);
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), registry, TestUnitOfWork.For(db));
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), registry, TestUnitOfWork.For(db));
         var manual = await service.CreateAccountAsync(new(null, "Manual", "manual"), default);
         var refused = await Assert.ThrowsAsync<ProblemException>(() => MonitorTestPaths.RefreshAsync(db, owner, registry, manual.Id));
         Assert.Equal((400, "This account cannot be refreshed."), (refused.StatusCode, refused.Message));
@@ -51,7 +51,7 @@ public sealed class VenueRegistryIntegrationTests : VenueRegistryTestsSupport
         Assert.Equal((400, "This account cannot be refreshed."), (refused.StatusCode, refused.Message));
 
         // Sync is allowed for the venue but its adapter is not registered.
-        var missing = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), Registry(), TestUnitOfWork.For(db));
+        var missing = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), Registry(), TestUnitOfWork.For(db));
         var account = await missing.CreateAccountAsync(new(null, "Second", "other", "0x89abcdef0123456789abcdef0123456789abcdef"), default);
         var unavailable = await Assert.ThrowsAsync<ProblemException>(() => MonitorTestPaths.RefreshAsync(db, owner, Registry(), account.Id));
         Assert.Equal((503, "Venue reader is unavailable."), (unavailable.StatusCode, unavailable.Message));

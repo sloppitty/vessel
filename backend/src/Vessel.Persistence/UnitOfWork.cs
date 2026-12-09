@@ -15,15 +15,15 @@ namespace Vessel.Persistence;
 /// when the caller catches it. Each flow is tracked by an <see cref="AsyncLocal{T}"/> participation, so a stale,
 /// dangling or parallel callback is rejected instead of writing through a finished or shared transaction.
 /// </summary>
-public sealed class UnitOfWork(VesselDbContext db, IEnumerable<IUnitOfWorkParticipant>? participants = null,
-    ILogger<UnitOfWork>? logger = null) : IUnitOfWork
+public sealed class UnitOfWork(VesselDbContext db, IEnumerable<IUnitOfWorkParticipant> participants,
+    ILogger<UnitOfWork> logger) : IUnitOfWork
 {
     public const string PlayConflict = "This Play changed elsewhere. Reload it before saving again.";
     public const string ExecutionConflict = "This Play changed elsewhere. Reload it and check the venue again.";
     /// <summary>Exception data key holding a rollback error that followed, and must not replace, the original failure.</summary>
     public const string RollbackErrorKey = "Vessel.UnitOfWork.RollbackError";
 
-    private readonly IUnitOfWorkParticipant[] participants = participants?.ToArray() ?? [];
+    private readonly IUnitOfWorkParticipant[] participants = participants.ToArray();
     private static readonly AsyncLocal<UnitOfWork?> boundary = new();
     private readonly AsyncLocal<Participation?> current = new();
     private Participation? active;
@@ -132,7 +132,7 @@ public sealed class UnitOfWork(VesselDbContext db, IEnumerable<IUnitOfWorkPartic
             catch (Exception error)
             {
                 unusable = true;
-                logger?.LogError(error, "Disposing a unit-of-work transaction failed.");
+                logger.LogError(error, "Disposing a unit-of-work transaction failed.");
             }
             finally
             {
@@ -148,7 +148,7 @@ public sealed class UnitOfWork(VesselDbContext db, IEnumerable<IUnitOfWorkPartic
     private void Warn(string message)
     {
         // Never log exception text, connection strings or event bodies, or turn logging failure into a retry.
-        try { logger?.LogWarning("{UnitOfWorkNotice}", message); }
+        try { logger.LogWarning("{UnitOfWorkNotice}", message); }
         catch { }
     }
 
@@ -311,7 +311,7 @@ public sealed class UnitOfWork(VesselDbContext db, IEnumerable<IUnitOfWorkPartic
             // The connection state is unknown. Report the original failure and keep the rollback error beside it.
             unusable = true;
             original.Data[RollbackErrorKey] = error;
-            logger?.LogError(error, "Rolling back a failed unit of work failed; the original error is reported.");
+            logger.LogError(error, "Rolling back a failed unit of work failed; the original error is reported.");
         }
         finally
         {

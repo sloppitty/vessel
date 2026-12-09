@@ -103,7 +103,7 @@ public sealed partial class VesselEventGoldenTests
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
         var store = new VesselEventStore(db, capture, new NoOutbox(), Options.Create(new VesselEventSettings()));
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         await work.ExecuteAsync(async () =>
         {
             await store.EnsureMonitoringBaselineAsync(account.Id, default);

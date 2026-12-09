@@ -48,7 +48,7 @@ public sealed class FundingTests : FundingTestsValues
     private static ActivityService Service(ActivityFacts facts)
     {
         var workspace = new MemoryWorkspaceStore(Owner); workspace.Accounts.AddRange(facts.Accounts);
-        return new(new Store(facts), workspace, TimeProvider.System);
+        return TestCollaborators.Activity(new Store(facts), workspace, TimeProvider.System);
     }
     private static async Task<ActivityOperationSummaryDto> Operation(ActivityFacts facts) =>
         Assert.Single((await Service(facts).PageAsync(new(), default)).Operations);

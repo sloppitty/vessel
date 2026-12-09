@@ -19,7 +19,7 @@ public sealed class ReviewCompletionServiceTests
         store = new MemoryPlayStore(owner);
         account = new Account(Guid.NewGuid(), owner, "hyperliquid", "Venue", TradingMode.Real);
         store.Accounts.Add(account);
-        service = new PlayService(store, new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.Saving(store.SaveAsync));
+        service = new PlayService(store, new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.Saving(store.SaveAsync), TestCollaborators.NoPaper);
     }
 
     private Play Cancelled()

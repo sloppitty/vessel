@@ -15,7 +15,7 @@ namespace Vessel.Tests;
 public sealed class AccountManagementPostgresTests
 {
     private static WorkspaceService Service(VesselDbContext db, Guid owner, IPerpetualVenueReader? reader = null) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader ?? new FixtureReader()), TestUnitOfWork.For(db));
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader ?? new FixtureReader()), TestUnitOfWork.For(db));
 
     /// <summary>The owner's account Refresh through the monitor path, as POST /api/accounts/{id}/sync runs it.</summary>
     private static Task<AccountDto> Refresh(VesselDbContext db, Guid owner, Guid id, IPerpetualVenueReader? reader = null) =>
@@ -213,7 +213,7 @@ public sealed class AccountManagementPostgresTests
         // Preload to prove lock acquisition reloads an already tracked stale enabled record.
         Assert.True((await syncing.Accounts.SingleAsync()).IsEnabled);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var store = new WorkspaceStore(changing, TestUnitOfWork.For(changing));
+        var store = new WorkspaceStore(changing, TestUnitOfWork.For(changing), TimeProvider.System);
         var disable = TestUnitOfWork.For(changing).ExecuteAsync(() => store.WithManagementLockAsync(() => store.WithAccountLockAsync(id, async account =>
         {
             account.UpdateSettings("Disabled", null, false); await store.SaveAsync(default); entered.TrySetResult(); await release.Task; return true;
@@ -239,7 +239,7 @@ public sealed class AccountManagementPostgresTests
         Assert.NotNull(await syncing.Accounts.SingleOrDefaultAsync(a => a.Id == id));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var store = new WorkspaceStore(deleting, TestUnitOfWork.For(deleting));
+        var store = new WorkspaceStore(deleting, TestUnitOfWork.For(deleting), TimeProvider.System);
         var deletion = TestUnitOfWork.For(deleting).ExecuteAsync(() => store.WithManagementLockAsync(() => store.WithAccountLockAsync(id, async account =>
         {
             await store.DeleteAccountAsync(account, default); entered.TrySetResult(); await release.Task; return true;

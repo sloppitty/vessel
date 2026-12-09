@@ -95,7 +95,7 @@ public sealed class InstrumentCatalogueApiTests
         store.Accounts.Add(account);
         using var handler = new CatalogueHandler(meta);
         using var venueClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") };
-        var reader = new HyperliquidPerpetualReader(venueClient, TimeProvider.System);
+        var reader = TestCollaborators.Hyperliquid(venueClient, TimeProvider.System);
         await using var factory = new CoreApiFactory(owner, store, reader: reader);
         using var client = factory.AuthorizedClient();
         var response = await client.GetAsync($"/api/accounts/{account.Id}/instruments");
@@ -151,7 +151,7 @@ public sealed class InstrumentCatalogueApiTests
         using var handler = new CatalogueHandler("{\"private-secret\":",
             failure == "http" ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK);
         using var venueClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") };
-        var reader = new HyperliquidPerpetualReader(venueClient, TimeProvider.System);
+        var reader = TestCollaborators.Hyperliquid(venueClient, TimeProvider.System);
         await using var factory = new CoreApiFactory(owner, store, reader: reader);
         using var client = factory.AuthorizedClient();
         var response = await client.GetAsync($"/api/accounts/{account.Id}/instruments");
@@ -185,7 +185,7 @@ public sealed class InstrumentCatalogueApiTests
             await release.Task.WaitAsync(ct);
         });
         using var venueClient = new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") };
-        var reader = new HyperliquidPerpetualReader(venueClient, TimeProvider.System);
+        var reader = TestCollaborators.Hyperliquid(venueClient, TimeProvider.System);
         await using var factory = new CoreApiFactory(owner, store, reader: reader);
         using var client = factory.AuthorizedClient();
         using var caller = new CancellationTokenSource();

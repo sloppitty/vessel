@@ -266,7 +266,7 @@ public sealed class VesselEventFillCaptureBatchingTests
             if (before is not null) participants.Add(before);
             participants.Add(Store);
             if (after is not null) participants.Add(after);
-            Work = new(new UnitOfWork(Db, participants));
+            Work = new(new UnitOfWork(Db, participants, Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance));
         }
         public ValueTask DisposeAsync() => Db.DisposeAsync();
     }

@@ -23,9 +23,9 @@ public sealed partial class MonitorPostgresTests
     {
         var work = TestUnitOfWork.For(db);
         var options = new MonitorOptions();
-        return new(MonitorTestPaths.Store(db, work, options), new WorkspaceStore(db, work), new Importer(),
+        return new(MonitorTestPaths.Store(db, work, options), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
             TestVenues.With(new Reader(), new Orders()), new Credentials(), work, sink ?? new EventSink(), commands,
-            new CoreOwner(owner), options, clock);
+            new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
     }
 
     private static async Task<MonitorAccount?> RowAsync(CoreDatabase database, Guid owner)

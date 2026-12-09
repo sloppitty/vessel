@@ -11,7 +11,7 @@ namespace Vessel.Tests;
 public sealed class SizingExitTimeOrderingUseCasesTests : SizingExitTimeOrderingTestsValues
 {
     private readonly MemorySizingStore store = new();
-    private SizingService Service => new(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None);
+    private SizingService Service => TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None);
 
     /// <summary>
     /// The probe: results that really happened in this order, one hour apart, all found by the same refresh. Before the

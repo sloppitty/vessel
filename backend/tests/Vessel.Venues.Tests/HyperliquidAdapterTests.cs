@@ -27,7 +27,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             "{\"coin\":\"xyz:BTC\"},{\"coin\":\"UNKNOWN\",\"tid\":7}]";
         using var handler = Fixtures(Meta, State, response);
         using var client = Client(handler);
-        var reader = new HyperliquidPerpetualReader(client, new TestClock());
+        var reader = TestCollaborators.Hyperliquid(client, new TestClock());
         var priorCulture = CultureInfo.CurrentCulture;
         PerpetualVenueReadResult result;
         try
@@ -138,7 +138,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = Fixtures(Meta, State, $"[{Fill}]");
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(address!, CancellationToken.None));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(address!, CancellationToken.None));
         Assert.Contains("public address", exception.Message);
         Assert.Empty(handler.Requests);
     }
@@ -328,12 +328,12 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         {
             // Phase 2, item 14b (F-14, Sol round 1): on a default-mode account a malformed wallet body degrades only the
             // wallet, and nothing of it reaches the notice.
-            var degraded = await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+            var degraded = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
             Assert.Null(degraded.Snapshot.StablecoinWallet);
             Assert.DoesNotContain("private-secret", degraded.HistoryNotice);
             return;
         }
-        await Invalid(() => new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+        await Invalid(() => TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
         Assert.Equal(stage + 1, handler.Requests.Count);
     }
 
@@ -392,11 +392,11 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             index == stage ? new HttpResponseMessage(status) { Content = new StringContent("private-secret") }
                 : Json(DefaultResponses()[index])));
         using var client = Client(handler);
-        Func<Task> read = () => new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        Func<Task> read = () => TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
         if (stage >= 4 && status != HttpStatusCode.TooManyRequests)
         {
             // Phase 2, item 14b (F-14): on a default-mode account a wallet failure degrades only the wallet.
-            var degraded = await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+            var degraded = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
             Assert.Null(degraded.Snapshot.StablecoinWallet);
             Assert.DoesNotContain("private-secret", degraded.HistoryNotice);
             return;
@@ -422,7 +422,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             Content = knownLength ? new StringContent(data) : new StreamingContent(new MemoryStream(Encoding.UTF8.GetBytes(data)))
         }));
         using var client = Client(handler);
-        await Invalid(() => new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+        await Invalid(() => TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
     }
 
     [Theory]
@@ -439,7 +439,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         });
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
         Assert.Equal(failure == "timeout" ? "Hyperliquid read timed out." : "Hyperliquid is unavailable. Try again later.",
             exception.Message);
         Assert.Null(exception.InnerException);
@@ -453,7 +453,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = Fixtures(Meta, State, $"[{Fill}]");
         using var client = Client(handler);
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, cancelled.Token));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, cancelled.Token));
         Assert.Equal(cancelled.Token, exception.CancellationToken);
         Assert.Empty(handler.Requests);
     }
@@ -470,7 +470,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         });
         using var client = Client(handler);
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, caller.Token));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, caller.Token));
         Assert.Equal(caller.Token, exception.CancellationToken);
     }
 
@@ -486,7 +486,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         });
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, clock).ReadAsync(Address, CancellationToken.None));
+            TestCollaborators.Hyperliquid(client, clock).ReadAsync(Address, CancellationToken.None));
         Assert.Equal("Hyperliquid read timed out.", exception.Message);
         Assert.Equal(6, handler.Requests.Count);
         Assert.Equal(2, clock.TimerCount); // Account deadline plus independent shared metadata deadline.
@@ -511,7 +511,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             }))
         }));
         using var client = Client(handler);
-        var operation = new HyperliquidPerpetualReader(client, clock).ReadAsync(Address, caller.Token);
+        var operation = TestCollaborators.Hyperliquid(client, clock).ReadAsync(Address, caller.Token);
         if (callerCancels)
         {
             var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
@@ -533,7 +533,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         }));
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
         Assert.Equal("Hyperliquid is unavailable. Try again later.", exception.Message);
         Assert.Null(exception.InnerException);
     }
@@ -559,7 +559,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
     {
         using var handler = Fixtures(meta, state, fills ?? $"[{Fill}]");
         using var client = Client(handler);
-        return await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        return await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
     }
 
     [Fact]

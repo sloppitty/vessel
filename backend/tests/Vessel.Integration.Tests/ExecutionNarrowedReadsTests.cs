@@ -102,7 +102,7 @@ public sealed class ExecutionNarrowedReadsTests
     }
 
     private static PlayExecutionService Service(VesselDbContext db, IPlayExecutionStore store) =>
-        new(new PlayStore(db, TestUnitOfWork.For(db)), store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
+        new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private static IPlayExecutionStore Store(VesselDbContext db, bool narrowed) =>
         narrowed ? new ExecutionStore(db, TestUnitOfWork.For(db)) : new FullReadStore(new ExecutionStore(db, TestUnitOfWork.For(db)));
@@ -391,7 +391,7 @@ public sealed class ExecutionNarrowedReadsTests
     private static DiaryService Diary(VesselDbContext db, bool narrowed)
     {
         var store = new DiaryStore(db, TestUnitOfWork.For(db));
-        return new(new PlayStore(db, TestUnitOfWork.For(db)), narrowed ? store : new FullReadDiaryStore(store),
+        return new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), narrowed ? store : new FullReadDiaryStore(store),
             new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
     }
 
