@@ -119,7 +119,7 @@ removed decision-log tests). No backend or frontend change. Upgrade step: none.
 
 ### #182 Worker-side incremental Activity read-model rebuild
 
-PR: see the pull request on branch `arch/182-worker-activity-rebuild`. The monitor module now runs `ActivityRebuilder`: a sweep
+PR: https://github.com/sloppitty/vessel/pull/190. The monitor module now runs `ActivityRebuilder`: a sweep
 of the active owners at start, every `Vessel:Activity:RebuildInterval` (default 15 s) and early on an `activity.rebuild`
 notification, rebuilding each enabled real account whose part is not current. A rebuild is one repeatable-read transaction
 whose first statement claims the account with `pg_try_advisory_xact_lock` on `vessel.activity-projection:{account}` (never
