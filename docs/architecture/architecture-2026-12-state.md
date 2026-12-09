@@ -176,7 +176,20 @@ generation. Upgrade step: none.
 
 ### #189 Recorded backend fixtures for API contracts
 
-Not started.
+In review: [#183](https://github.com/sloppitty/vessel/pull/183). `ApiContractFixtureTests` (Vessel.Integration.Tests) serves the synthetic golden journal through
+the real API over PostgreSQL on its fixed clock and records `plays-api.json` (list pages, counts, a Closed and an Open
+Play, their executions, history), `activity-api.json` (pages, operation fills), `review-api.json` (document,
+exclusions, a process lane), `overview-summary-api.json` (by portfolio and by account) and `notifications-api.json`
+(head, pages, stream frames, claim, read all, read, preferences) under `frontend/src/test/contracts/`. Each entry keeps
+the request path. They are written and compared through the monitor fixture's mechanism, now shared as
+`ContractFixtures.AssertMatchesAsync` (`VESSEL_UPDATE_CONTRACT_FIXTURES=1` regenerates). Venue marks are fixed and
+every venue HTTP request is refused and counted (asserted zero): without that the host read live Hyperliquid and RISEx
+marks. `api-contract.test.ts` rebuilds the paths that have `api/*` path functions (inline-built routes are not compared), parses each body with the real guards,
+asserts key values and checks that a renamed field is rejected. Verified: the recordings were identical across three
+runs. Backend Release build 0 warnings; Unit 948, UseCases 738 (1 skipped), Venues 1079 (5 live skipped), Api 428,
+Integration 1590 (2 S3 skipped) passed with the throwaway database. Frontend typecheck, lint and build pass; the full
+test run passed 4565 of 4566, and the one failure, `PaperSettings`, passed alone (load flake). Guard strictness is
+unchanged: `notifications.ts` rejects extra keys, the other guards accept them. Upgrade step: none.
 
 ## #176 Business logic out of Persistence; split large classes
 
