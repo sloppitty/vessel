@@ -66,24 +66,12 @@ public sealed class SizingStore(VesselDbContext db, UnitOfWork unitOfWork) : ISi
         if (real.Count == 0) return plays.Select(p => Paper(paper[p.Id])).ToList();
         var ids = real.Select(p => p.Id).ToList();
         var revisions = (await db.PlanRevisions.Where(r => ids.Contains(r.PlayId)).AsNoTracking().ToListAsync(ct)).ToLookup(r => r.PlayId);
-        var links = await db.OrderLinks.Where(l => ids.Contains(l.PlayId) && l.State == OrderLinkState.Linked).AsNoTracking().ToListAsync(ct);
-        var orderIds = links.Select(l => l.ImportedOrderId).Distinct().ToList();
-        var linkedOrders = db.Orders.Where(o => orderIds.Contains(o.Id));
-        // Balanced fills alone cannot prove completeness: a known filled order may have only part (or none) of its executions retained.
-        var known = (await linkedOrders.AsNoTracking().ToListAsync(ct)).ToDictionary(o => o.Id);
-        var fills = (await db.FillsOf(linkedOrders).AsNoTracking().ToListAsync(ct)).ToLookup(OrderKey.Of);
-        IEnumerable<ImportedFill> FillsOf(PlayOrderLink link) => known.TryGetValue(link.ImportedOrderId, out var order) ? fills[OrderKey.Of(order)] : [];
-        var linked = links.ToLookup(l => l.PlayId);
+        // The ledger and the orders known to miss executions: one rule for every reader (PlayLedgerBuilder).
+        var ledgers = PlayLedgerBuilder.Build(ids, await PlayLedgerReader.ReadAsync(db, ids, ct));
         var manual = (await db.ManualExecutions.Where(r => ids.Contains(r.PlayId)).AsNoTracking().ToListAsync(ct)).ToLookup(r => r.PlayId);
-        // Owner-confirmed allocations (Phase 2, item 11): an allocated fill counts only through the Play's own line.
-        var allocations = await AllocatedFills.ForAsync(db, ids, links.SelectMany(FillsOf).Select(f => f.Id).ToList(), ct);
         return plays.Select(p => paper.TryGetValue(p.Id, out var simulated) ? Paper(simulated) :
             manual[p.Id].Any() ? ManualFacts(p, revisions[p.Id].ToList(), manual[p.Id]) :
-            new ClosedPlayFacts(p, revisions[p.Id].ToList(),
-            FillAllocations.Ledger(p.Id, linked[p.Id].SelectMany(l => FillsOf(l).Select(f => (l, f))), allocations).All,
-            linked[p.Id].Where(l => known.TryGetValue(l.ImportedOrderId, out var order) &&
-                ExecutionIntegrity.MissingExecutions(order, FillsOf(l))).Select(l => known[l.ImportedOrderId].ExternalOrderId)
-                .Concat(FillAllocations.Incomplete(p.Id, allocations)).Distinct(StringComparer.Ordinal).ToList())).ToList();
+            new ClosedPlayFacts(p, revisions[p.Id].ToList(), ledgers[p.Id].Ledger.All, ledgers[p.Id].IncompleteOrders)).ToList();
     }
 
     private static ClosedPlayFacts Paper(PaperPlayFacts facts) => new(facts.Play, facts.Revisions, []) { Paper = facts };
