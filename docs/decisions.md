@@ -15,6 +15,22 @@ Add a new decision at the top with the next number. Do not edit an old entry: ad
 "Superseded by" line to it instead. `python3 scripts/check_decision_log.py` checks that every
 paragraph of the former `AGENTS.md` is still here.
 
+## D63 · 2026-12-09 · December 2026 architecture plan authorized
+
+The owner reviewed five architecture reviews (backend layering, data and scalability, venue
+imports, frontend, operations) and authorized implementing their suggestions, with Opus agents
+implementing and reviewing each pull request (in place of the Sol review for this plan) and at
+most two agents at a time. Scope and order are in
+[`architecture-2026-12-state.md`](architecture/architecture-2026-12-state.md): faster database
+tests, an indexed notification run id, required constructor dependencies, `migrate` run only
+on request (a plain `docker compose up` no longer migrates), docs and scripts cleanup,
+worker-side incremental Activity rebuilds, summaries without full-history loads, incremental
+venue refresh, a shared per-venue request budget, a fill dedupe key that excludes the derived
+contract name, Paper venue chosen by capability, event-scoped frontend reloads, recorded API
+fixtures, and moving ledger and event rules from Persistence into Application. Every hard rule
+in `AGENTS.md` still applies. No release, image or deployment is part of this plan, and
+migrations are applied only through tests.
+
 ## D62 · 2026-12-04 · Open registration on a trusted network, without quotas
 
 A new installation stayed unready (`no-operator-wallet`) until the operator ran
