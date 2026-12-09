@@ -1,15 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Vessel.Application.Events;
 using Vessel.Domain.Plays;
 using Vessel.Domain.Workspace;
 
 namespace Vessel.Persistence.Events;
 
-/// <summary>Capture writes before EF accepts their original values, including intermediate saves.</summary>
+/// <summary>
+/// Capture writes before EF accepts their original values, including intermediate saves. It records which changes a unit
+/// saved; <see cref="VesselEventDrafter"/> decides the events they become.
+/// </summary>
 public sealed class VesselEventMutationCapture : SaveChangesInterceptor
 {
     internal List<PlayStatusChange> StatusChanges { get; } = [];
-    internal List<LinkMutation> Links { get; } = [];
+    internal List<OrderLinkChange> Links { get; } = [];
     /// <summary>Orders with added fills, by external identity: a fill carries no order reference.</summary>
     internal HashSet<(Guid AccountId, string ContractId, string ExternalOrderId)> FillOrders { get; } = [];
     /// <summary>Orders of changed links, by internal ID; resolved to their external identity at capture.</summary>
@@ -67,8 +71,4 @@ public sealed class VesselEventMutationCapture : SaveChangesInterceptor
     {
         StatusChanges.Clear(); Links.Clear(); FillOrders.Clear(); LinkOrders.Clear();
     }
-
-    internal sealed record LinkMutation(Guid ChangeId, Guid LinkId, Guid AccountId, Guid PlayId, Guid ImportedOrderId,
-        OrderLinkRole Role, string? EntryId, string? LevelId, string? Previous, string Current,
-        OrderLinkSource Source, DateTimeOffset OccurredAt);
 }
