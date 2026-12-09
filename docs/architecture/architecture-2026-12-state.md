@@ -124,7 +124,7 @@ Not started.
 
 ### #187 Paper venue by capability and exact decimals
 
-PR: PR_URL. `PaperAccountCandidate` carries the account's `VenueId`, and `PaperScheduler` groups the tick's accounts
+PR: https://github.com/sloppitty/vessel/pull/182. `PaperAccountCandidate` carries the account's `VenueId`, and `PaperScheduler` groups the tick's accounts
 by venue: that venue's deadline, `PaperExecution` capability and candle reader, rate-limit deferral, real-monitor
 capacity count and `vessel-venue-budget:{venue}`/`vessel-venue-paper-read:{venue}` keys apply only to its accounts,
 and candle windows are shared only within a venue. A venue in backoff, at capacity or without a paper reader skips its
