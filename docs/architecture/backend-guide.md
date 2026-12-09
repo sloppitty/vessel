@@ -323,7 +323,7 @@ Several requests, API processes and workers can touch the same account at once: 
 | — | Advisory `vessel-evidence:{play}` | Evidence count limit (`EvidenceStore.AddAsync`) |
 | — | Owner retention advisory key (`VesselEventSql.RetentionLock`) | Exclusive for retention floor publication; shared for subscription dispatch and admin receipt retries, before the receipt row lock |
 | — | Advisory `{owner}:notification-run:…`, `notification-subject:…`, `notification-test:…` | The notification hub's own units, before the owner's notification cursor (`NotificationStore.LockAsync`) |
-| — | Advisory `vessel.activity-projection:{account}` | Its own short transaction that writes one account's Activity read model and takes no other lock (`ActivityReadModel`) |
+| — | Advisory `vessel.activity-projection:{account}` | The claim of one account's Activity rebuild: taken without waiting (`pg_try_advisory_xact_lock`) as the first statement of its own repeatable-read transaction, which reads the account's facts, builds and writes its read model, and takes no other lock (`ActivityReadModel.TryRefreshAsync`, issue #182) |
 | — | Advisory `vessel-paper-scheduler` (session) | One paper scheduler pass at a time, on the worker's unpooled connection, which also takes keys 5 and 6 above; its account units run on other connections (`PaperScheduler`) |
 | — | Advisory `{schema}:identity-write` | Directory (identity) writes, in their own directory-pool transaction (`IdentityTransaction`) |
 

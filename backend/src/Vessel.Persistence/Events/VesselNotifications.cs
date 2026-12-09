@@ -18,6 +18,11 @@ public static class VesselNotifications
     public const string Events = "events";
     /// <summary>An accepted Check: wakes the monitor scheduler. No payload; the pending row in <c>monitor_accounts</c> is the request.</summary>
     public const string MonitorWake = "monitor.wake";
+    /// <summary>
+    /// Issue #182: an Activity read served a part that is out of date: wakes the worker's Activity rebuild. No payload; the
+    /// worker finds out-of-date parts itself, and its periodic sweep covers a lost wake.
+    /// </summary>
+    public const string ActivityRebuild = "activity.rebuild";
 
     /// <summary>The SQL expression of a channel name; <c>@channel</c> is the logical name.</summary>
     public const string ChannelSql = "left('vessel.' || @channel || ':' || current_schema(), 63)";

@@ -1174,9 +1174,21 @@ unchanged.
   nothing is out of date (run `activity-rebuild --apply` first, or again, if
   accounts changed in between). It prints account and operation IDs, never
   amounts.
-- `Vessel:Activity:ReadModel` (environment variable
-  `Vessel__Activity__ReadModel`) is `Projection` by default. `Memory` serves
-  Activity pages from the in-memory aggregate as before, for example if
+- Since issue #182 the monitor worker keeps the stored parts current ahead of
+  page loads: it rebuilds an account after its history or positions change,
+  every `Vessel:Activity:RebuildInterval` (Compose: `VESSEL_ACTIVITY_REBUILD_INTERVAL`,
+  default `00:00:15`, 1 second to 10 minutes) and as soon as a page load finds
+  an out-of-date account. A page load that finds an out-of-date account tries
+  to rebuild it once without waiting, so your own changes (a linked order, a
+  new Play) show at once. Only while the worker is building that account, or
+  when its rebuild fails, does the page show its last build with the notice
+  "Activity for this account is being updated …"; reload a moment later. A
+  page load never waits for the worker. An account whose rebuild keeps failing
+  is logged by the worker on every sweep and does not stop the other accounts.
+- `Vessel:Activity:ReadModel` (Compose: `VESSEL_ACTIVITY_READ_MODEL`, passed to
+  the API and the monitor worker) is `Projection` by default; the worker
+  rebuilds only under `Projection`, so keep both on the same value. `Memory`
+  serves Activity pages from the in-memory aggregate as before, for example if
   `activity-verify` reports a difference; the tables are then left as they are.
 - Backups need nothing new: the tables are derived and can always be rebuilt.
   Rolling back: restore the pre-upgrade backup with the previous images; the

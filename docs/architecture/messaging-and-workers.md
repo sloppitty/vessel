@@ -158,6 +158,7 @@ Field-level payloads and the decision history are in the [plan's event contract]
 |---|---|---|---|
 | `vessel.events:<schema>` | `<ownerId> <eventId> <type>` (UUIDs as `D`) | every appended event | every host that runs a subscription |
 | `vessel.monitor.wake:<schema>` | none (empty) | `IMonitorWakeSignal.WakeOnCommitAsync` (accepted Check) | hosts that run the `monitor` module |
+| `vessel.activity.rebuild:<schema>` | none (empty) | an Activity read that served an out-of-date part because another builder held it or its rebuild failed (`ActivityReadModel`, on the read's own transaction; issue #182) | hosts that run the `monitor` module |
 
 `<schema>` is `current_schema()` of the connection, and the whole name is cut to PostgreSQL's 63-character identifier limit. Journals in separate schemas of one database (tests, or two installations) never wake each other. Publisher and listener must therefore use the same connection string. A payload is at most a few hundred bytes, far below PostgreSQL's 8,000-byte limit.
 
@@ -294,7 +295,7 @@ public interface IVesselModule
 }
 ```
 
-Only a host that runs a module calls `AddRunningServices` and listens on its channels: `events` when it runs a subscription, `monitor.wake` when it runs the monitor. `VesselModuleRegistry.From` is the explicit list of compiled-in modules: `MonitorModule` (wake-ups only, no subscription), `NotificationsModule` (subscription `notifications`, filter `#`, the Notification Hub; see [Notification Hub](#notification-hub)) and, only with `Vessel:Messaging:Verification=true`, `VerificationModule` (subscription `verification`, filter `#`, a no-op handler whose receipts are the evidence). There is no plugin discovery. The registry refuses invalid or duplicate module names, the name `api`, duplicate subscription names and a subscription owned by another module.
+Only a host that runs a module calls `AddRunningServices` and listens on its channels: `events` when it runs a subscription, `monitor.wake` and `activity.rebuild` when it runs the monitor. `VesselModuleRegistry.From` is the explicit list of compiled-in modules: `MonitorModule` (wake-ups only, no subscription), `NotificationsModule` (subscription `notifications`, filter `#`, the Notification Hub; see [Notification Hub](#notification-hub)) and, only with `Vessel:Messaging:Verification=true`, `VerificationModule` (subscription `verification`, filter `#`, a no-op handler whose receipts are the evidence). There is no plugin discovery. The registry refuses invalid or duplicate module names, the name `api`, duplicate subscription names and a subscription owned by another module.
 
 ### Add an event subscription
 
@@ -404,6 +405,30 @@ flowchart TB
 
 The plan's `RunAccountMonitor` is the pending request row in `monitor_accounts` (request ID, trigger, `ManualState = pending`), written by an accepted Check. The same transaction stages an empty `pg_notify` on `vessel.monitor.wake`, which PostgreSQL delivers only with the commit. `MonitorWakeListener` reads nothing and only wakes the scheduler; the scheduler pass finds the row, rechecks the owner's status, and claims it under the account lock, so the request ID alone de-duplicates. It never reads a venue. A lost notification costs at most one 30-second tick. (Until this change the notification carried a JSON `MonitorAccountCommand` that a listener validated before the same wake; the scheduler already repeated every check.)
 
+### Activity rebuild (issue #182)
+
+The monitor module also runs `ActivityRebuilder`, which keeps the Activity read model current ahead of reads (see
+[Activity operations](activity-operations.md#december-9-2026-rebuilt-by-the-worker-182) for what is built). It uses the
+scheduler's loop: one sweep at start, one every `Vessel:Activity:RebuildInterval` (default 15 s), and one early, coalesced,
+when `ActivityRebuildWakeup` is signalled by an `activity.rebuild` notification. An API read sends that notification,
+payload-less, when it serves an account whose part is out of date (another builder held it, or the read's own rebuild
+failed); nothing else is needed, because the sweep finds such accounts itself.
+
+1. A sweep pages the active owners (`IJournalOwnerDirectory`), rechecks each one's status and opens an assigned owner scope.
+2. In it, `ActivityReadModel.StaleAsync` lists the enabled real accounts whose part is not current, and
+   `TryRefreshAsync` rebuilds each one under its claim (transaction advisory lock `vessel.activity-projection:{account}`,
+   taken without waiting). An account another replica, the API or `activity-rebuild` holds is skipped until the next sweep.
+3. An account whose build fails is logged with its ID and the exception type and left to the next sweep; the owner's
+   other accounts are still rebuilt. A transient database error (an outage) fails the whole owner instead, which is
+   logged and does not stop later owners.
+4. Progress (`WorkerProgress`, name `activity`) advances after each owner swept, also when some of its accounts failed,
+   and after a sweep that found no active owner. A sweep in which every owner hit an outage is not progress, so a worker
+   cut off from PostgreSQL still exits for a restart. The watchdog watches it with `StaleExitAfter` whenever the monitor module runs with `Vessel:Activity:ReadModel`
+   `Projection`.
+
+With `Vessel:Activity:ReadModel=Memory` the loop does nothing. Replicas need no coordination beyond the claim; the
+rebuild writes only the read model's own tables, never imported facts or events.
+
 ### Maintenance
 
 `SubscriptionMaintenanceService` runs in every worker host, never in the API: catch-up for each subscription the host runs, every `min(CatchUpInterval)` of those subscriptions (1 hour when it runs none), and retention for all event-cursor owners (suspended included) hourly. Catch-up scans owners in keyset pages of 100 and dispatches only Active owners; skipped owners do not stall paging, and it wraps at the end. Both are replica-safe: receipts are claimed with row locks and `SKIP LOCKED`, low-water marks under the subscription row lock, floor decisions under the owner's retention advisory lock. Failures log the exception type and subscription name only.
@@ -419,7 +444,7 @@ The plan's `RunAccountMonitor` is the pending request row in `monitor_accounts` 
 
 The health check only marks a container unhealthy, and Compose never restarts an unhealthy container. So each worker also runs `WorkerWatchdog`: when one of its modules has made no progress for its limit, it logs `The {module} loop made no progress for … Stopping the worker with exit code 3 …` at Critical, stops the host and the process exits with code 3, so `restart: unless-stopped` starts a new one. A shutdown that does not finish within the host's shutdown timeout (30 s) plus 10 s ends the process with a fail-fast exit, also non-zero.
 
-- **Progress** is the moment a module writes its heartbeat (`WorkerProgress`): the monitor scheduler after a productive pass, the notifications maintenance after a productive catch-up pass, the paper scheduler after a tick. The paper scheduler also counts each finished candle read inside a tick, failed or not, because one tick reads one window after another. Before the first heartbeat, time counts from the watchdog's start, which comes after every other hosted service has started. Modules without a heartbeat (`verification`) are not watched.
+- **Progress** is the moment a module writes its heartbeat (`WorkerProgress`): the monitor scheduler after a productive pass, the monitor module's Activity rebuild after each owner it swept (watched as `activity`, issue #182), the notifications maintenance after a productive catch-up pass, the paper scheduler after a tick. The paper scheduler also counts each finished candle read inside a tick, failed or not, because one tick reads one window after another. Before the first heartbeat, time counts from the watchdog's start, which comes after every other hosted service has started. Modules without a heartbeat (`verification`) are not watched.
 - **Limit**: `Vessel:Worker:StaleExitAfter` (default `00:10:00`, 2 minutes to 2 hours), never less than the module's own heartbeat timeout, so the container is reported unhealthy first. The watchdog checks every 30 seconds, so the exit comes between the limit and the limit plus 30 seconds.
 - **Why 10 minutes.** A module's normal gap is 30 seconds: the monitor scheduler tick (`MonitorOptions.SchedulerTick`), the catch-up interval (`EventSubscriptionLimits.CatchUpInterval`) and the paper tick (`Vessel:Paper:SchedulerTickSeconds`). The longest legitimate wait inside one step is 20 seconds: a venue read at its whole-read deadline (`BoundedJsonHttp.Deadline`, the same as the venue `HttpClient` timeout). Monitor claims never wait on the paper worker's candle read, which counts as one used venue slot (`vessel-venue-paper-read:{venue}`). The other waits do not block a loop: a venue at its machine-wide capacity or behind a venue deadline (at most 1 hour) is skipped for the tick, not waited for; monitor runs, backfill pages (five reads of 20 seconds) and funding reads run on leases outside the scheduler tick, which never awaits them; venue reads never run inside a transaction or lock (Refresh and Check read under a lease, credential verification outside the lock), so a database lock is held only by a short unit; the paper worker's per-Play cadence (60 minutes by default) only decides which Plays are due, and its tick still writes a heartbeat every 30 seconds. 10 minutes is 20 normal gaps and 30 back-to-back 20-second waits. The longest configurable heartbeat timeout is 10 minutes for monitor and notifications and 15 minutes for paper; the limit follows it when it is longer.
 - **Outages.** A module's heartbeat also stops when every owner's work fails, for example while PostgreSQL is unreachable. The worker then exits after the limit and restarts; at start it reads the schema, fails while the database is away, exits with code 1 and is restarted by Compose with its growing delay until the database returns. A lost listening connection does not stop the heartbeat: the listener reconnects on its own (see [Without a broker](#without-a-broker-issue-99)).
@@ -789,6 +814,13 @@ The owner Refresh reads settled funding in resumable windows (Phase 2, item 9a),
 | `Recheck` | `1.00:00:00` | 0 to `Lookback` | Stored coverage read again before its end, for late settlements, with the reads left after the uncovered spans |
 | `TimeBudget` | `00:00:20` | 1–60 seconds | All of a Refresh's or scheduled read's funding windows together |
 | `Interval` | `06:00:00` | 1 hour–7 days, at most `Lookback` | Slow schedule: how long after a scheduled funding read the next is due (item 9c) |
+
+### `Vessel:Activity` (worker: `ActivityRebuildOptions`)
+
+| Setting | Default | Allowed | Meaning |
+|---|---|---|---|
+| `ReadModel` | `Projection` | `Projection`, `Memory` | Activity pages from the read model or the in-memory aggregate (API); the worker rebuilds only under `Projection`. Set it the same on the API and the monitor worker |
+| `RebuildInterval` | `00:00:15` | 1 second–10 minutes | Period of the monitor worker's Activity rebuild sweep (issue #182); a read that serves an out-of-date account wakes it early. Compose: `VESSEL_ACTIVITY_REBUILD_INTERVAL` (worker) and `VESSEL_ACTIVITY_READ_MODEL` (API and worker) |
 
 ### `Vessel:Worker` (`WorkerSettings`)
 

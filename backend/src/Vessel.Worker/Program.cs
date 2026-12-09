@@ -173,6 +173,11 @@ public static class WorkerModules
                 services.AddSingleton<MonitorWakeup>();
                 services.AddSingleton<IMonitorWakeup>(sp => sp.GetRequiredService<MonitorWakeup>());
                 services.AddHostedService<MonitorScheduler>();
+                // Issue #182: the monitor imports the history that moves Activity revisions, so it also rebuilds the read model.
+                services.AddSingleton(ActivityRebuildOptions.From(configuration));
+                services.AddSingleton<ActivityRebuildWakeup>();
+                services.AddSingleton<Vessel.Application.Activity.IActivityRebuildWakeup>(sp => sp.GetRequiredService<ActivityRebuildWakeup>());
+                services.AddHostedService<ActivityRebuilder>();
                 break;
             case NotificationsModule.ModuleName:
                 services.AddVesselNotifications(configuration);
