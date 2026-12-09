@@ -274,11 +274,7 @@ public sealed partial class MonitorEndToEndTests
             ["coverage"] = JsonNode.Parse(coverage.GetRawText()),
             ["coverageUnsupported"] = JsonNode.Parse(coverageUnsupported.GetRawText()),
         };
-        var actual = ContractFixtures.Normalize(document.ToJsonString(new JsonSerializerOptions
-            { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })) + "\n";
-        var path = ContractFixtures.Path("monitor-api.json");
-        if (Environment.GetEnvironmentVariable("VESSEL_UPDATE_CONTRACT_FIXTURES") == "1") await File.WriteAllTextAsync(path, actual);
-        Assert.Equal(await File.ReadAllTextAsync(path), actual);
+        await ContractFixtures.AssertMatchesAsync("monitor-api.json", document);
     }
 
     private static void AssertFill(VesselEvent message, Guid play, string role, string quantity,

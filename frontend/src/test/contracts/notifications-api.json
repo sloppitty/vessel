@@ -1,0 +1,213 @@
+{
+  "head": {
+    "path": "/api/notifications/head",
+    "body": {
+      "nextCursor": "00000000000040008000000000000000.0.1",
+      "unreadCount": 1,
+      "enabled": true,
+      "workerOnline": true,
+      "heartbeatAtUtc": null
+    }
+  },
+  "unreadPage": {
+    "path": "/api/notifications?tab=unread&page=1&pageSize=25",
+    "body": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "kind": "test",
+          "category": "test",
+          "severity": "info",
+          "content": {
+            "title": "Test notification",
+            "summary": "In-app notifications are working.",
+            "lines": [],
+            "late": false,
+            "links": [],
+            "subject": {
+              "accountId": null,
+              "accountName": null,
+              "venueId": null,
+              "playId": null,
+              "playTitle": null,
+              "instrument": null
+            }
+          },
+          "occurredAt": "2026-10-14T03:20:41.1234567+00:00",
+          "detectedAt": "2026-10-14T03:20:41.1234567+00:00",
+          "createdAt": "2026-10-14T03:20:41.1234567+00:00",
+          "state": "unread",
+          "readAt": null
+        }
+      ],
+      "page": 1,
+      "pageSize": 25,
+      "total": 1,
+      "unreadTotal": 1,
+      "allTotal": 1
+    }
+  },
+  "streamStatus": {
+    "state": "ready",
+    "nextCursor": "00000000000040008000000000000000.0.0",
+    "unreadCount": 1,
+    "enabled": true
+  },
+  "streamNotification": {
+    "cursor": "00000000000040008000000000000000.0.1",
+    "unreadCount": 1,
+    "enabled": true,
+    "notification": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "test",
+      "category": "test",
+      "severity": "info",
+      "content": {
+        "title": "Test notification",
+        "summary": "In-app notifications are working.",
+        "lines": [],
+        "late": false,
+        "links": [],
+        "subject": {
+          "accountId": null,
+          "accountName": null,
+          "venueId": null,
+          "playId": null,
+          "playTitle": null,
+          "instrument": null
+        }
+      },
+      "occurredAt": "2026-10-14T03:20:41.1234567+00:00",
+      "detectedAt": "2026-10-14T03:20:41.1234567+00:00",
+      "createdAt": "2026-10-14T03:20:41.1234567+00:00",
+      "state": "unread",
+      "readAt": null
+    }
+  },
+  "claim": {
+    "path": "/api/notifications/claim",
+    "body": {
+      "popups": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "kind": "test",
+          "category": "test",
+          "severity": "info",
+          "content": {
+            "title": "Test notification",
+            "summary": "In-app notifications are working.",
+            "lines": [],
+            "late": false,
+            "links": [],
+            "subject": {
+              "accountId": null,
+              "accountName": null,
+              "venueId": null,
+              "playId": null,
+              "playTitle": null,
+              "instrument": null
+            }
+          },
+          "occurredAt": "2026-10-14T03:20:41.1234567+00:00",
+          "detectedAt": "2026-10-14T03:20:41.1234567+00:00",
+          "createdAt": "2026-10-14T03:20:41.1234567+00:00",
+          "state": "unread",
+          "readAt": null
+        }
+      ],
+      "more": 0
+    }
+  },
+  "read": {
+    "path": "/api/notifications/00000000-0000-4000-8000-000000000001/read",
+    "body": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "test",
+      "category": "test",
+      "severity": "info",
+      "content": {
+        "title": "Test notification",
+        "summary": "In-app notifications are working.",
+        "lines": [],
+        "late": false,
+        "links": [],
+        "subject": {
+          "accountId": null,
+          "accountName": null,
+          "venueId": null,
+          "playId": null,
+          "playTitle": null,
+          "instrument": null
+        }
+      },
+      "occurredAt": "2026-10-14T03:20:41.1234567+00:00",
+      "detectedAt": "2026-10-14T03:20:41.1234567+00:00",
+      "createdAt": "2026-10-14T03:20:41.1234567+00:00",
+      "state": "read",
+      "readAt": "2026-10-14T03:20:41.1234567+00:00"
+    }
+  },
+  "allPage": {
+    "path": "/api/notifications?tab=all&page=1&pageSize=25",
+    "body": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "kind": "test",
+          "category": "test",
+          "severity": "info",
+          "content": {
+            "title": "Test notification",
+            "summary": "In-app notifications are working.",
+            "lines": [],
+            "late": false,
+            "links": [],
+            "subject": {
+              "accountId": null,
+              "accountName": null,
+              "venueId": null,
+              "playId": null,
+              "playTitle": null,
+              "instrument": null
+            }
+          },
+          "occurredAt": "2026-10-14T03:20:41.1234567+00:00",
+          "detectedAt": "2026-10-14T03:20:41.1234567+00:00",
+          "createdAt": "2026-10-14T03:20:41.1234567+00:00",
+          "state": "read",
+          "readAt": "2026-10-14T03:20:41.1234567+00:00"
+        }
+      ],
+      "page": 1,
+      "pageSize": 25,
+      "total": 1,
+      "unreadTotal": 0,
+      "allTotal": 1
+    }
+  },
+  "preferences": {
+    "path": "/api/notifications/preferences",
+    "body": {
+      "enabled": true,
+      "minimumSeverity": "info",
+      "categories": [
+        "executions",
+        "links",
+        "discrepancies",
+        "monitor",
+        "credentials"
+      ],
+      "revision": 0,
+      "workerOnline": true,
+      "heartbeatAtUtc": null,
+      "subscriptionStatus": "active",
+      "failedDeliveries": 0
+    }
+  },
+  "readAll": {
+    "path": "/api/notifications/read",
+    "body": {
+      "read": 1
+    }
+  }
+}

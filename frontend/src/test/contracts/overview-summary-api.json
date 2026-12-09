@@ -1,0 +1,392 @@
+{
+  "byPortfolio": {
+    "path": "/api/overview/summary?groupBy=portfolio&period=30&scope=all",
+    "body": {
+      "groupBy": "portfolio",
+      "period": "30",
+      "scope": "all",
+      "asOfUtc": "2026-11-10T12:00:00+00:00",
+      "fromUtc": "2026-10-11T12:00:00+00:00",
+      "totals": {
+        "accountCount": 2,
+        "balance": {
+          "amountUsd": "1500",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "available": {
+          "amountUsd": "1000",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "openPositionCount": 3,
+        "unrealizedPnl": {
+          "amountUsd": "197.8",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "realizedResult": {
+          "amountUsd": "7.81",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 8,
+            "excludedOperationCount": 2,
+            "reasons": [
+              {
+                "reason": "Closed operation net result or exit time unavailable.",
+                "count": 1
+              },
+              {
+                "reason": "Operations left out: executions missing. A filled order's retained executions fall short of its size.",
+                "count": 1
+              }
+            ]
+          }
+        },
+        "importedFillCount": 24,
+        "paperExecutionCount": 0,
+        "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+      },
+      "rows": [
+        {
+          "id": "portfolio:00000000-0000-4000-8000-000000000001",
+          "name": "Swing",
+          "icon": "folder",
+          "venueId": null,
+          "totals": {
+            "accountCount": 1,
+            "balance": {
+              "amountUsd": "1000",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "available": {
+              "amountUsd": "600",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "openPositionCount": 2,
+            "unrealizedPnl": {
+              "amountUsd": "198",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "realizedResult": {
+              "amountUsd": "11.1",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 5,
+                "excludedOperationCount": 2,
+                "reasons": [
+                  {
+                    "reason": "Closed operation net result or exit time unavailable.",
+                    "count": 1
+                  },
+                  {
+                    "reason": "Operations left out: executions missing. A filled order's retained executions fall short of its size.",
+                    "count": 1
+                  }
+                ]
+              }
+            },
+            "importedFillCount": 18,
+            "paperExecutionCount": 0,
+            "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+          },
+          "shareOfBalance": {
+            "numerator": "1000",
+            "denominator": "1500"
+          }
+        },
+        {
+          "id": "unassigned",
+          "name": "Unassigned",
+          "icon": "folder",
+          "venueId": null,
+          "totals": {
+            "accountCount": 1,
+            "balance": {
+              "amountUsd": "500",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "available": {
+              "amountUsd": "400",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "openPositionCount": 1,
+            "unrealizedPnl": {
+              "amountUsd": "-0.2",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "realizedResult": {
+              "amountUsd": "-3.29",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 3,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "importedFillCount": 6,
+            "paperExecutionCount": 0,
+            "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+          },
+          "shareOfBalance": {
+            "numerator": "500",
+            "denominator": "1500"
+          }
+        }
+      ],
+      "totalGroupCount": 2,
+      "omittedGroupCount": 0,
+      "scopeNote": "Enabled owner accounts only, including Unassigned. Nominal USD, no FX/depeg valuation. Stablecoin fees and amounts count at nominal 1:1 (USDC, USDG, USDT, USDT0, USDE/USDe, USDH); no FX or depeg valuation. Venues with different quote stablecoins are pooled nominally. Balance and availability use the workspace's reported ledgers, never inferred funds. Positions and unrealized P&L use latest retained snapshots, not live prices, as of the oldest included refresh; an incomplete position read leaves them unknown. Realized result uses closed retained position operations and actual exit times, not Plays; incomplete boundaries, unknown net results and operations with known missing executions are excluded. No closed result is unknown, not zero. Retained imports do not prove complete history. Listed stablecoin gross fees are deducted once; separate funding is not added and reported funding inclusion is unverified. Shares are exact ratios of known balance subtotals, not claims of complete valuation. At most 200 groups; totals include omitted groups.",
+      "tradingMode": "real"
+    }
+  },
+  "byAccount": {
+    "path": "/api/overview/summary?groupBy=account&period=all&scope=all",
+    "body": {
+      "groupBy": "account",
+      "period": "all",
+      "scope": "all",
+      "asOfUtc": "2026-11-10T12:00:00+00:00",
+      "fromUtc": null,
+      "totals": {
+        "accountCount": 2,
+        "balance": {
+          "amountUsd": "1500",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "available": {
+          "amountUsd": "1000",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "openPositionCount": 3,
+        "unrealizedPnl": {
+          "amountUsd": "197.8",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 0,
+            "excludedOperationCount": 0,
+            "reasons": []
+          }
+        },
+        "realizedResult": {
+          "amountUsd": "7.81",
+          "coverage": {
+            "contributingAccountCount": 2,
+            "totalAccountCount": 2,
+            "contributingOperationCount": 8,
+            "excludedOperationCount": 2,
+            "reasons": [
+              {
+                "reason": "Closed operation net result or exit time unavailable.",
+                "count": 1
+              },
+              {
+                "reason": "Operations left out: executions missing. A filled order's retained executions fall short of its size.",
+                "count": 1
+              }
+            ]
+          }
+        },
+        "importedFillCount": 24,
+        "paperExecutionCount": 0,
+        "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+      },
+      "rows": [
+        {
+          "id": "account:00000000-0000-4000-8000-000000000002",
+          "name": "Gross",
+          "icon": null,
+          "venueId": "hyperliquid",
+          "totals": {
+            "accountCount": 1,
+            "balance": {
+              "amountUsd": "1000",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "available": {
+              "amountUsd": "600",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "openPositionCount": 2,
+            "unrealizedPnl": {
+              "amountUsd": "198",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "realizedResult": {
+              "amountUsd": "11.1",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 5,
+                "excludedOperationCount": 2,
+                "reasons": [
+                  {
+                    "reason": "Closed operation net result or exit time unavailable.",
+                    "count": 1
+                  },
+                  {
+                    "reason": "Operations left out: executions missing. A filled order's retained executions fall short of its size.",
+                    "count": 1
+                  }
+                ]
+              }
+            },
+            "importedFillCount": 18,
+            "paperExecutionCount": 0,
+            "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+          },
+          "shareOfBalance": {
+            "numerator": "1000",
+            "denominator": "1500"
+          }
+        },
+        {
+          "id": "account:00000000-0000-4000-8000-000000000003",
+          "name": "Net",
+          "icon": null,
+          "venueId": "risex",
+          "totals": {
+            "accountCount": 1,
+            "balance": {
+              "amountUsd": "500",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "available": {
+              "amountUsd": "400",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "openPositionCount": 1,
+            "unrealizedPnl": {
+              "amountUsd": "-0.2",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 0,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "realizedResult": {
+              "amountUsd": "-3.29",
+              "coverage": {
+                "contributingAccountCount": 1,
+                "totalAccountCount": 1,
+                "contributingOperationCount": 3,
+                "excludedOperationCount": 0,
+                "reasons": []
+              }
+            },
+            "importedFillCount": 6,
+            "paperExecutionCount": 0,
+            "unrealizedPnlAsOfUtc": "2026-11-10T12:00:00+00:00"
+          },
+          "shareOfBalance": {
+            "numerator": "500",
+            "denominator": "1500"
+          }
+        }
+      ],
+      "totalGroupCount": 2,
+      "omittedGroupCount": 0,
+      "scopeNote": "Enabled owner accounts only, including Unassigned. Nominal USD, no FX/depeg valuation. Stablecoin fees and amounts count at nominal 1:1 (USDC, USDG, USDT, USDT0, USDE/USDe, USDH); no FX or depeg valuation. Venues with different quote stablecoins are pooled nominally. Balance and availability use the workspace's reported ledgers, never inferred funds. Positions and unrealized P&L use latest retained snapshots, not live prices, as of the oldest included refresh; an incomplete position read leaves them unknown. Realized result uses closed retained position operations and actual exit times, not Plays; incomplete boundaries, unknown net results and operations with known missing executions are excluded. No closed result is unknown, not zero. Retained imports do not prove complete history. Listed stablecoin gross fees are deducted once; separate funding is not added and reported funding inclusion is unverified. Shares are exact ratios of known balance subtotals, not claims of complete valuation. At most 200 groups; totals include omitted groups.",
+      "tradingMode": "real"
+    }
+  }
+}

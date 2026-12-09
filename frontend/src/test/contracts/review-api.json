@@ -1,0 +1,919 @@
+{
+  "document": {
+    "path": "/api/review?period=all&portfolio=all",
+    "body": {
+      "asOfUtc": "2026-11-10T12:00:00+00:00",
+      "fromUtc": "2026-10-26T12:00:00+00:00",
+      "period": "all",
+      "currency": "USD",
+      "options": {
+        "portfolios": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Swing"
+          }
+        ],
+        "accounts": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Gross",
+            "portfolioId": "00000000-0000-4000-8000-000000000001",
+            "venueId": "hyperliquid",
+            "lastSyncedAtUtc": null,
+            "syncStatus": "not-synced",
+            "historyNotice": null
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "name": "Net",
+            "portfolioId": null,
+            "venueId": "risex",
+            "lastSyncedAtUtc": null,
+            "syncStatus": "not-synced",
+            "historyNotice": null
+          }
+        ],
+        "instruments": [
+          "BTC",
+          "ETH"
+        ]
+      },
+      "periods": [
+        {
+          "id": "day",
+          "count": 0,
+          "net": null,
+          "positions": 0
+        },
+        {
+          "id": "week",
+          "count": 2,
+          "net": "-10.4",
+          "positions": 0
+        },
+        {
+          "id": "month",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        },
+        {
+          "id": "year",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        },
+        {
+          "id": "all",
+          "count": 6,
+          "net": "0.9",
+          "positions": 0
+        }
+      ],
+      "metrics": {
+        "count": 6,
+        "wins": 2,
+        "losses": 3,
+        "scratches": 1,
+        "net": "0.9",
+        "batting": "0.4",
+        "averageGain": "6.3",
+        "averageLoss": "3.1333333333333333333333333333",
+        "payoff": "2.0106382978723404255319148936",
+        "profitFactor": "1.0620689655172413793103448276",
+        "averageWin": "7.7",
+        "averageLossUsd": "4.8333333333333333333333333333",
+        "expectancy": "0.15",
+        "averageR": "0.1066666666666666666666666667",
+        "riskCount": 6,
+        "reviewed": 0,
+        "drawdown": "10.4",
+        "maxWins": 2,
+        "maxLosses": 2,
+        "signDiffers": 0,
+        "localUnknown": 0,
+        "feeOnlyLosses": 1,
+        "unknownGrossLosses": 0,
+        "positions": 0
+      },
+      "series": [
+        {
+          "atUtc": "2026-10-26T00:00:00+00:00",
+          "net": "-4.1",
+          "cumulative": "-4.1",
+          "drawdown": "-4.1",
+          "count": 1
+        },
+        {
+          "atUtc": "2026-10-27T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "-4.1",
+          "drawdown": "-4.1",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-10-28T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "-4.1",
+          "drawdown": "-4.1",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-10-29T00:00:00+00:00",
+          "net": "9.8",
+          "cumulative": "5.7",
+          "drawdown": "0",
+          "count": 1
+        },
+        {
+          "atUtc": "2026-10-30T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "5.7",
+          "drawdown": "0",
+          "count": 1
+        },
+        {
+          "atUtc": "2026-10-31T00:00:00+00:00",
+          "net": "5.6",
+          "cumulative": "11.3",
+          "drawdown": "0",
+          "count": 1
+        },
+        {
+          "atUtc": "2026-11-01T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "11.3",
+          "drawdown": "0",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-02T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "11.3",
+          "drawdown": "0",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-03T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "11.3",
+          "drawdown": "0",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-04T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "11.3",
+          "drawdown": "0",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-05T00:00:00+00:00",
+          "net": "-10.4",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 2
+        },
+        {
+          "atUtc": "2026-11-06T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-07T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-08T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-09T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 0
+        },
+        {
+          "atUtc": "2026-11-10T00:00:00+00:00",
+          "net": "0",
+          "cumulative": "0.9",
+          "drawdown": "-10.4",
+          "count": 0
+        }
+      ],
+      "bucketDays": 1,
+      "groups": {
+        "portfolios": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "name": "Swing",
+            "detail": "1 account",
+            "metrics": {
+              "count": 5,
+              "wins": 2,
+              "losses": 2,
+              "scratches": 1,
+              "net": "11.1",
+              "batting": "0.5",
+              "averageGain": "6.3",
+              "averageLoss": "2.15",
+              "payoff": "2.9302325581395348837209302326",
+              "profitFactor": "3.5813953488372093023255813953",
+              "averageWin": "7.7",
+              "averageLossUsd": "2.15",
+              "expectancy": "2.22",
+              "averageR": "0.332",
+              "riskCount": 5,
+              "reviewed": 0,
+              "drawdown": "4.1",
+              "maxWins": 2,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 1,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          },
+          {
+            "id": "unassigned",
+            "name": "Unassigned",
+            "detail": "1 account",
+            "metrics": {
+              "count": 1,
+              "wins": 0,
+              "losses": 1,
+              "scratches": 0,
+              "net": "-10.2",
+              "batting": "0",
+              "averageGain": null,
+              "averageLoss": "5.1",
+              "payoff": null,
+              "profitFactor": "0",
+              "averageWin": null,
+              "averageLossUsd": "10.2",
+              "expectancy": "-10.2",
+              "averageR": "-1.02",
+              "riskCount": 1,
+              "reviewed": 0,
+              "drawdown": "10.2",
+              "maxWins": 0,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 0,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          }
+        ],
+        "accounts": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "name": "Gross",
+            "detail": "hyperliquid",
+            "metrics": {
+              "count": 5,
+              "wins": 2,
+              "losses": 2,
+              "scratches": 1,
+              "net": "11.1",
+              "batting": "0.5",
+              "averageGain": "6.3",
+              "averageLoss": "2.15",
+              "payoff": "2.9302325581395348837209302326",
+              "profitFactor": "3.5813953488372093023255813953",
+              "averageWin": "7.7",
+              "averageLossUsd": "2.15",
+              "expectancy": "2.22",
+              "averageR": "0.332",
+              "riskCount": 5,
+              "reviewed": 0,
+              "drawdown": "4.1",
+              "maxWins": 2,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 1,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000003",
+            "name": "Net",
+            "detail": "risex",
+            "metrics": {
+              "count": 1,
+              "wins": 0,
+              "losses": 1,
+              "scratches": 0,
+              "net": "-10.2",
+              "batting": "0",
+              "averageGain": null,
+              "averageLoss": "5.1",
+              "payoff": null,
+              "profitFactor": "0",
+              "averageWin": null,
+              "averageLossUsd": "10.2",
+              "expectancy": "-10.2",
+              "averageR": "-1.02",
+              "riskCount": 1,
+              "reviewed": 0,
+              "drawdown": "10.2",
+              "maxWins": 0,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 0,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          }
+        ],
+        "assets": [
+          {
+            "id": "BTC",
+            "name": "BTC",
+            "detail": "hyperliquid",
+            "metrics": {
+              "count": 4,
+              "wins": 2,
+              "losses": 1,
+              "scratches": 1,
+              "net": "15.2",
+              "batting": "0.6666666666666666666666666667",
+              "averageGain": "6.3",
+              "averageLoss": "0.2",
+              "payoff": "31.5",
+              "profitFactor": "77",
+              "averageWin": "7.7",
+              "averageLossUsd": "0.2",
+              "expectancy": "3.8",
+              "averageR": "0.62",
+              "riskCount": 4,
+              "reviewed": 0,
+              "drawdown": "0.2",
+              "maxWins": 2,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 1,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          },
+          {
+            "id": "ETH",
+            "name": "ETH",
+            "detail": "hyperliquid, risex",
+            "metrics": {
+              "count": 2,
+              "wins": 0,
+              "losses": 2,
+              "scratches": 0,
+              "net": "-14.3",
+              "batting": "0",
+              "averageGain": null,
+              "averageLoss": "4.6",
+              "payoff": null,
+              "profitFactor": "0",
+              "averageWin": null,
+              "averageLossUsd": "7.15",
+              "expectancy": "-7.15",
+              "averageR": "-0.92",
+              "riskCount": 2,
+              "reviewed": 0,
+              "drawdown": "14.3",
+              "maxWins": 0,
+              "maxLosses": 2,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 0,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          }
+        ],
+        "origins": [
+          {
+            "id": "planned",
+            "name": "Planned",
+            "detail": "6 scored",
+            "metrics": {
+              "count": 6,
+              "wins": 2,
+              "losses": 3,
+              "scratches": 1,
+              "net": "0.9",
+              "batting": "0.4",
+              "averageGain": "6.3",
+              "averageLoss": "3.1333333333333333333333333333",
+              "payoff": "2.0106382978723404255319148936",
+              "profitFactor": "1.0620689655172413793103448276",
+              "averageWin": "7.7",
+              "averageLossUsd": "4.8333333333333333333333333333",
+              "expectancy": "0.15",
+              "averageR": "0.1066666666666666666666666667",
+              "riskCount": 6,
+              "reviewed": 0,
+              "drawdown": "10.4",
+              "maxWins": 2,
+              "maxLosses": 2,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 1,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          }
+        ],
+        "directions": [
+          {
+            "id": "long",
+            "name": "Long",
+            "detail": "5 scored",
+            "metrics": {
+              "count": 5,
+              "wins": 2,
+              "losses": 2,
+              "scratches": 1,
+              "net": "5",
+              "batting": "0.5",
+              "averageGain": "6.3",
+              "averageLoss": "2.65",
+              "payoff": "2.3773584905660377358490566038",
+              "profitFactor": "1.4807692307692307692307692308",
+              "averageWin": "7.7",
+              "averageLossUsd": "5.2",
+              "expectancy": "1",
+              "averageR": "0.292",
+              "riskCount": 5,
+              "reviewed": 0,
+              "drawdown": "10.4",
+              "maxWins": 2,
+              "maxLosses": 2,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 1,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          },
+          {
+            "id": "short",
+            "name": "Short",
+            "detail": "1 scored",
+            "metrics": {
+              "count": 1,
+              "wins": 0,
+              "losses": 1,
+              "scratches": 0,
+              "net": "-4.1",
+              "batting": "0",
+              "averageGain": null,
+              "averageLoss": "4.1",
+              "payoff": null,
+              "profitFactor": "0",
+              "averageWin": null,
+              "averageLossUsd": "4.1",
+              "expectancy": "-4.1",
+              "averageR": "-0.82",
+              "riskCount": 1,
+              "reviewed": 0,
+              "drawdown": "4.1",
+              "maxWins": 0,
+              "maxLosses": 1,
+              "signDiffers": 0,
+              "localUnknown": 0,
+              "feeOnlyLosses": 0,
+              "unknownGrossLosses": 0,
+              "positions": 0
+            }
+          }
+        ]
+      },
+      "coverage": {
+        "closedCandidates": 7,
+        "incompleteFees": 0,
+        "incompleteExecutions": 1,
+        "openPlays": 1,
+        "unassignedFills": 9,
+        "firstFillAtUtc": "2026-10-25T12:00:00+00:00",
+        "notice": "Saved closed Plays only, from linked imported executions or explicit owner-entered manual facts. Manual facts are estimates, not venue balance reconciliation or imported Activity. Retrospective Plays have no contemporaneous plan or initial-risk R and are excluded from the sizing ladder. Return percent is net/executed entry notional, not return on margin. Unassigned imported fills are not Plays. Retained venue history can be incomplete; All is not lifetime history. Results are nominal USD and include reported execution fees once. Stablecoin fees and amounts count at nominal 1:1 (USDC, USDG, USDT, USDT0, USDE/USDe, USDH); no FX or depeg valuation. Venues with different quote stablecoins are pooled nominally. Separate funding cashflows are not added; whether RISEx reported realized P&L includes funding remains unverified. Balanced retained fills are not proof of full venue history. Accounts use current portfolio membership; disabled accounts are excluded. Open-play counts are current, not a historical cohort. Unresolved Plays, declared by the owner because their executions cannot settle them, have no result and are excluded. Cancelled Plays had no fill, so they have no result and are listed with the exclusions.",
+        "unresolved": 0,
+        "cancelled": 0,
+        "notAllocated": 0
+      },
+      "plays": [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "closedAtUtc": "2026-11-05T12:00:00+00:00",
+          "net": "-0.2",
+          "returnPercent": "-0.2",
+          "rMultiple": "-0.04",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "-0.2",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "long",
+          "reviewCompletion": null,
+          "operationId": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000003",
+          "accountName": "Net",
+          "venueId": "risex",
+          "instrument": "ETH",
+          "closedAtUtc": "2026-11-05T12:00:00+00:00",
+          "net": "-10.2",
+          "returnPercent": "-5.1",
+          "rMultiple": "-1.02",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "-10.2",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "long",
+          "reviewCompletion": null,
+          "operationId": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "closedAtUtc": "2026-10-31T12:00:00+00:00",
+          "net": "5.6",
+          "returnPercent": "2.8",
+          "rMultiple": "0.56",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "5.6",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "long",
+          "reviewCompletion": null,
+          "operationId": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "closedAtUtc": "2026-10-30T12:00:00+00:00",
+          "net": "0",
+          "returnPercent": "0",
+          "rMultiple": "0",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "0",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "long",
+          "reviewCompletion": null,
+          "operationId": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "closedAtUtc": "2026-10-29T12:00:00+00:00",
+          "net": "9.8",
+          "returnPercent": "9.8",
+          "rMultiple": "1.96",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "9.8",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "long",
+          "reviewCompletion": null,
+          "operationId": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000009",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "closedAtUtc": "2026-10-26T12:00:00+00:00",
+          "net": "-4.1",
+          "returnPercent": "-4.1",
+          "rMultiple": "-0.82",
+          "reviewed": false,
+          "origin": "planned",
+          "executionSource": "imported",
+          "local": {
+            "netUsd": "-4.1",
+            "basis": "executions",
+            "reason": null,
+            "signDiffers": false
+          },
+          "plannedAfterExecution": false,
+          "adherence": null,
+          "mistakeTag": null,
+          "direction": "short",
+          "reviewCompletion": null,
+          "operationId": null
+        }
+      ],
+      "offset": 0,
+      "nextOffset": null,
+      "tradingMode": "real",
+      "positions": {
+        "mode": "exclude",
+        "included": false,
+        "minPlays": 5,
+        "plays": 6,
+        "positions": null,
+        "omitted": null,
+        "playWeight": "2"
+      },
+      "preflight": {
+        "recorded": 0,
+        "notRecorded": 7,
+        "skipped": [
+          {
+            "code": "priced-stops",
+            "count": 0
+          },
+          {
+            "code": "allocations",
+            "count": 0
+          },
+          {
+            "code": "thesis",
+            "count": 0
+          },
+          {
+            "code": "risk",
+            "count": 0
+          },
+          {
+            "code": "liquidation",
+            "count": 0
+          },
+          {
+            "code": "loss-limit",
+            "count": 0
+          }
+        ]
+      },
+      "process": {
+        "followed": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0
+        },
+        "deviated": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0
+        },
+        "retrospective": 0,
+        "unscored": 0,
+        "unanswered": 6,
+        "notApplicable": 0,
+        "mistakeTags": [],
+        "mistakeTagCount": 0
+      },
+      "rule": {
+        "carried": 0,
+        "acknowledged": 0,
+        "exceptions": 0,
+        "notAcknowledged": 0,
+        "followed": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "deviated": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "notApplicable": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        },
+        "unanswered": {
+          "wins": 0,
+          "losses": 0,
+          "scratches": 0,
+          "unscored": 0
+        }
+      }
+    }
+  },
+  "exclusions": {
+    "path": "/api/review/exclusions?period=all&portfolio=all",
+    "body": {
+      "items": [
+        {
+          "playId": "00000000-0000-4000-8000-000000000010",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "instrument": "ETH",
+          "reasons": [
+            "Order order-a9 is filled at the venue, but not all of its executions are retained yet."
+          ],
+          "unresolved": null
+        }
+      ],
+      "total": 1,
+      "offset": 0,
+      "nextOffset": null,
+      "notice": "Saved closed Plays only, from linked imported executions or explicit owner-entered manual facts. Manual facts are estimates, not venue balance reconciliation or imported Activity. Retrospective Plays have no contemporaneous plan or initial-risk R and are excluded from the sizing ladder. Return percent is net/executed entry notional, not return on margin. Unassigned imported fills are not Plays. Retained venue history can be incomplete; All is not lifetime history. Results are nominal USD and include reported execution fees once. Stablecoin fees and amounts count at nominal 1:1 (USDC, USDG, USDT, USDT0, USDE/USDe, USDH); no FX or depeg valuation. Venues with different quote stablecoins are pooled nominally. Separate funding cashflows are not added; whether RISEx reported realized P&L includes funding remains unverified. Balanced retained fills are not proof of full venue history. Accounts use current portfolio membership; disabled accounts are excluded. Open-play counts are current, not a historical cohort. Unresolved Plays, declared by the owner because their executions cannot settle them, have no result and are excluded. Cancelled Plays had no fill, so they have no result and are listed with the exclusions."
+    }
+  },
+  "unanswered": {
+    "path": "/api/review/process?period=all&portfolio=all&lane=unanswered",
+    "body": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "long",
+          "atUtc": "2026-11-05T12:00:00+00:00",
+          "net": "-0.2",
+          "returnPercent": "-0.2",
+          "rMultiple": "-0.04",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000003",
+          "accountName": "Net",
+          "venueId": "risex",
+          "instrument": "ETH",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "long",
+          "atUtc": "2026-11-05T12:00:00+00:00",
+          "net": "-10.2",
+          "returnPercent": "-5.1",
+          "rMultiple": "-1.02",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000006",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "long",
+          "atUtc": "2026-10-31T12:00:00+00:00",
+          "net": "5.6",
+          "returnPercent": "2.8",
+          "rMultiple": "0.56",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000007",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "long",
+          "atUtc": "2026-10-30T12:00:00+00:00",
+          "net": "0",
+          "returnPercent": "0",
+          "rMultiple": "0",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000008",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "BTC",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "long",
+          "atUtc": "2026-10-29T12:00:00+00:00",
+          "net": "9.8",
+          "returnPercent": "9.8",
+          "rMultiple": "1.96",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000009",
+          "title": "",
+          "accountId": "00000000-0000-4000-8000-000000000002",
+          "accountName": "Gross",
+          "venueId": "hyperliquid",
+          "instrument": "ETH",
+          "status": "closed",
+          "origin": "planned",
+          "direction": "short",
+          "atUtc": "2026-10-26T12:00:00+00:00",
+          "net": "-4.1",
+          "returnPercent": "-4.1",
+          "rMultiple": "-0.82",
+          "adherence": null,
+          "mistakeTag": null,
+          "plannedAfterExecution": false,
+          "reviewCompletion": null
+        }
+      ],
+      "total": 6,
+      "offset": 0,
+      "nextOffset": null
+    }
+  }
+}

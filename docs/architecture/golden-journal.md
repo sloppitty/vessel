@@ -14,6 +14,9 @@ Code:
 - `backend/tests/Vessel.UseCases.Tests/GoldenJournalTests.cs` runs them over in-memory stores, with no database.
 - `backend/tests/Vessel.Integration.Tests/GoldenJournalPostgresTests.cs` stores the same dataset in PostgreSQL, runs the same
   checks through the real stores and compares the Plays list projection with Review (section 8).
+- `backend/tests/Vessel.Integration.Tests/ApiContractFixtureTests.cs` serves the same dataset through the real API and
+  records its JSON as the browser's contract fixtures (`frontend/src/test/contracts/*-api.json`). A change to the dataset
+  changes those files: regenerate them as the [frontend guide](frontend-guide.md#testing) describes.
 
 When a figure here changes, change the matching line in `GoldenJournalChecks.cs` in the same commit.
 
