@@ -461,49 +461,50 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   // The status badge, a revision pill and the buttons say what the owner can do; no banner restates them.
   const revision = saved && locked && !retrospective && saved.summary.planRevision > 1 ? saved.summary.planRevision : null
 
+  const playLog = saved ? <PlayLog key={saved.summary.id} api={api} playId={saved.summary.id} draft={session.log}
+    onDraft={change => {
+      // A living page publishes its own session; once it has gone, the owner applies the change to its current one.
+      // An outdated page session is never published.
+      if (live()) editor.applyLog(change)
+      else onLogChange?.(change)
+    }} /> : undefined
+  const reviewCompletion = saved ? <ReviewCompletionBar summary={saved.summary} dirty={dirty} busy={pending}
+    filled={(playReceipt?.fillCount ?? 0) > 0} onAction={action => { void editor.reviewAction(action) }} /> : undefined
+  // The journal's Execution tab: the Paper simulation, the manual ledger, or the venue execution of a saved Play.
+  const executionPanel = paper ? saved ? <PaperExecutionPanel tick={tickOf(priceStep)} key={saved.summary.id} api={api} playId={saved.summary.id} reloadGeneration={reloadGeneration + saved.summary.version} onState={onPaperState} /> : <p className="workspace-scope-note">Save this Paper play to see simulated execution progress. Planning arms evaluation; a draft never monitors.</p> : manual ? <ManualExecutionPanel tick={tickOf(priceStep)} key={saved?.summary.id ?? 'unsaved'} api={api} saved={saved} entries={draft.entries} zone={zone}
+    enabled={account?.isEnabled !== false} dirty={dirty} form={session.manual ?? emptyManualDraft()}
+    working={busy !== null}
+    observedVersion={observedPlayVersion(session, api)}
+    onChange={form => { if (live() && editor.current().saved?.summary.id === saved?.summary.id) update({ manual: form }) }}
+    onStored={acceptStoredPlay} onBegin={() => editor.current().saved?.summary.id === saved?.summary.id ? editor.beginWork('manual') : null} />
+    : saved && status !== 'draft' ? <ExecutionPanel execution={tracking.execution} error={tracking.error} busy={tracking.busy} stale={tracking.stale}
+    entries={draft.entries} direction={draft.direction} origin={saved.summary.origin} monitor={monitorRun.monitor} monitorBusy={monitorRun.busy} monitorError={monitorRun.error} retryAtUtc={monitorRun.retryAtUtc} monitorUnavailable={monitorRun.statusUnavailable}
+    currentBookRead={currentBookRead}
+    {...(onManageAccount && account ? { onManageCredential: () => onManageAccount(account.id) } : {})}
+    onDismiss={tracking.dismiss} onCheck={() => { void monitorRun.check() }} onLink={request => { void tracking.link(request) }}
+    onUnlink={linkId => { void tracking.unlink(linkId) }} onReject={orderId => { void tracking.reject(orderId) }}
+    // A rebind writes a plan revision, so it waits for unsaved edits and other Play work, and its answer is the saved Play.
+    version={saved.summary.version} leverage={leverageOf(draft.leverage)} priceStep={priceStep} rebindBlocked={dirty ? 'Save or discard your plan changes first.' : busy !== null ? 'Wait for the current change to finish.' : undefined}
+    onRebind={(linkId, request) => tracking.rebind(linkId, request, acceptStoredPlay)}
+    // An allocation gives every Play on its lines a new version, this one included, so the saved Play is read again.
+    onAllocate={request => tracking.allocate(request, acceptStoredPlay)}
+    onLoadSharedFills={offset => api.sharedFills(saved.summary.id, offset)} /> : undefined
+
   return <>{requested}{conflict}{paper && !paperArming && <p className="workspace-scope-note" role="status">Paper evaluation is disabled or settings are unavailable. History and editing remain accessible; enable Paper trading in Settings to arm or resume.</p>}{storedReadError && <p className="error" role="status">{storedReadError}</p>}
     <Button variant="ghost" size="sm" className="plays-back" onClick={() => update({ view: 'list' })}><ArrowLeft size={14} />All plays</Button>
     <StoredPlanTextContext.Provider value={storedText}>
     <PlayWorkspace accounts={accounts} portfolios={portfolios} api={api} draft={draft} onChange={next => update({ draft: next })}
       {...(onReload ? { onReload } : {})} loading={loading} status={status} actions={actions} revision={revision} lockInstrument={locked}
       lockDirection={status === 'open' || filled} readOnly={readOnly} retrospective={retrospective}
-      sizing={sizing.sizing} sizingStatus={sizing.status} onRetrySizing={sizing.retry} onRiskChange={sizing.updateRisk}
-      filledEntries={filledEntries} fills={fills} onUnits={onUnits} onPriceStep={setPriceStep}
-      incidents={saved ? playIncidents.get(saved.summary.id) : undefined} stopEvidence={manual ? undefined : stopEvidence}
-      evidenceImages={evidenceImages} reviewReceipt={reviewReceipt} journalSave={journalSave} retrospectiveReceipt={retrospectiveReceipt}
-      onPreflight={takePreflight} nextActions={nextActions?.api === api ? nextActions.actions : null} onOpenPlay={id => { void editor.open(id) }}
-      ruleControls={ruleControls} planRule={saved?.rule ?? null}
-      log={saved ? <PlayLog key={saved.summary.id} api={api} playId={saved.summary.id} draft={session.log}
-        onDraft={change => {
-          // A living page publishes its own session; once it has gone, the owner applies the change to its current one.
-          // An outdated page session is never published.
-          if (live()) editor.applyLog(change)
-          else onLogChange?.(change)
-        }} /> : undefined}
-      mistakeTags={offersMistakeTags && mistakeTags?.api === api ? mistakeTags.tags : undefined}
-      chartFills={chartFills} stopHistory={stopChanges}
-      playId={saved?.summary.id ?? null} openRiskKey={[saved?.summary.version ?? 0, reloadGeneration]}
-      reviewCompletion={saved ? <ReviewCompletionBar summary={saved.summary} dirty={dirty} busy={pending}
-        filled={(playReceipt?.fillCount ?? 0) > 0} onAction={action => { void editor.reviewAction(action) }} /> : undefined}
-      plannedAfterExecution={playReceipt?.plannedAfterExecution === true}
-      execution={paper ? saved ? <PaperExecutionPanel tick={tickOf(priceStep)} key={saved.summary.id} api={api} playId={saved.summary.id} reloadGeneration={reloadGeneration + saved.summary.version} onState={onPaperState} /> : <p className="workspace-scope-note">Save this Paper play to see simulated execution progress. Planning arms evaluation; a draft never monitors.</p> : manual ? <ManualExecutionPanel tick={tickOf(priceStep)} key={saved?.summary.id ?? 'unsaved'} api={api} saved={saved} entries={draft.entries} zone={zone}
-        enabled={account?.isEnabled !== false} dirty={dirty} form={session.manual ?? emptyManualDraft()}
-        working={busy !== null}
-        observedVersion={observedPlayVersion(session, api)}
-        onChange={form => { if (live() && editor.current().saved?.summary.id === saved?.summary.id) update({ manual: form }) }}
-        onStored={acceptStoredPlay} onBegin={() => editor.current().saved?.summary.id === saved?.summary.id ? editor.beginWork('manual') : null} />
-        : saved && status !== 'draft' ? <ExecutionPanel execution={tracking.execution} error={tracking.error} busy={tracking.busy} stale={tracking.stale}
-        entries={draft.entries} direction={draft.direction} origin={saved.summary.origin} monitor={monitorRun.monitor} monitorBusy={monitorRun.busy} monitorError={monitorRun.error} retryAtUtc={monitorRun.retryAtUtc} monitorUnavailable={monitorRun.statusUnavailable}
-        currentBookRead={currentBookRead}
-        {...(onManageAccount && account ? { onManageCredential: () => onManageAccount(account.id) } : {})}
-        onDismiss={tracking.dismiss} onCheck={() => { void monitorRun.check() }} onLink={request => { void tracking.link(request) }}
-        onUnlink={linkId => { void tracking.unlink(linkId) }} onReject={orderId => { void tracking.reject(orderId) }}
-        // A rebind writes a plan revision, so it waits for unsaved edits and other Play work, and its answer is the saved Play.
-        version={saved.summary.version} leverage={leverageOf(draft.leverage)} priceStep={priceStep} rebindBlocked={dirty ? 'Save or discard your plan changes first.' : busy !== null ? 'Wait for the current change to finish.' : undefined}
-        onRebind={(linkId, request) => tracking.rebind(linkId, request, acceptStoredPlay)}
-        // An allocation gives every Play on its lines a new version, this one included, so the saved Play is read again.
-        onAllocate={request => tracking.allocate(request, acceptStoredPlay)}
-        onLoadSharedFills={offset => api.sharedFills(saved.summary.id, offset)} /> : undefined} />
+      sizing={{ document: sizing.sizing, status: sizing.status, onRetry: sizing.retry, onRiskChange: sizing.updateRisk }}
+      execution={{ panel: executionPanel, incidents: saved ? playIncidents.get(saved.summary.id) : undefined, filledEntries, fills }}
+      chart={{ fills: chartFills, stopEvidence: manual ? undefined : stopEvidence, stopHistory: stopChanges }}
+      journal={{ evidenceImages, save: journalSave, log: playLog, nextActions: nextActions?.api === api ? nextActions.actions : null,
+        onOpenPlay: id => { void editor.open(id) }, ruleControls }}
+      review={{ receipt: reviewReceipt, completion: reviewCompletion, retrospectiveReceipt, plannedAfterExecution: playReceipt?.plannedAfterExecution === true,
+        mistakeTags: offersMistakeTags && mistakeTags?.api === api ? mistakeTags.tags : undefined, planRule: saved?.rule ?? null }}
+      plan={{ onUnits, onPriceStep: setPriceStep, onPreflight: takePreflight, playId: saved?.summary.id ?? null,
+        openRiskKey: [saved?.summary.version ?? 0, reloadGeneration] }} />
     </StoredPlanTextContext.Provider>
     {dialog === 'revision' && saved && <RevisionDialog revision={saved.summary.planRevision} pending={saving} error={dialogError}
       onSave={reason => { void editor.save(reason) }} onClose={closeDialog} />}

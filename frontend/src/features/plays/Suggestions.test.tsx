@@ -57,9 +57,8 @@ function Workspace({ initial, sizing = sizingFixture, balance = '10000', availab
     availableBalanceSource: available === null ? null : availableSource }
   const [draft, setDraft] = useState({ ...initial, accountId: account.id })
   return <PlayWorkspace accounts={[account]} portfolios={[portfolioFixture]} api={workspaceApi} draft={draft} onChange={next => { onDraft?.(next); setDraft(next) }}
-    sizing={sizing} onRiskChange={onRiskChange} readOnly={readOnly} status={status ?? (readOnly ? 'closed' : 'draft')}
-    {...(sizingStatus ? { sizingStatus } : {})} {...(onRetry ? { onRetrySizing: onRetry } : {})} {...(filledEntries ? { filledEntries } : {})}
-    {...(onPreflight ? { onPreflight } : {})} />
+    sizing={{ document: sizing, onRiskChange, status: sizingStatus, onRetry }} readOnly={readOnly} status={status ?? (readOnly ? 'closed' : 'draft')}
+    execution={{ filledEntries }} plan={{ onPreflight }} />
 }
 
 const field = (name: string) => screen.getByRole('spinbutton', { name })
