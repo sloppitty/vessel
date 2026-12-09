@@ -32,7 +32,7 @@ export const overviewFixture: Overview = {
     totalBalanceUsd: '1250.123456', balanceAccountCount: 1, balanceCoverage: 'complete', enabledAccountCount: 1 },
 }
 
-/** The Play summary fields the API always sends (`PlayService.Summary`), for a planned real Play whose review is not complete. */
+/** The Play summary fields the API always sends (`PlayMapping.Summary`), for a planned real Play whose review is not complete. */
 export const summaryDefaults = {
   tradingMode: 'real', origin: 'planned', reviewedAtUtc: null, reviewCompletion: null, reviewCompletedAtUtc: null,
 } satisfies Partial<PlaySummary>

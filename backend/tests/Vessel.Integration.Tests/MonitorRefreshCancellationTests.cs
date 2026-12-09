@@ -142,7 +142,7 @@ public sealed class MonitorRefreshCancellationTests
             var store = DispatchProxy.Create<IMonitorStore, BusyCaptureStore>();
             ((BusyCaptureStore)store).Inner = MonitorTestPaths.Store(db, work, options);
             var coordinator = new MonitorCoordinator(store, new WorkspaceStore(db, work, TimeProvider.System),
-                MonitorTestPaths.Execution(db, venues, time: clock), venues, new NoCredentials(), work, new NoEvents(),
+                MonitorTestPaths.Execution(db, venues, time: clock).Reconciler, venues, new NoCredentials(), work, new NoEvents(),
                 new NoCommands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
             var lease = await coordinator.AdmitRefreshAsync(id, "test-" + Guid.NewGuid().ToString("N"), default);
             ((BusyCaptureStore)store).Armed = true;
@@ -213,7 +213,7 @@ public sealed class MonitorRefreshCancellationTests
         var work = TestUnitOfWork.For(db);
         var options = new MonitorOptions { ManualCooldown = Cooldown };
         var coordinator = new MonitorCoordinator(MonitorTestPaths.Store(db, work, options), new WorkspaceStore(db, work, TimeProvider.System),
-            MonitorTestPaths.Execution(db, venues, time: clock), venues, new NoCredentials(), work, new NoEvents(),
+            MonitorTestPaths.Execution(db, venues, time: clock).Reconciler, venues, new NoCredentials(), work, new NoEvents(),
             new NoCommands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         if (!await coordinator.RunAsync(await coordinator.AdmitRefreshAsync(id, "test-" + Guid.NewGuid().ToString("N"), ct), ct))
             throw new ProblemException(502, MonitorTestPaths.RefreshFailed);

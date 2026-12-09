@@ -15,7 +15,7 @@ public sealed class PaperPlayUseCasesTests : PaperPlayTestsValues
         var paper = PaperAccount(owner, Guid.NewGuid());
         var play = TestPlays.Create(paper, new("hyperliquid", "BTC"));
         Assert.Equal(TradingMode.Paper, play.TradingMode);
-        Assert.Equal(TradingMode.Paper, PlayService.Summary(play).TradingMode);
+        Assert.Equal(TradingMode.Paper, PlayMapping.Summary(play).TradingMode);
         var real = new Account(Guid.NewGuid(), owner, "hyperliquid", "Real", TradingMode.Real);
         Assert.Throws<DomainRuleException>(() => play.MoveTo(real, new("hyperliquid", "BTC"), InstrumentSource.Venue, DateTimeOffset.UtcNow));
         Assert.Equal(paper.Id, play.AccountId);

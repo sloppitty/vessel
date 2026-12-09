@@ -23,7 +23,7 @@ public sealed class ManagedStopPostgresTests
         public FakeOrderReader Orders => orders;
         public WorkspaceService Workspace { get; } = new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
         public PlayService Plays { get; } = new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoPaper);
-        public PlayExecutionService Execution => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
+        public ExecutionServices Execution => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
             TestVenues.With(orders), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
         public Task<PlayExecutionDto> CheckAsync(Guid playId) => MonitorTestPaths.CheckAsync(db, owner,
             TestVenues.With(MonitorTestPaths.Advancing(reader), orders), playId);

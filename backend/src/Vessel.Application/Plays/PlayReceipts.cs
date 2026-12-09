@@ -59,9 +59,9 @@ public static class PlayReceipts
         if (facts.Play.Origin == PlayOrigin.Retrospective) return (null, null, RetrospectiveReason);
         if (facts.Play.Status == PlayStatus.Unresolved) return (null, null, UnresolvedNote);
         if (facts.Play.Status != PlayStatus.Closed) return (null, null, OpenReason);
-        var score = ReviewService.Score(facts, now, facts.IncompleteOrders is { Count: > 0 });
+        var score = ReviewScoring.Score(facts, now, facts.IncompleteOrders is { Count: > 0 });
         if (score.Exclusion == "fees") return (null, null, FeesReason);
-        if (score.Exclusion == ReviewService.NotAllocated) return (null, null, NotAllocatedNote);
+        if (score.Exclusion == ReviewScoring.NotAllocated) return (null, null, NotAllocatedNote);
         if (score.Result is null || score.Exclusion is not null) return (null, null, ExecutionsReason);
         if (score.Result is { RMultiple: { } r, PlannedRisk: { } risk }) return (ExactDecimal.Format(r), ExactDecimal.Format(risk), null);
         var firstEntry = facts.Fills.Where(f => f.Role == OrderLinkRole.Entry).Min(f => f.Fill.OccurredAtUtc);

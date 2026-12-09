@@ -303,8 +303,8 @@ public sealed class FillAllocationReadRuleTests
 
         Assert.True(Vessel.Application.Plays.Execution.ExecutionIntegrity.Settled(facts));
         Assert.Null(PlayOutcomeCalculator.Outcome(facts));
-        var score = ReviewService.Score(facts, At.AddHours(1), false);
-        Assert.Equal((ReviewService.NotAllocated, (PlayOutcome?)null, At.AddMinutes(5)), (score.Exclusion, score.Result, score.ClosedAt));
+        var score = ReviewScoring.Score(facts, At.AddHours(1), false);
+        Assert.Equal((ReviewScoring.NotAllocated, (PlayOutcome?)null, At.AddMinutes(5)), (score.Exclusion, score.Result, score.ClosedAt));
         // 1 × 105 − 1 × 100 less the entry fee and the line's share 0.003333.
         var local = PlayLocalResult.From(facts, "USDC");
         Assert.Equal("4.986667", local.Net!.Value.ToString());
@@ -314,6 +314,6 @@ public sealed class FillAllocationReadRuleTests
         Assert.Equal(PlayReceipts.NotAllocatedNote, JournalSearch.Dto(outcome).Reason);
 
         // The same Play without the allocation flag is scored on the venue basis, so the flag alone decides.
-        Assert.Null(ReviewService.Score(facts with { Fills = [new(OrderLinkRole.Entry, entry), new(OrderLinkRole.Exit, portion)] }, At.AddHours(1), false).Exclusion);
+        Assert.Null(ReviewScoring.Score(facts with { Fills = [new(OrderLinkRole.Entry, entry), new(OrderLinkRole.Exit, portion)] }, At.AddHours(1), false).Exclusion);
     }
 }

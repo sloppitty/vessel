@@ -10,6 +10,7 @@ using Vessel.Domain.Accounts;
 using Vessel.Domain.Common;
 using Vessel.Domain.Markets;
 using Vessel.Domain.Plays;
+using static Vessel.Application.Plays.PlayMapping;
 
 namespace Vessel.Application.Plays;
 
@@ -123,7 +124,7 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         var plan = play.Origin == PlayOrigin.Retrospective ? PlayDocuments.Serialize(request.Plan)
             : PlayDocuments.Serialize(PlayDocuments.Normalize(request.Plan, PlayDocuments.Read(play.Plan),
                 play.TradingMode == TradingMode.Paper ? (await paper.GetExecutionProofAsync(play.Id, ct)).ExecutedEntryIds
-                    : await ExecutedEntriesAsync(store, play, ct)));
+                    : await PlaySettlement.ExecutedEntriesAsync(store, play, ct)));
         var drawings = PlayDocuments.NormalizeDrawings(request.Drawings);
         var now = time.GetUtcNow();
         if (request.AccountId != play.AccountId || request.Instrument != play.ContractId ||
@@ -331,22 +332,6 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         }
     }
 
-    private static readonly IReadOnlySet<string> NoEntries = new HashSet<string>();
-
-    /// <summary>
-    /// Entries that have filled: a fill of a linked entry order that does not contradict the entry side, or a manual
-    /// entry execution. Their stops may sit at or beyond the entry. A Draft has none.
-    /// </summary>
-    internal static async Task<IReadOnlySet<string>> ExecutedEntriesAsync(IPlayStore store, Play play, CancellationToken ct)
-    {
-        if (play.Status == PlayStatus.Draft || play.Origin == PlayOrigin.Retrospective) return NoEntries;
-        // Fills keep the direction fixed, so the stored plan's entry side is the one they were checked against.
-        var side = ExecutionIntegrity.EntrySide(PlayDocuments.Read(play.Plan));
-        return (await store.EntryExecutionsAsync(play.Id, ct))
-            .Where(e => e.Fill is null || !ExecutionIntegrity.Contradicts(OrderLinkRole.Entry, side, e.Fill))
-            .Select(e => e.EntryId).ToHashSet(StringComparer.Ordinal);
-    }
-
     private async Task<Play> Find(Guid id, CancellationToken ct) =>
         await store.FindAsync(id, ct) ?? throw new ProblemException(404, "Play not found.");
 
@@ -379,50 +364,6 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         return valid ? (new PerpetualInstrument(account.VenueId, instrument), kind)
             : throw new ProblemException(400, kind == InstrumentSource.Venue ? "Venue instruments use their contract ID."
                 : "Manual instrument labels have at most 64 characters without surrounding spaces.");
-    }
-
-    public static string StatusName(PlayStatus status) => status.ToString().ToLowerInvariant();
-    private static string SourceName(InstrumentSource source) => source == InstrumentSource.Venue ? "venue" : "manual";
-    /// <summary>The API name of a cancel reason; the status-changed event carries the same one.</summary>
-    internal static string ReasonName(CancelReason reason) => reason == CancelReason.ChangedMind ? "changed-mind" : reason.ToString().ToLowerInvariant();
-
-    public static PlaySummaryDto Summary(Play play) => Summary(play, PlayDocuments.Read(play.Plan).Direction);
-
-    private static PlaySummaryDto Summary(Play play, string direction) => new(play.Id, play.Title, StatusName(play.Status), play.AccountId, play.VenueId,
-        play.ContractId, SourceName(play.InstrumentSource), direction, play.PlanRevision, play.Version,
-        play.CancelReason is { } reason ? ReasonName(reason) : null, play.CreatedAtUtc, play.UpdatedAtUtc, play.PlannedAtUtc, play.EndedAtUtc,
-        play.HasReview, play.Origin == PlayOrigin.Retrospective ? "retrospective" : "planned", play.ReviewedAtUtc, play.TradingMode)
-    {
-        ReviewCompletion = CompletionName(play.ReviewCompletion), ReviewCompletedAtUtc = play.ReviewCompletedAtUtc,
-    };
-
-    private static PlaySummaryDto Summary(PlayListRow play) => new(play.Id, play.Title, StatusName(play.Status), play.AccountId, play.VenueId,
-        play.ContractId, SourceName(play.InstrumentSource), play.Direction, play.PlanRevision, play.Version,
-        play.CancelReason is { } reason ? ReasonName(reason) : null, play.CreatedAtUtc, play.UpdatedAtUtc, play.PlannedAtUtc, play.EndedAtUtc,
-        play.HasReview, play.Origin == PlayOrigin.Retrospective ? "retrospective" : "planned", play.ReviewedAtUtc, play.TradingMode)
-    {
-        ReviewCompletion = CompletionName(play.ReviewCompletion), ReviewCompletedAtUtc = play.ReviewCompletedAtUtc,
-        // F-07: from the projection, never the plan. A row without one is not indexed yet, which is not "no result".
-        Outcome = JournalSearch.Dto(play.Outcome),
-    };
-
-    public static string? CompletionName(ReviewCompletionKind? kind) => kind switch
-    {
-        ReviewCompletionKind.Completed => "completed", ReviewCompletionKind.NotNeeded => "not-needed", ReviewCompletionKind.Legacy => "legacy",
-        _ => null,
-    };
-
-    /// <summary>The Play for the editor, with its drawings read from their own row (issue #110).</summary>
-    public static async Task<PlayDto> ToDtoAsync(IPlayStore store, Play play, CancellationToken ct) =>
-        ToDto(play, (await store.DrawingsAsync(play.Id, ct))?.Document ?? PlayDrawings.Empty);
-
-    public static PlayDto ToDto(Play play, string drawings)
-    {
-        var plan = PlayDocuments.Read(play.Plan);
-        return new(Summary(play, plan.Direction), plan, PlayDocuments.ReadDrawings(drawings), play.Review, play.Answers)
-        {
-            Rule = play.RuleVersion is { } version ? new PlayRuleSeenDto(version, play.RuleIf!, play.RuleThen!) : null,
-        };
     }
 
     /// <summary>The active if-then rule in the mode (Phase 2, item 3), naming the Play it was promoted from.</summary>

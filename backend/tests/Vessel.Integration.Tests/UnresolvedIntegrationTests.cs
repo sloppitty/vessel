@@ -148,7 +148,7 @@ public sealed partial class ExecutionPostgresTests
         var stop = Assert.Single(execution.Links, l => l.Role == "stop");
         Assert.Equal("22", stop.Order!.OrderId);
 
-        async Task<(DateTimeOffset Ended, MonitorExitWatch Watch)> DeclareAndCheck(string note, PlayExecutionService? service = null)
+        async Task<(DateTimeOffset Ended, MonitorExitWatch Watch)> DeclareAndCheck(string note, ExecutionServices? service = null)
         {
             var current = await h.Plays.GetAsync(id, default);
             var declared = await (service ?? h.Execution).DeclareUnresolvedAsync(id, new(current.Summary.Version, "other", note), default);

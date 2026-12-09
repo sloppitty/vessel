@@ -22,7 +22,7 @@ public partial class ExecutionQuantityPrecisionTestsSupport
         public Play Play { get; }
         public List<LinkedFill> Fills { get; } = [];
         public ClosedPlayFacts Facts => new(Play, Plays.Revisions, Fills);
-        public PlayExecutionService Service => new(Plays, Store, TestVenues.With(), new ReviewClock(), TestUnitOfWork.None,
+        public ExecutionServices Service => new(Plays, Store, TestVenues.With(), new ReviewClock(), TestUnitOfWork.None,
             TestCollaborators.NoCredentials, new PlayExecutionOptions(), TestCollaborators.NoActivity(new ReviewClock()), TestCollaborators.NoDiary);
 
         public Fixture(string direction = "long")

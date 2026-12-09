@@ -542,7 +542,7 @@ export interface PlayExecution {
 /** A further page of a Play's allocated fills, newest first, with the Plays their lines name and may name. */
 export interface SharedFillsPage { items: SharedFill[]; plays: AllocationPlay[]; total: number; offset: number; nextOffset: number | null }
 /**
- * The server's bounds (`PlayExecutionService`): pages of 20 allocated fills, as many fills offered beside the first, and the
+ * The server's bounds (`PlayExecutionQueries`): pages of 20 allocated fills, as many fills offered beside the first, and the
  * Plays a page lists: up to 200 that may take a new line plus every Play on the page's lines (20 × 20) and this one.
  */
 export const allocationBounds = { pageFills: 20, sharedFills: 40, plays: 200 + 20 * 20 + 1 } as const

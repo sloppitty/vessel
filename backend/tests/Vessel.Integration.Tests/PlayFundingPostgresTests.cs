@@ -37,7 +37,7 @@ public sealed class PlayFundingPostgresTests
             throw new NotSupportedException("The execution view reads retained facts only.");
     }
 
-    private static PlayExecutionService Service(VesselDbContext db, bool funding = true)
+    private static ExecutionServices Service(VesselDbContext db, bool funding = true)
     {
         var venues = funding ? TestVenues.With(new FundingVenue()) : TestVenues.With();
         return new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), venues, TimeProvider.System,
