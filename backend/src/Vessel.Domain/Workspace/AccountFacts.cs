@@ -93,8 +93,14 @@ public static class FillIdentity
 {
     public static string NativeContract(string contractId, string? venueContractId) => venueContractId ?? contractId;
 
-    public static (string NativeContract, string SourceFillId) Of(ImportedFill fill) =>
-        (NativeContract(fill.ContractId, fill.VenueContractId), fill.SourceFillId);
+    /// <summary>
+    /// Whether two copies of one trade ID are the same trade: on the same native market, or, where either copy states no
+    /// venue contract, under the same canonical contract. A venue contract newly stated where none was is not a new trade,
+    /// whatever it names.
+    /// </summary>
+    public static bool SameTrade(string contractId, string? venueContractId, string otherContractId, string? otherVenueContractId) =>
+        NativeContract(contractId, venueContractId) == NativeContract(otherContractId, otherVenueContractId) ||
+        (venueContractId is null || otherVenueContractId is null) && contractId == otherContractId;
 }
 
 public sealed class ImportedFill : IOwned

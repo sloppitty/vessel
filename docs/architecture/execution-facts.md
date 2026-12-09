@@ -69,8 +69,11 @@ market, and no stored fact is rewritten.
 The native market costs nothing for Hyperliquid and Lighter, whose trade IDs do
 not repeat across markets, and keeps two RISEx fills with one `id` on two
 markets as two facts instead of silently keeping one. Refresh and backfill load
-the retained fills by trade ID and skip any identity already stored; the unique
-index enforces the same identity. A trade reported again under another canonical
+the retained fills by trade ID and skip any report of a trade already stored
+(`FillIdentity.SameTrade`): the same native market, or, where either copy states
+no venue contract, the same canonical contract, so a venue contract newly stated
+where none was is never a second fill. The unique index enforces the native-market
+identity. A trade reported again under another canonical
 contract on the same native market keeps its first copy and is a fill conflict
 on `contract` (see below); it is never stored twice or rewritten. A venue that
 renamed its own native market for past trades would import them again, as under

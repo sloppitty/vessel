@@ -200,8 +200,8 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         var retained = await db.Fills.Where(f => f.AccountId == account.Id && incomingSourceIds.Contains(f.SourceFillId))
             .AsNoTracking().ToListAsync(ct);
         // Issue #186: a fill's identity is its venue trade ID on the native market, never the derived contract name.
-        var existing = retained.Select(FillIdentity.Of).ToHashSet();
-        var newFills = result.Fills.Where(f => existing.Add(Identity(f))).ToList();
+        var reports = FillReports.Of(retained, result.Fills);
+        var newFills = reports.Unstored;
         // Leverage would be lost with the replaced positions; keep an observation when a position appears or changes,
         // or when new executions show it may have closed and reopened identically since the last refresh.
         if (replacePerps) await RecordLeverageAsync(account, observation, snapshot?.Positions ?? [], newFills, ct);
@@ -275,7 +275,7 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         }
         var stored = AddFills(account, newFills);
         // A changed report of a retained fill, or a changed later copy within this batch, keeps the first (Sol round 1 on 14c).
-        await RecordFillConflictsAsync(account, retained, stored, result.Fills, observation.ObservedAtUtc, ct);
+        await RecordFillConflictsAsync(account, reports, stored, observation.ObservedAtUtc, ct);
         await RecordOmissionsAsync(account, result.Omissions, result.ForcedEvents, result.OldestRawFillAtUtc, observation.ObservedAtUtc, ct);
         // RawJson intentionally never crosses into journal persistence or logs.
         account.RecordSync(snapshot.ObservedAtUtc, result.HistoryNotice);
@@ -296,9 +296,9 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
         await DatabaseLimits.LiftStatementLimitAsync(db.Database, ct);
         var ids = fills.Select(f => f.SourceFillId).Distinct().ToArray();
         var retained = await db.Fills.Where(f => f.AccountId == account.Id && ids.Contains(f.SourceFillId)).AsNoTracking().ToListAsync(ct);
-        var existing = retained.Select(FillIdentity.Of).ToHashSet();
-        var stored = AddFills(account, fills.Where(f => existing.Add(Identity(f))), backfilled: true);
-        await RecordFillConflictsAsync(account, retained, stored, fills, observedAt, ct);
+        var reports = FillReports.Of(retained, fills);
+        var stored = AddFills(account, reports.Unstored, backfilled: true);
+        await RecordFillConflictsAsync(account, reports, stored, observedAt, ct);
         // The page's own rows left out leave markers too; their time is the page's when unreported.
         await RecordOmissionsAsync(account, omissions ?? [], [], null, observedAt, ct);
         await unitOfWork.SaveChangesAsync(ct);
@@ -379,15 +379,46 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
                 }
     }
 
-    private static (string, string) Identity(VenueFill fill) =>
-        (FillIdentity.NativeContract(fill.ContractId, fill.VenueContractId), fill.SourceFillId);
-
-    private Dictionary<(string, string), ImportedFill> AddFills(Account account, IEnumerable<VenueFill> newFills, bool backfilled = false)
+    /// <summary>
+    /// Issue #186: one save's reports, split into trades not stored yet (the first copy of each) and repeats of a retained
+    /// fill or of an earlier report in the save, each with the copy it repeats (<see cref="FillIdentity.SameTrade"/>).
+    /// </summary>
+    private sealed record FillReports(List<VenueFill> Unstored, List<(VenueFill Report, ImportedFill? Retained, VenueFill? First)> Repeats)
     {
-        var stored = new Dictionary<(string, string), ImportedFill>();
+        public static FillReports Of(IEnumerable<ImportedFill> retained, IEnumerable<VenueFill> incoming)
+        {
+            var copies = new Dictionary<string, List<(string ContractId, string? VenueContractId, ImportedFill? Retained, VenueFill? First)>>(
+                StringComparer.Ordinal);
+            List<(string ContractId, string? VenueContractId, ImportedFill? Retained, VenueFill? First)> Copies(string id) =>
+                copies.TryGetValue(id, out var list) ? list : copies[id] = [];
+            foreach (var f in retained) Copies(f.SourceFillId).Add((f.ContractId, f.VenueContractId, f, null));
+            var reports = new FillReports([], []);
+            foreach (var report in incoming)
+            {
+                var list = Copies(report.SourceFillId);
+                var native = FillIdentity.NativeContract(report.ContractId, report.VenueContractId);
+                // A copy on the same native market first; one without a venue contract under the same contract second.
+                var match = list.FindIndex(c => FillIdentity.NativeContract(c.ContractId, c.VenueContractId) == native);
+                if (match < 0)
+                    match = list.FindIndex(c => FillIdentity.SameTrade(c.ContractId, c.VenueContractId, report.ContractId, report.VenueContractId));
+                if (match >= 0)
+                {
+                    reports.Repeats.Add((report, list[match].Retained, list[match].First));
+                    continue;
+                }
+                list.Add((report.ContractId, report.VenueContractId, null, report));
+                reports.Unstored.Add(report);
+            }
+            return reports;
+        }
+    }
+
+    private Dictionary<VenueFill, ImportedFill> AddFills(Account account, IEnumerable<VenueFill> newFills, bool backfilled = false)
+    {
+        var stored = new Dictionary<VenueFill, ImportedFill>(ReferenceEqualityComparer.Instance);
         foreach (var f in newFills)
         {
-            db.Fills.Add(stored[Identity(f)] = new ImportedFill
+            db.Fills.Add(stored[f] = new ImportedFill
             {
                 Id = Guid.NewGuid(),
                 OwnerId = account.OwnerId,
@@ -422,19 +453,15 @@ public sealed partial class WorkspaceStore(VesselDbContext db, UnitOfWork unitOf
     /// trade reported under another canonical contract (a changed mapping) is a conflict on its contract, never a second
     /// fill.
     /// </summary>
-    private async Task RecordFillConflictsAsync(Account account, List<ImportedFill> retained,
-        Dictionary<(string, string), ImportedFill> added, IReadOnlyList<VenueFill> incoming, DateTimeOffset observedAt,
-        CancellationToken ct)
+    private async Task RecordFillConflictsAsync(Account account, FillReports reports, Dictionary<VenueFill, ImportedFill> added,
+        DateTimeOffset observedAt, CancellationToken ct)
     {
-        var byIdentity = retained.ToDictionary(FillIdentity.Of);
-        var firstCopies = new HashSet<(string, string)>();
         var differing = new Dictionary<Guid, (ImportedFill Fill, HashSet<string> Fields)>();
-        foreach (var report in incoming)
+        // A fill new in this batch was stored from its first copy; only its later copies are compared with it.
+        foreach (var (report, retained, first) in reports.Repeats)
         {
-            var key = Identity(report);
-            // A fill new in this batch was stored from its first copy; only its later copies are compared with it.
-            if (!byIdentity.TryGetValue(key, out var stored) && !(added.TryGetValue(key, out stored) && !firstCopies.Add(key))) continue;
-            var fields = DifferingFields(stored!, report);
+            var stored = retained ?? added[first!];
+            var fields = DifferingFields(stored, report);
             if (fields.Count == 0) continue;
             if (differing.TryGetValue(stored.Id, out var known)) known.Fields.UnionWith(fields);
             else differing[stored.Id] = (stored, fields);
