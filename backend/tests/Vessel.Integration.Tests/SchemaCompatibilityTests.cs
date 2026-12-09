@@ -37,7 +37,7 @@ public sealed class SchemaCompatibilityTests
     public async Task A_schema_equal_to_the_image_is_current_and_ready()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         Assert.Equal(SchemaCheck.Current, await CheckAsync(journal, identity));
         var (status, body, _) = await ReadinessAsync(journal, identity);
         Assert.Equal(HttpStatusCode.OK, status);
@@ -48,7 +48,7 @@ public sealed class SchemaCompatibilityTests
     public async Task A_schema_behind_the_image_is_not_ready_as_before()
     {
         await using var journal = await CoreDatabase.CreateAsync(EarlierJournal);
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         var check = await CheckAsync(journal, identity);
         Assert.Equal(SchemaState.Behind, check.State);
         Assert.Equal("journal", check.Schema);
@@ -69,7 +69,7 @@ public sealed class SchemaCompatibilityTests
     public async Task A_journal_schema_ahead_of_the_image_is_not_ready_and_the_log_says_why_once()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         await using (var db = journal.Context(Guid.NewGuid())) await RecordMigrationAsync(db, FutureMigration);
         var check = await CheckAsync(journal, identity);
         Assert.Equal(new SchemaCheck(SchemaState.Ahead, "journal", [FutureMigration]).Reason, check.Reason);
@@ -87,7 +87,7 @@ public sealed class SchemaCompatibilityTests
     public async Task An_identity_schema_ahead_of_the_image_wins_over_a_journal_behind_it()
     {
         await using var journal = await CoreDatabase.CreateAsync(EarlierJournal);
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         await using (var db = identity.CreateDbContext()) await RecordMigrationAsync(db, FutureMigration);
         var check = await CheckAsync(journal, identity);
         Assert.Equal(SchemaState.Ahead, check.State);
@@ -99,7 +99,7 @@ public sealed class SchemaCompatibilityTests
     public async Task A_worker_refuses_to_start_on_a_newer_schema_and_says_why()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         await using (var db = journal.Context(Guid.NewGuid())) await RecordMigrationAsync(db, FutureMigration);
         var owner = Guid.NewGuid();
         // The paper module needs no broker, so the whole entrypoint runs; it must stop before the host starts.
@@ -124,7 +124,7 @@ public sealed class SchemaCompatibilityTests
     public async Task The_worker_uses_the_same_check_and_lets_a_current_schema_through()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Configuration.AddInMemoryCollection(Settings(journal, identity, Guid.NewGuid()));
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>

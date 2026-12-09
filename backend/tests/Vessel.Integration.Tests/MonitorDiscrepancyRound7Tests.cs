@@ -142,7 +142,7 @@ public sealed class MonitorDiscrepancyRound7Tests
         public DiscrepancyPostgresTheoryAttribute()
         {
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("Vessel_TEST_POSTGRES")))
-                Skip = "Set Vessel_TEST_POSTGRES to a real PostgreSQL connection with CREATE SCHEMA permission.";
+                Skip = "Set Vessel_TEST_POSTGRES to a disposable PostgreSQL server whose role may CREATE DATABASE.";
         }
     }
     private sealed class Probe(IMonitorEvaluator inner) : IMonitorEvaluator

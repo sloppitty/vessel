@@ -205,7 +205,7 @@ public sealed class WalletIsolationApi : IsolationHost
     /// <summary>The host's configuration, as the offline <c>identity</c> commands read it.</summary>
     internal IConfiguration Configuration => new ConfigurationBuilder().AddInMemoryCollection(Settings(Database)).Build();
 
-    private protected override async Task PrepareAsync(CoreDatabase journal) => identity = await IdentityDatabase.CreateAsync();
+    private protected override async Task PrepareAsync(CoreDatabase journal) => identity = await IdentityDatabase.CreateAsync(journal);
 
     private protected override bool UsesTestScheme => false;
 

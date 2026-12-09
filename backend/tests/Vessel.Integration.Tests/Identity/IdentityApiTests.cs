@@ -312,7 +312,7 @@ public sealed class IdentityApiTests
     public async Task Readiness_checks_both_schemas_and_requires_an_active_operator_wallet()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var database = await IdentityDatabase.CreateAsync();
+        await using var database = await IdentityDatabase.CreateAsync(journal);
         var owner = Guid.NewGuid();
         var settings = database.ConfigurationValues(owner);
         settings["ConnectionStrings:Vessel"] = journal.ConnectionString;
@@ -332,7 +332,7 @@ public sealed class IdentityApiTests
     public async Task Open_registration_is_ready_without_an_operator_wallet_and_admits_any_wallet_to_its_own_journal()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var database = await IdentityDatabase.CreateAsync();
+        await using var database = await IdentityDatabase.CreateAsync(journal);
         var owner = Guid.NewGuid();
         var settings = database.ConfigurationValues(owner);
         settings["ConnectionStrings:Vessel"] = journal.ConnectionString;

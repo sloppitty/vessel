@@ -5,19 +5,26 @@ using Vessel.Persistence;
 
 namespace Vessel.Tests;
 
-internal sealed class CoreDatabase(string admin, string schema, string connectionString) : IAsyncDisposable
+/// <summary>
+/// A test's own journal. Fully migrated journals are copies of <see cref="JournalTemplate"/> in their own database;
+/// a journal at an earlier migration is migrated into a fresh schema of the test database, as a migration test needs.
+/// </summary>
+internal sealed class CoreDatabase(Func<Task> drop, string connectionString) : IAsyncDisposable
 {
     public string ConnectionString => connectionString;
     public VesselDbContext Context(Guid owner) => new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(connectionString).Options, new CoreOwner(owner));
     public static async Task<CoreDatabase> CreateAsync(string? targetMigration = null)
     {
+        if (targetMigration is null)
+        {
+            var (name, connection) = await JournalTemplate.CreateAsync();
+            return new CoreDatabase(() => JournalTemplate.DropAsync(name), connection);
+        }
         var admin = Environment.GetEnvironmentVariable("Vessel_TEST_POSTGRES")!;
         var schema = "vessel_test_" + Guid.NewGuid().ToString("N");
-        await using var connection = new NpgsqlConnection(admin);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", connection);
-        await command.ExecuteNonQueryAsync();
-        var db = new CoreDatabase(admin, schema, new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema, Pooling = false }.ConnectionString);
+        await ExecuteAsync(admin, $"CREATE SCHEMA {schema}");
+        var db = new CoreDatabase(() => ExecuteAsync(admin, $"DROP SCHEMA {schema} CASCADE"),
+            new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema, Pooling = false }.ConnectionString);
         try
         {
             await using var context = db.Context(Guid.NewGuid());
@@ -27,11 +34,12 @@ internal sealed class CoreDatabase(string admin, string schema, string connectio
         }
         catch { await db.DisposeAsync(); throw; }
     }
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync() => await drop();
+    private static async Task ExecuteAsync(string admin, string sql)
     {
         await using var connection = new NpgsqlConnection(admin);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", connection);
+        await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
     }
 }

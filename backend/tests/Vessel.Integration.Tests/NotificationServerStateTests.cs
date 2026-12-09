@@ -139,7 +139,7 @@ public sealed class NotificationServerStateTests
     public async Task Test_notifications_are_capped_at_six_requests_per_user_per_minute_in_both_auth_modes(bool wallet)
     {
         await using var database = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(database);
         var firstKey = EthECKey.GenerateKey();
         var secondKey = EthECKey.GenerateKey();
         var first = await identity.SeedAsync(firstKey);
