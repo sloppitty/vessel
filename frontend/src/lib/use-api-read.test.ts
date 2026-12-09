@@ -108,6 +108,42 @@ describe('useApiRead', () => {
     expect(calls).toHaveLength(3)
   })
 
+  it('lets the read in flight finish on new reload keys, then reads once more for the latest', async () => {
+    const { api, calls } = deferredApi()
+    const options = { keepPrevious: 'reload' as const }
+    const { result, rerender } = setup({ api, keyValue: 'a', options: { ...options, reloadKey: 0 } })
+    await flush()
+    for (const reloadKey of [1, 2, 3]) rerender({ api, keyValue: 'a', options: { ...options, reloadKey } })
+    await flush()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.signal.aborted).toBe(false)
+    // The answer for an earlier generation is kept on screen, but it is not current.
+    await act(async () => calls[0]!.resolve('A0'))
+    expect(result.current).toMatchObject({ data: 'A0', loading: true, latest: 'A0' })
+    await flush()
+    expect(calls).toHaveLength(2)
+    await act(async () => calls[1]!.resolve('A3'))
+    expect(result.current).toMatchObject({ data: 'A3', loading: false })
+    await flush()
+    expect(calls).toHaveLength(2)
+  })
+
+  it('still aborts a read that a new reload key let run, on unmount and on a new key', async () => {
+    const { api, calls } = deferredApi()
+    const view = setup({ api, keyValue: 'a', options: { reloadKey: 0 } })
+    await flush()
+    view.rerender({ api, keyValue: 'a', options: { reloadKey: 1 } })
+    view.rerender({ api, keyValue: 'b', options: { reloadKey: 1 } })
+    expect(calls[0]!.signal.aborted).toBe(true)
+    expect(calls.map(call => call.key)).toEqual(['a', 'b'])
+    view.rerender({ api, keyValue: 'b', options: { reloadKey: 2 } })
+    view.unmount()
+    expect(calls[1]!.signal.aborted).toBe(true)
+    await act(async () => calls[1]!.resolve('late'))
+    await flush()
+    expect(calls).toHaveLength(2)
+  })
+
   it('keeps the last answer for the same key while a reload runs, and only then', async () => {
     const { api, calls } = deferredApi()
     const options = { keepPrevious: 'reload' as const }

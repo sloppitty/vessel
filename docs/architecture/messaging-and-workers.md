@@ -666,7 +666,7 @@ sequenceDiagram
     Hook->>Api: GET /api/events/stream?after=head
     Api-->>Hook: status ready with nextCursor
     Api-->>Hook: event frames with SSE id resume cursors
-    Hook->>Shell: debounced reload of stored state (250 ms)
+    Hook->>Shell: one reload a second of the reads the events can change
     Note over Hook,Api: on close, reconnect from the last cursor with backoff
     Api-->>Hook: status reset (other epoch or pruned cursor)
     Hook->>Shell: reload stored state, continue from nextCursor

@@ -196,7 +196,7 @@ describe('PaperExecutionPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Paper execution could not be loaded.')
   })
 
-  it('clears on generation changes and ignores an aborted generation response', async () => {
+  it('clears on generation changes, lets the earlier read finish without showing it, then reads again', async () => {
     const first = deferred<PaperPlayState>()
     const second = deferred<PaperPlayState>()
     const api = makeApi()
@@ -205,11 +205,13 @@ describe('PaperExecutionPanel', () => {
     const view = render(<PaperExecutionPanel api={api} playId={playId} reloadGeneration={1} onState={onState} />)
     const oldSignal = api.paperState.mock.calls[0]?.[1]
     view.rerender(<PaperExecutionPanel api={api} playId={playId} reloadGeneration={2} onState={onState} />)
-    expect(oldSignal?.aborted).toBe(true)
+    expect(oldSignal?.aborted).toBe(false)
+    expect(api.paperState).toHaveBeenCalledOnce()
     // The parent is told once that no state is known; a second read starting does not repeat it.
     expect(onState).toHaveBeenCalledTimes(1)
     expect(onState).toHaveBeenLastCalledWith(null)
     await act(async () => first.resolve(state))
+    expect(api.paperState).toHaveBeenCalledTimes(2)
     expect(screen.getByText('Loading paper execution…')).toBeInTheDocument()
     expect(onState).toHaveBeenLastCalledWith(null)
     await act(async () => second.resolve({ ...state, realizedPnlUsd: '8' }))

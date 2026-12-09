@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { errorMessage } from '@/api/errors'
+import { generationReads } from './generation-reads'
 
 export interface ApiReadOptions<T = unknown> {
   /** Shown for a failure that carries no API-safe text. */
   fallback: string
   /** False reads nothing: no data, no error, not loading. */
   enabled?: boolean
-  /** Another read of the same `key` whenever this changes (compared with `Object.is`), such as a shell reload generation. */
+  /**
+   * Another read of the same `key` whenever this changes (compared with `Object.is`), such as a shell reload generation.
+   * A change never aborts the read in flight: once it settles, one more read follows for the latest `reloadKey`.
+   */
   reloadKey?: unknown
   /**
    * What stays on screen while a read runs. `reload`: the last answer for the same `key`, so a reload never blanks the
@@ -52,9 +56,11 @@ const sameRequest = (a: Request, b: Request) =>
   a.api === b.api && Object.is(a.key, b.key) && Object.is(a.reloadKey, b.reloadKey) && a.count === b.count
 
 /**
- * One read of `api` for `key`, compared with `Object.is` like an effect dependency. A new API, key, `reloadKey` or
- * `reload()` aborts the read in flight, as does unmounting, and an answer that belongs to a superseded request or a
- * replaced API is never applied. `read` may change on every render; the read uses the one from the render that started it.
+ * One read of `api` for `key`, compared with `Object.is` like an effect dependency. A new API, key or `reload()` aborts
+ * the read in flight, as do disabling and unmounting, and an answer that belongs to a superseded request or a replaced
+ * API is never applied. A new `reloadKey` lets the read in flight finish and then reads again (see `generationReads`), so
+ * a burst of reloads cannot keep a slow read from ever finishing. `read` may change on every render; the read uses the
+ * one from the render that started it.
  */
 export function useApiRead<A, T>(api: A, key: unknown, read: (api: A, signal: AbortSignal) => Promise<T>,
   { fallback, enabled = true, reloadKey, keepPrevious, answers, delay }: ApiReadOptions<T>): ApiRead<T> {
@@ -69,10 +75,14 @@ export function useApiRead<A, T>(api: A, key: unknown, read: (api: A, signal: Ab
   const answeredKey = useEffectEvent((data: T, asked: unknown) => answers ? answers(data, asked) : asked)
   // The parameters of the render that ends a turn, read as its cleanup runs.
   const next = useEffectEvent(() => enabled ? { api, key, reloadKey, count } : null)
+  const currentReloadKey = useEffectEvent(() => reloadKey)
+  // Asks the current turn to read again for a new reload key; null while no read may start.
+  const reread = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!enabled) return
     const settle = (next: Settled<T>) => { last.current = next; setSettled(next) }
-    const request = { api, key, reloadKey, count }
+    // The latest request of this turn: a new reload key reads again without ending the turn.
+    let request: Request = { api, key, reloadKey: currentReloadKey(), count }
     const adopt = adopted.current
     adopted.current = null
     const end = () => {
@@ -83,29 +93,36 @@ export function useApiRead<A, T>(api: A, key: unknown, read: (api: A, signal: Ab
         sameRequest(upcoming, { ...request, key: previous.answered })) adopted.current = upcoming
       else settle({ ...previous, superseded: true })
     }
-    if (adopt && sameRequest(adopt, request)) return end
     const controller = new AbortController()
-    const done = (data: T | null, error: string | null, cause: unknown) => settle({ ...request,
-      answered: error === null ? answeredKey(data as T, key) : key, data, error, cause,
-      latest: error === null ? data : last.current?.api === api ? last.current.latest : null })
-    const begin = () => {
+    const adopting = adopt !== null && sameRequest(adopt, request)
+    const reads = generationReads(controller.signal, currentReloadKey, reloadKey => {
+      // A later read of this turn makes the earlier answer a superseded request's (it may still be kept on screen).
+      if (!Object.is(reloadKey, request.reloadKey)) end()
+      const asked: Request = request = { api, key, reloadKey, count }
+      const done = (data: T | null, error: string | null, cause: unknown) => settle({ ...asked,
+        answered: error === null ? answeredKey(data as T, key) : key, data, error, cause,
+        latest: error === null ? data : last.current?.api === api ? last.current.latest : null })
       // A client that refuses its arguments synchronously fails like any other read.
       let pending: Promise<T>
       try { pending = start(controller.signal) } catch (cause) { pending = Promise.reject(cause) }
-      pending.then(data => {
+      return pending.then(data => {
         if (!controller.signal.aborted) done(data, null, undefined)
       }, (cause: unknown) => { if (!controller.signal.aborted) done(null, failed(cause), cause) })
-    }
-    // The read starts here, as the effect runs, unless it waits for `delay`.
-    const timer = delay ? setTimeout(begin, delay) : undefined
-    if (!delay) begin()
+    }, adopting ? { generation: request.reloadKey } : undefined)
+    const begin = () => { reread.current = reads; reads() }
+    // The read starts here, as the effect runs, unless it waits for `delay` or the answer is adopted.
+    const timer = !adopting && delay ? setTimeout(begin, delay) : undefined
+    if (adopting || !delay) begin()
     return () => {
       clearTimeout(timer)
       controller.abort()
+      reread.current = null
       // Matching parameters do not identify a request: returning to an earlier key, or enabling again, starts a new one.
       end()
     }
-  }, [api, key, reloadKey, count, enabled, delay])
+  }, [api, key, count, enabled, delay])
+  // Declared after the read effect, so a turn that starts with this key has already read for it.
+  useEffect(() => { reread.current?.() }, [reloadKey])
   const reload = useCallback(() => setCount(value => value + 1), [])
   if (!enabled) return { data: null, error: null, cause: undefined, loading: false, latest: null, reload }
   const own = settled?.api === api ? settled : null

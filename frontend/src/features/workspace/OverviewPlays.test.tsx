@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { render } from '@/test/render'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -118,17 +118,20 @@ describe('Overview plays', () => {
     expect(browse).toHaveBeenCalledExactlyOnceWith('progress')
     expect(read).toHaveBeenCalledTimes(2)
   })
-  it('refreshes on Reload and ignores stale or aborted reads', async () => {
+  it('refreshes on Reload once the read in flight finishes, shows the newer answer and aborts on unmount', async () => {
     let resolve!: (value: PlayList) => void
     const read = vi.fn(playsFrom([summary('open')])).mockImplementationOnce(() => new Promise(yes => { resolve = yes }))
     const client = api([summary('open')], read)
     const { rerender, unmount } = render(<OverviewPlays {...props} api={client} />)
     const oldSignal = read.mock.calls[0]![1] as AbortSignal
     rerender(<OverviewPlays {...props} reloadGeneration={1} api={client} />)
-    expect(oldSignal.aborted).toBe(true)
-    await screen.findByRole('button', { name: 'Open open idea' })
+    rerender(<OverviewPlays {...props} reloadGeneration={2} api={client} />)
+    expect(oldSignal.aborted).toBe(false)
+    expect(read).toHaveBeenCalledOnce()
     resolve({ plays: [summary('paused')], view: 'progress', page: 1, pageSize: 5, totalCount: 1 })
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open paused idea' })).not.toBeInTheDocument())
+    await screen.findByRole('button', { name: 'Open open idea' })
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Open paused idea' })).not.toBeInTheDocument()
     unmount()
     expect((read.mock.calls[1]![1] as AbortSignal).aborted).toBe(true)
   })

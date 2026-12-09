@@ -8,7 +8,8 @@ import { notificationCursor, notificationFixture, notificationHeadFixture } from
 import { sessionFixture } from '@/test/identity-fixture'
 import { channelBus } from '@/test/session-channel'
 import { SessionController } from '@/features/identity/session'
-import { reconnectDelay, stableStream, useMonitorEvents, type NotificationStreamHandlers } from './useMonitorEvents'
+import { reconnectDelay, reloadCoalesce, stableStream, useMonitorEvents, type NotificationStreamHandlers } from './useMonitorEvents'
+import { everything } from './invalidation'
 
 /** The head the client reads before any stored state; the fixture event lies after it. */
 const headSequence = eventCursor('9007199254740990')
@@ -66,7 +67,7 @@ describe('one shell monitor subscription', () => {
       connections[0]!.emit(ready())
       connections[0]!.emit(eventFrame())
     })
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledOnce()
   })
   it('does not reload for the opening ready status of a fresh load', async () => {
@@ -75,7 +76,7 @@ describe('one shell monitor subscription', () => {
     renderHook(() => useMonitorEvents(api, true, reload, 0))
     await advance(0)
     act(() => connections[0]!.emit(ready()))
-    await advance(300)
+    await advance(reloadCoalesce + 50)
     expect(reload).not.toHaveBeenCalled()
   })
   it('falls back to the stream head and reloads once when the head cannot be read', async () => {
@@ -87,7 +88,7 @@ describe('one shell monitor subscription', () => {
     expect(view.result.current.cursorReady).toBe(true)
     expect(connections[0]!.after).not.toBe(headSequence)
     act(() => connections[0]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('41') } }))
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledOnce()
     act(() => connections[0]!.finish())
     await advance(2000)
@@ -105,7 +106,7 @@ describe('one shell monitor subscription', () => {
       connections[0]!.emit(eventFrame({ ...monitorEventFixture, sequence: '9007199254740994' }))
       connections[0]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('9007199254740995') } })
     })
-    await advance(249)
+    await advance(reloadCoalesce - 1)
     expect(reload).not.toHaveBeenCalled()
     await advance(1)
     expect(reload).toHaveBeenCalledOnce()
@@ -126,7 +127,7 @@ describe('one shell monitor subscription', () => {
       connections[0]!.emit(ready())
       connections[0]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('1', restored) } })
     })
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledOnce()
     act(() => {
       connections[0]!.emit({ type: 'event', event: { ...monitorEventFixture, sequence: '2' }, cursor: eventCursor('2', restored) })
@@ -150,7 +151,7 @@ describe('one shell monitor subscription', () => {
     expect(connections[1]!.after).toBe(eventCursor(monitorEventFixture.sequence))
     reload.mockClear()
     act(() => connections[1]!.emit(eventFrame()))
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).not.toHaveBeenCalled()
     act(() => {
       connections[1]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('2') } })
@@ -244,10 +245,10 @@ describe('one shell monitor subscription', () => {
     await advance(0)
     await advance(59_999)
     expect(reload).not.toHaveBeenCalled()
-    await advance(251)
+    await advance(reloadCoalesce + 1)
     expect(reload).toHaveBeenCalledOnce()
     act(() => connections[0]!.emit(ready()))
-    await advance(250)
+    await advance(reloadCoalesce)
     reload.mockClear()
     await advance(60_000)
     expect(reload).not.toHaveBeenCalled()
@@ -260,15 +261,15 @@ describe('one shell monitor subscription', () => {
     renderHook(() => useMonitorEvents(api, true, reload, 0))
     await advance(0)
     // The stream never became ready: the fallback reloads stored data, which fails while the API is down.
-    await advance(60_250)
+    await advance(60_000 + reloadCoalesce)
     expect(reload).toHaveBeenCalledOnce()
     // The stream connects with no events to catch up on; nothing else would clear the failed reload.
     act(() => connections[0]!.emit(ready()))
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledTimes(2)
     // A later status of the same healthy stream adds nothing.
     act(() => connections[0]!.emit(ready()))
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledTimes(2)
   })
   it('aborts on API replacement, disconnect and unmount and ignores late callbacks and queued reloads', async () => {
@@ -515,7 +516,7 @@ describe('the notification feed on the shared stream', () => {
       connections[0]!.emit(ready())
       connections[0]!.emit(status('reset', 3, 1))
     })
-    await advance(300)
+    await advance(reloadCoalesce + 50)
     expect(reload).not.toHaveBeenCalled()
     expect(feed.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'reset' }))
     expect(api.notificationHead).toHaveBeenCalledTimes(2)
@@ -524,7 +525,7 @@ describe('the notification feed on the shared stream', () => {
     act(() => connections[0]!.emit(item(40)))
     expect(feed.onFrame).not.toHaveBeenCalled()
     act(() => connections[0]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('2') } }))
-    await advance(250)
+    await advance(reloadCoalesce)
     expect(reload).toHaveBeenCalledOnce()
     act(() => connections[0]!.finish())
     await advance(2000)
@@ -576,5 +577,72 @@ describe('the notification feed on the shared stream', () => {
     await advance(60_000)
     expect(feed.onHead).toHaveBeenLastCalledWith(expect.objectContaining({ workerOnline: false }))
     expect(connections).toHaveLength(1)
+  })
+})
+
+describe('event-scoped reloads', () => {
+  const fill = (sequence: number, type = 'execution.filled') =>
+    eventFrame({ ...monitorEventFixture, type, sequence: String(9007199254740990 + sequence) })
+  it('coalesces a burst of fills into one trailing reload of the reads a fill can change, for its account and Play', async () => {
+    const { api, connections } = client()
+    const reload = vi.fn()
+    renderHook(() => useMonitorEvents(api, true, reload, 0))
+    await advance(0)
+    act(() => {
+      connections[0]!.emit(ready())
+      for (let index = 1; index <= 40; index++) connections[0]!.emit(fill(index))
+    })
+    await advance(reloadCoalesce - 1)
+    expect(reload).not.toHaveBeenCalled()
+    await advance(1)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledWith([{ areas: ['overview', 'plays', 'activity', 'review'],
+      accountId: monitorEventFixture.subject.accountId, playId: monitorEventFixture.subject.playId }])
+    // A steady stream reloads at most once per window.
+    act(() => connections[0]!.emit(fill(41)))
+    await advance(reloadCoalesce / 2)
+    act(() => connections[0]!.emit(fill(42)))
+    await advance(reloadCoalesce / 2)
+    expect(reload).toHaveBeenCalledTimes(2)
+    await advance(reloadCoalesce)
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+  it('reloads everything for an unknown event type and for a reset', async () => {
+    const { api, connections } = client()
+    const reload = vi.fn()
+    renderHook(() => useMonitorEvents(api, true, reload, 0))
+    await advance(0)
+    act(() => {
+      connections[0]!.emit(ready())
+      connections[0]!.emit(fill(1, 'something.new'))
+    })
+    await advance(reloadCoalesce)
+    expect(reload).toHaveBeenLastCalledWith([everything])
+    act(() => connections[0]!.emit({ type: 'status', status: { state: 'reset', nextCursor: eventCursor('9007199254740999') } }))
+    await advance(reloadCoalesce)
+    expect(reload).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenLastCalledWith([everything])
+  })
+  it('lets a slow summary read finish on a new generation, then reads it once more, and aborts it on unmount', async () => {
+    const { api } = client()
+    const answers: ((summary: typeof monitorSummaryFixture) => void)[] = []
+    const signals: AbortSignal[] = []
+    vi.mocked(api.monitor).mockImplementation(signal => {
+      signals.push(signal!)
+      return new Promise(resolve => { answers.push(resolve) })
+    })
+    const view = renderHook(({ generation }) => useMonitorEvents(api, true, vi.fn(), generation), { initialProps: { generation: 0 } })
+    await advance(0)
+    expect(api.monitor).toHaveBeenCalledOnce()
+    view.rerender({ generation: 1 })
+    view.rerender({ generation: 2 })
+    await advance(0)
+    expect(api.monitor).toHaveBeenCalledOnce()
+    expect(signals[0]!.aborted).toBe(false)
+    await act(async () => answers[0]!(monitorSummaryFixture))
+    expect(view.result.current.summary).toEqual(monitorSummaryFixture)
+    expect(api.monitor).toHaveBeenCalledTimes(2)
+    view.unmount()
+    expect(signals[1]!.aborted).toBe(true)
   })
 })

@@ -15,15 +15,17 @@ import { OverviewPlays } from './OverviewPlays'
 import { OverviewAllocation } from './OverviewAllocation'
 import { OverviewIncidents } from './OverviewIncidents'
 import { incidentsBeyondCap, type Incident } from '@/features/monitor/incidents'
+import type { ReadArea } from './invalidation'
 
-export function OverviewPage({ data, api, monitors = [], incidents = [], overviewQuery, setOverviewQuery, reloadKey, refreshAllAction, refreshing,
+export function OverviewPage({ data, api, monitors = [], incidents = [], overviewQuery, setOverviewQuery, reloadKeys, refreshAllAction, refreshing,
   onAddAccount, onCreatePortfolio, onAccounts, onActivity, viewAccount, sync, manageAccount, browsePlays, viewPlay, reload }: {
   data: Overview; api: WorkspaceApi; overviewQuery: OverviewQuery
   monitors?: AccountMonitor[]
   /** Open monitor incidents across every monitored account, from the shell's monitor summary. */
   incidents?: readonly Incident[]
   setOverviewQuery: (query: OverviewQuery | ((previous: OverviewQuery) => OverviewQuery)) => void
-  reloadKey: number; refreshAllAction: ReactNode; refreshing: string | null
+  /** Reload generations of the scope's reads, by area. */
+  reloadKeys: Readonly<Record<ReadArea, number>>; refreshAllAction: ReactNode; refreshing: string | null
   onAddAccount: () => void; onCreatePortfolio: () => void; onAccounts: () => void; onActivity: () => void
   viewAccount: (id: string) => void; sync: (id: string) => Promise<void>; manageAccount: (account: BrokerAccount) => void
   browsePlays: (view: PlayView) => void; viewPlay: (id: string) => void; reload: () => void
@@ -38,9 +40,9 @@ export function OverviewPage({ data, api, monitors = [], incidents = [], overvie
     {/* Above the metric tiles and only while an incident is open; Allocation stays between the tiles and Summary. */}
     <OverviewIncidents incidents={incidents} more={incidentsBeyondCap(monitors)} accounts={accounts} onOpenAccount={viewAccount}
       onOpenPlay={viewPlay} />
-    <OverviewSummary api={api} query={overviewQuery} onQuery={setOverviewQuery} reloadGeneration={reloadKey}
+    <OverviewSummary api={api} query={overviewQuery} onQuery={setOverviewQuery} reloadGeneration={reloadKeys.overview}
       fallback={data} accountCount={scopedAccounts.length} workspaceNote={data.scopeNote}
-      {...(api.tradingMode === 'paper' ? {} : { extraMetric: <OverviewOpenRisk api={api} scope={overviewQuery.scope} reloadKey={reloadKey} /> })}
+      {...(api.tradingMode === 'paper' ? {} : { extraMetric: <OverviewOpenRisk api={api} scope={overviewQuery.scope} reloadKey={reloadKeys.plays} /> })}
       beforeSummary={<OverviewAllocation accounts={accounts} portfolios={portfolios} scope={overviewQuery.scope}
         onScope={scope => setOverviewQuery(query => ({ ...query, scope }))} />} />
     {!accounts.length ? <section className="shell-panel workspace-start">
@@ -67,9 +69,9 @@ export function OverviewPage({ data, api, monitors = [], incidents = [], overvie
           <button className="text-action" onClick={onActivity}>View activity<ArrowRight size={14} /></button>
         </header>
         <ActivityOperations api={api} accounts={accounts} scope={overviewQuery.scope}
-          compact reloadGeneration={reloadKey} onOpenPlay={viewPlay} onCreated={reload} />
+          compact reloadGeneration={reloadKeys.activity} onOpenPlay={viewPlay} onCreated={reload} />
       </section>
-      <OverviewPlays api={api} accounts={accounts} scope={overviewQuery.scope} reloadGeneration={reloadKey}
+      <OverviewPlays api={api} accounts={accounts} scope={overviewQuery.scope} reloadGeneration={reloadKeys.plays}
         onBrowse={browsePlays} onOpen={viewPlay} />
     </div>
   </>

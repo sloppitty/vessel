@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { WorkspaceApi } from '@/api/workspace'
 import type { MonitorSummary } from '@/api/monitor'
 import type { NotificationFrame, NotificationHead, NotificationsStatus } from '@/api/notifications'
@@ -7,6 +7,8 @@ import {
   isAfter, isNotificationAfter, isStaleNotificationCursor, isUnknownCursor, readHeadCursor, unknownCursor,
   type EventCursor, type NotificationCursor,
 } from '@/api/event-cursor'
+import { generationReads } from '@/lib/generation-reads'
+import { eventScope, everything, mergeScopes, type ReadScope } from './invalidation'
 
 /** Reconnect delays grow from 2 s to 60 s, with jitter so several tabs do not retry together. */
 export function reconnectDelay(attempt: number, random = Math.random()) {
@@ -18,6 +20,11 @@ export const stableStream = 30_000
 /** The server refuses a fifth stream per owner. After repeated refusals, retry rarely and say why. */
 const refusalLimit = 3
 const refusedRetry = 300_000
+/**
+ * Stored reloads wait this long after the first change, and every change meanwhile joins the same reload: an import of
+ * many fills reloads at most once a second.
+ */
+export const reloadCoalesce = 1_000
 
 /** Receives the owner's notification feed from the shared stream. None of it reloads stored workspace state. */
 export interface NotificationStreamHandlers {
@@ -40,8 +47,12 @@ export interface NotificationStreamHandlers {
  * never holds stored reads: the stream opens without notifications and the head is retried on the fallback timer.
  * With `refreshWorkspace` false, only the real notification feed runs: no monitor summary reads or page reloads.
  * `onReconnect` hears every stream that opens after an earlier one of this hook ended, such as after an API restart.
+ *
+ * `reload` hears which stored reads changed: each event's scope (see `eventScope`), or everything after a reset, a
+ * missed window or a stream without a known head. `generation` is the monitor summary's reload generation; a new one
+ * reads the summary again once the read in flight finishes.
  */
-export function useMonitorEvents(api: WorkspaceApi, enabled: boolean, reload: () => void, generation: number,
+export function useMonitorEvents(api: WorkspaceApi, enabled: boolean, reload: (scopes: readonly ReadScope[]) => void, generation: number,
   notifications?: NotificationStreamHandlers, refreshWorkspace = true, onReconnect?: () => void) {
   const [head, setHead] = useState<{ api: WorkspaceApi; cursor: EventCursor | null } | null>(null)
   const [result, setResult] = useState<{ api: WorkspaceApi; summary: MonitorSummary } | null>(null)
@@ -84,16 +95,22 @@ export function useMonitorEvents(api: WorkspaceApi, enabled: boolean, reload: ()
     return () => controller.abort()
   }, [api, enabled, headKnown, withNotifications])
 
+  // A new generation or health tick reads the summary again after the read in flight, never aborting it.
+  const summaryGeneration = useEffectEvent(() => `${generation}.${healthGeneration}`)
+  const rereadSummary = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (!enabled || !headKnown || !refreshWorkspace) return
     const controller = new AbortController()
-    Promise.resolve().then(() => api.monitor(controller.signal)).then(summary => {
+    const reads = generationReads(controller.signal, summaryGeneration, () => Promise.resolve().then(() => api.monitor(controller.signal)).then(summary => {
       if (!controller.signal.aborted) { setResult({ api, summary }); setError(null) }
-    }).catch(cause => {
+    }, cause => {
       if (!controller.signal.aborted) setError({ api, message: cause instanceof ApiError ? cause.message : 'Monitor status is unavailable.' })
-    })
-    return () => controller.abort()
-  }, [api, enabled, headKnown, generation, healthGeneration, refreshWorkspace])
+    }))
+    rereadSummary.current = reads
+    reads()
+    return () => { controller.abort(); rereadSummary.current = null }
+  }, [api, enabled, headKnown, refreshWorkspace])
+  useEffect(() => { rereadSummary.current?.() }, [generation, healthGeneration])
 
   useEffect(() => {
     if (!enabled || start === null || !notificationsSettled) return
@@ -112,12 +129,18 @@ export function useMonitorEvents(api: WorkspaceApi, enabled: boolean, reload: ()
     let retry: ReturnType<typeof setTimeout> | undefined
     let stable: ReturnType<typeof setTimeout> | undefined
     let debounce: ReturnType<typeof setTimeout> | undefined
-    const refresh = () => {
-      if (!refreshWorkspace || controller.signal.aborted || debounce !== undefined) return
+    // The scopes of the changes since the last reload; one trailing reload carries them all.
+    let stale: ReadScope[] = []
+    const refresh = (scope: ReadScope = everything) => {
+      if (!refreshWorkspace || controller.signal.aborted) return
+      stale.push(scope)
+      if (debounce !== undefined) return
       debounce = setTimeout(() => {
         debounce = undefined
-        if (!controller.signal.aborted) latestReload.current()
-      }, 250)
+        const scopes = mergeScopes(stale)
+        stale = []
+        if (!controller.signal.aborted) latestReload.current(scopes)
+      }, reloadCoalesce)
     }
     const readNotificationHead = () => {
       if (!handlers.current) return
@@ -169,7 +192,7 @@ export function useMonitorEvents(api: WorkspaceApi, enabled: boolean, reload: ()
           } else if (frame.type === 'event') {
             failures = 0
             // Each event frame names its own resume cursor; a reconnect resumes after the last one handled.
-            if (isAfter(frame.cursor, cursor)) { cursor = frame.cursor; refresh() }
+            if (isAfter(frame.cursor, cursor)) { cursor = frame.cursor; refresh(eventScope(frame.event)) }
           } else if (notificationCursor !== null) {
             // Notification frames never reload stored state; their cursor travels in the frame data.
             if (frame.type === 'notifications') {

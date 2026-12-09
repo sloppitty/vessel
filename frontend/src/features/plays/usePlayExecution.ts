@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import type { WorkspaceApi } from '@/api/workspace'
 import type { AllocateFill, LinkOrder, PlayExecution, RebindLevel, SavedPlay } from '@/api/plays'
 import { errorMessage } from '@/api/errors'
+import { generationReads } from '@/lib/generation-reads'
 
 type Context = { api: WorkspaceApi; playId: string | null }
 
@@ -83,24 +84,32 @@ export function usePlayExecution(api: WorkspaceApi, playId: string | null, statu
     return () => work.controller.abort()
   }, [context])
   const reload = useCallback(() => setRevision(value => value + 1), [])
+  // A new shell generation reads again once the read in flight finishes, never aborting it.
+  const currentGeneration = useEffectEvent(() => generation)
+  const reread = useRef<(() => void) | null>(null)
   // Not useApiRead (#115): reads and mutations are numbered on one counter, which decides whether the shown facts are fresh.
   useEffect(() => {
     if (!playId) return
-    // A newer read aborts this one, so at most one read is live.
+    // A newer read for anything but the shell generation aborts this one, so at most one read is live.
     const controller = new AbortController()
-    const started = ++sequence.current
-    api.playExecution(playId, controller.signal).then(execution => {
-      if (controller.signal.aborted) return
-      dispatch({ context, type: 'read', sequence: started, execution, basis })
-      setError(current => current?.context === context && current.source === 'action' ? current : null)
-    }).catch(cause => {
-      if (controller.signal.aborted) return
-      dispatch({ context, type: 'read-failed', sequence: started })
-      // Its message only stands while nothing newer has been applied since it started.
-      if (sequence.current === started) setError({ context, message: errorMessage(cause, 'The change could not be completed. Try again.'), source: 'read' })
+    const reads = generationReads(controller.signal, currentGeneration, () => {
+      const started = ++sequence.current
+      return api.playExecution(playId, controller.signal).then(execution => {
+        if (controller.signal.aborted) return
+        dispatch({ context, type: 'read', sequence: started, execution, basis })
+        setError(current => current?.context === context && current.source === 'action' ? current : null)
+      }, cause => {
+        if (controller.signal.aborted) return
+        dispatch({ context, type: 'read-failed', sequence: started })
+        // Its message only stands while nothing newer has been applied since it started.
+        if (sequence.current === started) setError({ context, message: errorMessage(cause, 'The change could not be completed. Try again.'), source: 'read' })
+      })
     })
-    return () => controller.abort()
-  }, [api, playId, context, status, generation, revision, basis])
+    reread.current = reads
+    reads()
+    return () => { controller.abort(); reread.current = null }
+  }, [api, playId, context, status, revision, basis])
+  useEffect(() => { reread.current?.() }, [generation])
 
   const run = useCallback(async (action: (id: string, signal: AbortSignal) => Promise<PlayExecution | void>) => {
     const work = session.current
