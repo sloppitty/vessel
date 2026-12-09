@@ -215,7 +215,23 @@ Not started.
 
 ### #192 Split PlayExecutionService
 
-Not started.
+PR: PR_URL. `PlayExecutionService` (1,052 lines) is split without a behaviour change: `ExecutionReconciler` (Monitoring's
+`IMonitorImporter`: retain, match, transitions), `PlayExecutionQueries` (execution view, allocated-fill pages, link record),
+`PlayLinkCommands` (link, reject, unlink, rebind, declare Unresolved, return to Open) and `FillAllocationService`. The
+settlement rules and transitions they share are in the internal static `PlaySettlement`. Units of work, account and Play
+locks, version fences and status changes run in the same order as before. `PlayMapping` now holds the Play's API names and
+DTOs (`StatusName`, `Summary`, `ToDtoAsync`), and `ReviewScoring` holds `Score`, `PlayScore` and `NotAllocated`, so services
+no longer call `PlayService` or `ReviewService` statics. `Settle` still does its own reads rather than `PlayLedgerBuilder`,
+because switching is not behaviour-identical: the builder reports a linked order that is not stored as incomplete, and
+`Settle` reports only stored ones. The execution view also loads linked and offered orders in one read, and the narrowed-read
+tests count these store reads. Tests use a TestKit `ExecutionServices` handle that forwards to the four services, so call
+sites changed only type names. `HostCompositionTests` resolves the four services and checks that the importer is the
+scope's `ExecutionReconciler`.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 953 passed; UseCases 738
+passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed (API fixtures unchanged); Integration 1604 passed, 2
+skipped (S3). Frontend (comment-only change): typecheck, lint and build pass; the full test run passed 4565 of 4566, and the
+one failure, `PaperSettings`, passed alone (load flake). Upgrade step: none.
 
 ### #193 PlaysPage reducer and grouped PlayWorkspace props
 

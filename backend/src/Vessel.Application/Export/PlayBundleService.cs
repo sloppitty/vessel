@@ -26,7 +26,7 @@ namespace Vessel.Application.Export;
 /// be opened is listed as unavailable rather than failing the bundle, and <c>play.json</c>, written last, says which.
 /// </para>
 /// </summary>
-public sealed partial class PlayBundleService(PlayService plays, PlayExecutionService executions, DiaryService diary, EvidenceService evidence,
+public sealed partial class PlayBundleService(PlayService plays, PlayExecutionQueries executions, DiaryService diary, EvidenceService evidence,
     IVenueRegistry venues, TimeProvider time, IUnitOfWork unitOfWork, PaperTradingService paper)
 {
     /// <summary>Bundles built at once in this process; later downloads wait their turn.</summary>

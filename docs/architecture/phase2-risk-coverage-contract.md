@@ -233,7 +233,7 @@ Covers G-02 step 2. Builds on 1.5's list and copy.
 Covers D-20. No decision.
 
 - **Retention is unchanged.** Every order an order read returns is already
-  retained (`PlayExecutionService.RetainAsync`). The cut at the Play's
+  retained (`ExecutionReconciler.RetainAsync`). The cut at the Play's
   creation is in the reconciliation, matching and Execution-panel reads,
   which load and offer only orders placed at or after it. Nothing narrows the
   existing retention.

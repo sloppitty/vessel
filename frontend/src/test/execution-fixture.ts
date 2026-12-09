@@ -2,7 +2,7 @@ import type { ManualExecutions } from '@/api/diary'
 import type { EntryProgress, PlayExecution } from '@/api/plays'
 
 /**
- * The Play execution fields the API always sends (`PlayExecutionService.GetAsync`), at their empty values, for hand-built
+ * The Play execution fields the API always sends (`PlayExecutionQueries.GetAsync`), at their empty values, for hand-built
  * fixtures that do not exercise them. `funding` is left out: the API omits it when null.
  */
 export const executionDefaults = {

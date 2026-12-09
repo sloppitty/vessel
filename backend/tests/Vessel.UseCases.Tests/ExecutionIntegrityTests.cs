@@ -36,7 +36,7 @@ public sealed class ExecutionIntegrityTests
         return planned;
     }
 
-    private PlayExecutionService Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
+    private ExecutionServices Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private void Add(string id, string side, decimal price, int minute, decimal size = 1, string status = "filled", bool reduceOnly = false,
         params ImportedFill[] fills)

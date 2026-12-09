@@ -101,13 +101,13 @@ public sealed class ExecutionNarrowedReadsTests
         public ValueTask DisposeAsync() => Database.DisposeAsync();
     }
 
-    private static PlayExecutionService Service(VesselDbContext db, IPlayExecutionStore store) =>
+    private static ExecutionServices Service(VesselDbContext db, IPlayExecutionStore store) =>
         new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private static IPlayExecutionStore Store(VesselDbContext db, bool narrowed) =>
         narrowed ? new ExecutionStore(db, TestUnitOfWork.For(db)) : new FullReadStore(new ExecutionStore(db, TestUnitOfWork.For(db)));
 
-    private static Task Reconcile(VesselDbContext db, PlayExecutionService service, Account account) =>
+    private static Task Reconcile(VesselDbContext db, ExecutionServices service, Account account) =>
         TestUnitOfWork.For(db).ExecuteAsync(async () =>
         {
             await service.ReconcileImportedAsync(account, new VenueOrderReadResult([], T0.AddHours(1), "test"), [], default);
@@ -312,7 +312,7 @@ public sealed class ExecutionNarrowedReadsTests
             closedLink = (await db.OrderLinks.SingleAsync(l => l.PlayId == Closed)).Id;
             dismissed = (await db.OrderLinks.SingleAsync(l => l.PlayId == First && l.ImportedOrderId == suggested)).Id;
         }
-        async Task<int> Status(Func<PlayExecutionService, Task> action, Guid? owner = null)
+        async Task<int> Status(Func<ExecutionServices, Task> action, Guid? owner = null)
         {
             await using var db = seeded.Database.Context(owner ?? seeded.Owner);
             return (await Assert.ThrowsAsync<ProblemException>(() => action(Service(db, Store(db, narrowed: true))))).StatusCode;

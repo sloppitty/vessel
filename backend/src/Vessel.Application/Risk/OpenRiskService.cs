@@ -44,7 +44,7 @@ public sealed class OpenRiskService(IOpenRiskStore store, IWorkspaceStore worksp
                      .OrderBy(f => f.Play.CreatedAtUtc).ThenBy(f => f.Play.Id))
         {
             var risk = Risk(fact, PlayDocuments.Read(fact.Play.Plan), fact.Play.InstrumentSource);
-            plays.Add(new(fact.Play.Id, fact.Play.Title, fact.Play.Direction, PlayService.StatusName(fact.Play.Status), fact.Play.AccountId,
+            plays.Add(new(fact.Play.Id, fact.Play.Title, fact.Play.Direction, PlayMapping.StatusName(fact.Play.Status), fact.Play.AccountId,
                 risk.Risk?.ToString(), risk.Reason, risk.Risk is { } value && !value.Terminates, Protection(fact)));
         }
         OpenRiskDirectionDto Direction(string direction)

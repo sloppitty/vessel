@@ -54,10 +54,10 @@ public sealed class VenueRegistryTests : VenueRegistryTestsSupport
         var account = new Account(Guid.NewGuid(), Guid.NewGuid(), "other", "A", TradingMode.Real);
         account.Configure(null, "0x0123456789abcdef0123456789abcdef01234567", null);
         var play = Plan(account);
-        Assert.Equal("Orders are only tracked at venues that provide them.", PlayExecutionService.UntrackedReason(play, account, Other));
+        Assert.Equal("Orders are only tracked at venues that provide them.", PlayExecutionQueries.UntrackedReason(play, account, Other));
         var tracked = Other with { Capabilities = Other.Capabilities with { Orders = true } };
-        Assert.Null(PlayExecutionService.UntrackedReason(play, account, tracked));
-        Assert.NotNull(PlayExecutionService.UntrackedReason(play, account, null));
+        Assert.Null(PlayExecutionQueries.UntrackedReason(play, account, tracked));
+        Assert.NotNull(PlayExecutionQueries.UntrackedReason(play, account, null));
     }
 
     [Fact]

@@ -42,7 +42,10 @@ public static class ApplicationServices
         services.AddScoped<EvidenceService>();
         services.AddScoped<PlayService>();
         services.AddScoped<DiaryService>();
-        services.AddScoped<PlayExecutionService>();
+        services.AddScoped<PlayExecutionQueries>();
+        services.AddScoped<PlayLinkCommands>();
+        services.AddScoped<FillAllocationService>();
+        services.AddScoped<ExecutionReconciler>();
         services.AddScoped<SizingService>();
         services.AddScoped<Vessel.Application.Risk.OpenRiskService>();
         services.AddScoped<Vessel.Application.Risk.LossLimitService>();
@@ -92,7 +95,7 @@ public static class ApplicationServices
         services.TryAddScoped<AccountReadPolicy>();
         services.AddScoped<MonitorDiscrepancyService>();
         services.AddScoped<IMonitorEvaluator>(sp => sp.GetRequiredService<MonitorDiscrepancyService>());
-        services.AddScoped<IMonitorImporter>(sp => sp.GetRequiredService<PlayExecutionService>());
+        services.AddScoped<IMonitorImporter>(sp => sp.GetRequiredService<ExecutionReconciler>());
         services.TryAddSingleton<IMonitorRunLog, MonitorRunLog>();
         services.AddScoped<MonitorCoordinator>();
         services.AddScoped<MonitorExecutionView>();

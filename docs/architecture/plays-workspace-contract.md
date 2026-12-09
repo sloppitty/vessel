@@ -244,7 +244,7 @@ the Play never disagrees with Review.
   - average entry and exit, and the fill count;
   - estimated R with the initial risk it divides by.
 
-  R comes from `ReviewService.Score`, Review's own rule. Otherwise R is null
+  R comes from `ReviewScoring.Score`, Review's own rule. Otherwise R is null
   with a reason: not closed, retrospective, excluded for fees or executions,
   no complete stop, or no plan in force at the first fill.
 - **Review tab.** The Review tab opens with the outcome:
