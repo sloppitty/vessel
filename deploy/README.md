@@ -1173,10 +1173,11 @@ unchanged.
   fallback and an expanded Activity row read the stored operations too. The
   migration `ActivityOperationResults` adds the columns they read and marks
   every stored part out of date; it changes no fact. After `migrate`, the
-  monitor worker rebuilds each account on its first sweep, and these reads
-  rebuild an account themselves if it is still out of date, waiting for it, so
-  the first Overview load after the upgrade can be as slow as one before it. To
-  rebuild ahead, run `activity-rebuild --apply` as above. With
+  monitor worker rebuilds each account on its first sweep. Until an account is
+  rebuilt these reads try to rebuild it once without waiting; if the worker
+  holds it they compute the figures in memory, as before the upgrade, so the
+  first loads after the upgrade can be as slow as before it. To rebuild ahead,
+  run `activity-rebuild --apply` as above. With
   `Vessel:Activity:ReadModel=Memory` they keep the in-memory aggregate.
 
 ## Upgrade

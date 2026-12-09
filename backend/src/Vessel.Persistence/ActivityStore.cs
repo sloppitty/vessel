@@ -52,7 +52,8 @@ public sealed class ActivityStore(VesselDbContext db) : IActivityStore
             ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var observed = await ObservationsAsync(db, accountId, TradingMode.Real, ct);
         var ids = observed.Accounts.Select(a => a.Id).ToArray();
-        // The markets the account's facts pair: a few rows, read from the indexed fact tables without their amounts.
+        // The markets the account's facts pair. This scans every retained fill, funding payment and leverage observation of
+        // the account (only their two market columns, not the facts) and returns a few distinct pairs.
         var pairs = (await db.Fills.Where(f => ids.Contains(f.AccountId)).Select(f => new { f.ContractId, f.VenueContractId }).Distinct().ToListAsync(ct))
             .Select(p => (p.ContractId, p.VenueContractId))
             .Concat((await db.FundingPayments.Where(p => ids.Contains(p.AccountId)).Select(p => new { p.ContractId, p.VenueContractId })

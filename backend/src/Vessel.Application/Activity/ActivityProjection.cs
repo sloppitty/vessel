@@ -136,15 +136,25 @@ public static class ActivityProjection
     }
 
     /// <summary>
+    /// Issue #183: the version of the projection logic a stored part was built by. Bump it whenever what
+    /// <see cref="Build"/> stores for the same facts changes (a computed column, a list row's content, a rule of
+    /// <see cref="ActivityService.Aggregate"/>): every part's <see cref="ObservationKey"/> then differs, so each part is
+    /// rebuilt by the worker or the next read without a migration.
+    /// </summary>
+    public const int LogicVersion = 1;
+
+    /// <summary>
     /// Everything besides retained history that the account's part depends on, as issue #107's rebase compares it: the
     /// account's venue, history notice, enabled state and mode; whether a snapshot exists, its completeness and positions
     /// (market, native market, exact quantity and leverage); and its funding coverage window, P&amp;L basis and notice.
-    /// The snapshot's time is checked separately against the window it was built in.
+    /// The snapshot's time is checked separately against the window it was built in. Issue #183: it starts with
+    /// <see cref="LogicVersion"/>, so a part built by older projection logic is never current.
     /// </summary>
     public static string ObservationKey(Account account, AccountSnapshot? snapshot, AccountFundingState? funding)
     {
         const char Unit = '\u001f', Record = '\u001e';
         var text = new StringBuilder()
+            .Append('v').Append(LogicVersion.ToString(CultureInfo.InvariantCulture)).Append(Record)
             .Append(account.VenueId).Append(Unit).Append(account.HistoryNotice ?? "\u0000").Append(Unit)
             .Append(account.IsEnabled).Append(Unit).Append(account.TradingMode.ToValue()).Append(Record);
         if (snapshot is null) text.Append("no-snapshot");

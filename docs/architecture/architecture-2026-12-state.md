@@ -159,8 +159,9 @@ Upgrade step: none (no migration). The monitor worker should get the same `Vesse
 ### #183 Summaries without full-history loads
 
 In review: branch `arch/183-bounded-summaries` (PR linked in trk #183). Overview totals, the sizing fallback and Review's
-imported positions read the Activity read model's stored operations, from current parts only (a stale part is rebuilt
-first): SQL counts and sums each account's period results, and applies the missing-execution rule per operation from its
+imported positions read the Activity read model's stored operations, from current parts only (a stale part gets one
+rebuild attempt that never waits; when another builder holds it or the rebuild throws, the read logs it and aggregates in
+memory as before, never a stored out-of-date figure and never a 500): SQL counts and sums each account's period results, and applies the missing-execution rule per operation from its
 stored order keys and retained quantities with a live unique-key order lookup, and the allocated-fill rule by stored fill
 IDs. An expanded row finds its operation by key and aggregates only the account's markets connected to it
 (`ActivitySlice`), checked against the stored row. Still in memory, documented: Paper, `ReadModel=Memory`, a read that
@@ -169,8 +170,14 @@ the ladder walks all decided outcomes). Verified: recorded API fixtures unchange
 compare every Overview grouping, period and scope, sizing, Review positions and every row's executions with the in-memory
 aggregate on the golden journal and a synthetic journal with scratch, partial, open, incomplete, missing-execution,
 omitted-execution and TP/SL cases over several accounts, and assert no whole-history load; allocated flags match.
-Backend Release build 0 warnings; Unit 973, UseCases 738 (1 skipped), Venues 1099 (5 skipped), Api 428, Integration 1636
-(2 S3 skipped) passed with the throwaway database. Upgrade step: `migrate` applies `20261209230000_ActivityOperationResults`
+Review round 1 (PR #192): a held claim or a throwing rebuild returns promptly with the in-memory figures (test holds the
+advisory lock and uses a failing build); an order's status, size and omission flag changed after the part is current are
+followed by Overview, sizing and Review without a rebuild (build IDs unchanged); a mismatched expanded-row slice falls back
+to the account aggregate correctly; `DatabaseIndexPlanTests` shows the period results reading
+`ix_activity_operations_results` and both reads looking orders up by `IX_imported_orders_OwnerId_AccountId_ContractId_ExternalOrderId`
+(no sequential scan of orders); parts carry `ActivityProjection.LogicVersion` in their observation key (bump on any
+projection logic change). After round 1: Release build 0 warnings; Unit 973, UseCases 738 (1 skipped), Venues 1099
+(5 skipped), Api 428, Integration 1640 (2 S3 skipped) passed with the throwaway database. Upgrade step: `migrate` applies `20261209230000_ActivityOperationResults`
 (adds columns, marks every stored part out of date); the worker rebuilds them, or run `activity-rebuild --apply` ahead.
 
 ## #174 Venue import scaling

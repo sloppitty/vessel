@@ -304,8 +304,8 @@ unchanged.
   the unrealized marks read beside it (the partition and the remaining cost basis).
 - **When a part is current.** Deferred commit triggers move a per-account revision (`activity_account_revisions`) on
   the same changes that move the owner's execution revision (#107), once per transaction per account. A part is current
-  while that revision, its observation key and its snapshot window hold. The observation key is issue #107's rebase rule:
-  the account's venue, history notice, enabled state and mode; whether it has a snapshot, its completeness and positions
+  while that revision, its observation key and its snapshot window hold. The observation key is issue #107's rebase rule,
+  prefixed since #183 with the projection logic version (`ActivityProjection.LogicVersion`): the account's venue, history notice, enabled state and mode; whether it has a snapshot, its completeness and positions
   (market, native market, exact quantity, leverage); its funding coverage window, P&L basis and notice. The snapshot
   window is the interval in which the snapshot time passes no retained instant of the account (a fill, funding
   settlement, leverage observation, omission bound or funding coverage bound, widened by a millisecond).
@@ -383,9 +383,16 @@ on the golden journal and a synthetic journal with edge cases).
   quantity across the account, and its fill IDs. Migration
   `20261209230000_ActivityOperationResults` adds them and marks every stored part out of date (revision -1), so the
   worker, a read or `activity-rebuild --apply` builds each account again; no fact changes.
-- **Current parts only.** These reads never use an out-of-date build: a part that is not current is rebuilt first,
-  waiting for another builder if one holds it (pages, by contrast, serve the last build with a notice). After three
-  attempts that cannot settle they fall back to the in-memory aggregate, as pages do.
+- **Current parts only, never waiting.** These reads are financial totals and never use an out-of-date build. A part
+  that is not current (never built or out of date) gets one rebuild attempt that does not wait, as a page's does. When
+  another builder holds that account (the worker rebuilding it, as for every account right after the migration below) or
+  the rebuild throws (a statement timeout, a deadlock, a projection error), the read returns at once, logs it, and the
+  caller aggregates the scoped accounts in memory, as before the read model; an error is never a failed request. Pages,
+  by contrast, serve the last build with a notice. After three attempts that cannot settle they fall back the same way.
+- **Projection logic version.** `ActivityProjection.LogicVersion` is part of every part's observation key. Bump it in
+  the same change whenever what a build stores for the same facts changes (a computed column, a list row's content, a
+  rule of `ActivityService.Aggregate`): every stored part is then out of date and the worker or the next read rebuilds
+  it, with no migration. A change that adds or drops columns still needs its migration.
 - **Overview.** Per account and period, SQL counts the closed and incomplete operations placed by their exit (else their
   last execution), the closed ones whose exit or net result is unknown, the known ones, and the known ones holding an
   execution of an order with known missing executions, and sums the rest. The period's bounds are compared at

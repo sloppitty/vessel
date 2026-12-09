@@ -263,9 +263,11 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     }
 
     /// <summary>
-    /// Issue #183: reads <paramref name="read"/> from current parts only, in one repeatable-read snapshot. A part that is not
-    /// current is rebuilt first, waiting for another builder (summaries are never served from an out-of-date build, so they
-    /// equal the in-memory aggregate's). Null when writes kept racing the read; the caller then falls back to the aggregate.
+    /// Issue #183: reads <paramref name="read"/> from current parts only, in one repeatable-read snapshot. Summaries are
+    /// financial totals and are never served from an out-of-date build, so a part that is not current (never built or out of
+    /// date) gets one rebuild attempt that never waits, as a page's does. When another builder holds that account (the worker
+    /// is building it, as after a migration that marks every part out of date) or the rebuild fails, this returns null at once
+    /// and the caller aggregates in memory, as before the read model; so does a read that writes kept racing.
     /// </summary>
     private async Task<T?> SettledAsync<T>(IReadOnlySet<Guid>? scope, Func<ActivityObservations, Dictionary<Guid, Part>, Task<T?>> read,
         CancellationToken ct) where T : class
@@ -284,7 +286,22 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 }
                 await transaction.CommitAsync(ct);
             }
-            foreach (var id in stale) await RefreshAsync(id, ct);
+            foreach (var id in stale)
+            {
+                ActivityRefreshOutcome outcome;
+                try { outcome = await TryRefreshAsync(id, ct); }
+                catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    logger.LogWarning("The Activity rebuild of account {AccountId} during a summary read failed with {ErrorType}; the " +
+                        "summary is aggregated in memory.", id, error.GetType().Name);
+                    return null;
+                }
+                if (outcome == ActivityRefreshOutcome.Busy)
+                {
+                    logger.LogInformation("Another builder holds the Activity part of account {AccountId}; the summary is aggregated in memory.", id);
+                    return null;
+                }
+            }
         }
         return null;
     }
@@ -310,20 +327,10 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         """;
 
     /// <summary>
-    /// Issue #183: Overview's realized-result inputs for these accounts from current parts: per account, the closed and
-    /// incomplete operations placed in the period by their exit (else their last execution), counted and summed in SQL with
-    /// the missing-execution rule; and the observations, retained fill counts and coverage the totals read beside them.
+    /// Issue #183: Overview's per-account period results (parameters <c>owner</c>, <c>accounts</c>, <c>to</c> and nullable
+    /// <c>from</c>), read by <c>ix_activity_operations_results</c>. Public so the plan test explains the exact statement.
     /// </summary>
-    public Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
-        CancellationToken ct) => SettledAsync(accountIds.ToHashSet(), async (observed, parts) =>
-    {
-        var accounts = observed.Accounts;
-        var ids = accounts.Select(a => a.Id).ToArray();
-        var states = accounts.ToDictionary(a => a.Id, a => parts[a.Id].State);
-        var (forced, forcedCounts) = await ActivityStore.ForcedAsync(db, ids, ct);
-        var coverage = ActivityProjection.Coverage(accounts, states, forced, forcedCounts, observed.FundingStates);
-        var results = new Dictionary<Guid, ActivityAccountResult>();
-        await using (var command = Command($"""
+    public const string ResultsSql = $"""
             WITH ops AS MATERIALIZED (
                 SELECT o.account_id, o.status, o.closed_at IS NOT NULL AND o.net_result IS NOT NULL AS known, o.net_result,
                     CASE WHEN o.status = 'closed' AND o.closed_at IS NOT NULL AND o.net_result IS NOT NULL THEN {MissingSql} ELSE false END
@@ -339,8 +346,37 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 (sum(net_result::numeric) FILTER (WHERE status = 'closed' AND known AND NOT missing))::text
             FROM ops
             GROUP BY account_id
-            """, [new("owner", db.CurrentOwnerId), new("accounts", ids), Time("to", FloorMicros(asOf)),
-                Time("from", from is { } start ? CeilingMicros(start) : null)]))
+        """;
+
+    /// <summary>
+    /// Issue #183: the closed operations sizing and Review score (parameters <c>owner</c>, <c>accounts</c> and
+    /// <c>allocated</c>). Public so the plan test explains the exact statement.
+    /// </summary>
+    public const string ClosedOperationsSql = $"""
+            SELECT w.summary, w.contract_identity, w.contract_native, w.basis_notional, w.basis_quantity, w.entry_notional,
+                CASE WHEN o.status = 'closed' AND o.net_result IS NOT NULL THEN {MissingSql} ELSE false END, w.fill_ids && @allocated
+            FROM activity_operations o
+            JOIN activity_operation_rows w ON w.owner_id = @owner AND w.account_id = o.account_id AND w.operation_id = o.operation_id
+            WHERE o.owner_id = @owner AND o.account_id = ANY(@accounts) AND o.status IN ('closed', 'incomplete') AND o.closed_at IS NOT NULL
+            ORDER BY o.last_occurred_at DESC, o.account_id, o.operation_id
+        """;
+
+    /// <summary>
+    /// Issue #183: Overview's realized-result inputs for these accounts from current parts: per account, the closed and
+    /// incomplete operations placed in the period by their exit (else their last execution), counted and summed in SQL with
+    /// the missing-execution rule; and the observations, retained fill counts and coverage the totals read beside them.
+    /// </summary>
+    public Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct) => SettledAsync(accountIds.ToHashSet(), async (observed, parts) =>
+    {
+        var accounts = observed.Accounts;
+        var ids = accounts.Select(a => a.Id).ToArray();
+        var states = accounts.ToDictionary(a => a.Id, a => parts[a.Id].State);
+        var (forced, forcedCounts) = await ActivityStore.ForcedAsync(db, ids, ct);
+        var coverage = ActivityProjection.Coverage(accounts, states, forced, forcedCounts, observed.FundingStates);
+        var results = new Dictionary<Guid, ActivityAccountResult>();
+        await using (var command = Command(ResultsSql, [new("owner", db.CurrentOwnerId), new("accounts", ids),
+                Time("to", FloorMicros(asOf)), Time("from", from is { } start ? CeilingMicros(start) : null)]))
         await using (var reader = await command.ExecuteReaderAsync(ct))
             while (await reader.ReadAsync(ct))
                 results[reader.GetGuid(0)] = new(reader.GetGuid(0), (int)reader.GetInt64(1), (int)reader.GetInt64(2), (int)reader.GetInt64(3),
@@ -360,15 +396,8 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         accountIds?.ToHashSet(), async (observed, _) =>
     {
         var result = new List<ActivityClosedOperation>();
-        await using var command = Command($"""
-            SELECT w.summary, w.contract_identity, w.contract_native, w.basis_notional, w.basis_quantity, w.entry_notional,
-                CASE WHEN o.status = 'closed' AND o.net_result IS NOT NULL THEN {MissingSql} ELSE false END, w.fill_ids && @allocated
-            FROM activity_operations o
-            JOIN activity_operation_rows w ON w.owner_id = @owner AND w.account_id = o.account_id AND w.operation_id = o.operation_id
-            WHERE o.owner_id = @owner AND o.account_id = ANY(@accounts) AND o.status IN ('closed', 'incomplete') AND o.closed_at IS NOT NULL
-            ORDER BY o.last_occurred_at DESC, o.account_id, o.operation_id
-            """, [new("owner", db.CurrentOwnerId), new("accounts", observed.Accounts.Select(a => a.Id).ToArray()),
-                new("allocated", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = allocatedFillIds.ToArray() }]);
+        await using var command = Command(ClosedOperationsSql, [new("owner", db.CurrentOwnerId),
+                new("accounts", observed.Accounts.Select(a => a.Id).ToArray()), new("allocated", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = allocatedFillIds.ToArray() }]);
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             result.Add(new(ActivityProjection.Operation(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2),

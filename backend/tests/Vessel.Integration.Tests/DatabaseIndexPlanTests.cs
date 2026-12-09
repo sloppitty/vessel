@@ -54,6 +54,74 @@ public sealed class DatabaseIndexPlanTests(ITestOutputHelper output)
         Assert.Contains(SearchIndex, after.Search);
     }
 
+    private const string ResultsIndex = "ix_activity_operations_results";
+    private const string OrderIndex = "IX_imported_orders_OwnerId_AccountId_ContractId_ExternalOrderId";
+
+    /// <summary>
+    /// Issue #183: on a seeded read model (three owners, ten accounts each, 3,000 stored operations per account with two
+    /// orders each), Overview's period results read one account's period through <c>ix_activity_operations_results</c>, and
+    /// both the results and the closed operations sizing and Review score look up each operation's orders by their unique
+    /// key, never scanning the orders. The statements are the read model's own, explained with their parameters.
+    /// </summary>
+    [PostgresFact]
+    public async Task The_overview_results_and_closed_operations_use_the_results_index_and_order_key_lookups()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        Guid[] owners = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+        await ExecuteAsync(database.ConnectionString, $"""
+            CREATE TEMP TABLE seed_owner(n int, id uuid);
+            INSERT INTO seed_owner VALUES (0,'{owners[0]}'),(1,'{owners[1]}'),(2,'{owners[2]}');
+            CREATE TEMP TABLE seed_operation AS
+            SELECT o.id AS owner, md5('account' || o.n || '-' || a)::uuid AS account, s.n, timestamptz '2024-01-01' + s.n * interval '1 hour' AS at,
+                CASE WHEN s.n % 10 = 0 THEN 'incomplete' WHEN s.n % 10 < 5 THEN 'open' ELSE 'closed' END AS status
+            FROM seed_owner o CROSS JOIN generate_series(0, 9) a CROSS JOIN generate_series(1, 3000) s(n);
+            INSERT INTO accounts("Id","OwnerId","Name","VenueId","TradingMode","SyncStatus","IsEnabled","KeepExecutionHistory","SettingsRevision")
+            SELECT md5('account' || o.n || '-' || a)::uuid, o.id, 'Account ' || a, 'hyperliquid', 'real', 'not-synced', true, false, 1
+            FROM seed_owner o CROSS JOIN generate_series(0, 9) a;
+            INSERT INTO activity_projection_accounts (account_id, owner_id, build_id, revision, observation_key, snapshot_pinned, fill_count,
+                operation_count, contracts, coverage, unassigned_funding, built_at)
+            SELECT md5('account' || o.n || '-' || a)::uuid, o.id, nextval('activity_projection_builds'), 1, 'seed', false, 6000, 3000,
+                '{"{"}BTC{"}"}', '[]', '[]', now()
+            FROM seed_owner o CROSS JOIN generate_series(0, 9) a;
+            INSERT INTO activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial,
+                closed_at, net_result)
+            SELECT account, 'op-' || n, owner, at, 'BTC', 'long', status, false,
+                CASE WHEN status <> 'open' THEN at END, CASE WHEN status = 'closed' THEN '1.5' END
+            FROM seed_operation;
+            INSERT INTO activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
+                summary, entry_notional, order_contracts, order_ids, order_retained, fill_ids)
+            SELECT account, 'op-' || n, owner, at, 'BTC', false, '{"{"}{"}"}', '100', ARRAY['BTC', 'BTC'],
+                ARRAY['order-' || n || '-in', 'order-' || n || '-out'], ARRAY['1', '1'], ARRAY[]::uuid[]
+            FROM seed_operation;
+            INSERT INTO imported_orders ("Id","OwnerId","AccountId","ContractId","ExternalOrderId","Side","OrderType","LimitPrice","ReduceOnly",
+                "IsPositionTpsl","OriginalSize","RemainingSize","PlacedAtUtc","Status","VenueStatus","StatusAtUtc","ObservedAtUtc","ExecutionsOmitted")
+            SELECT gen_random_uuid(), owner, account, 'BTC', 'order-' || n || '-' || leg, CASE leg WHEN 'in' THEN 'buy' ELSE 'sell' END, 'Limit',
+                100, leg = 'out', false, CASE WHEN n % 7 = 0 THEN 2 ELSE 1 END, 0, at, 'filled', 'filled', at, at, false
+            FROM seed_operation CROSS JOIN (VALUES ('in'), ('out')) l(leg);
+            """);
+        await ExecuteAsync(database.ConnectionString, "ANALYZE");
+        await using var open = new NpgsqlConnection(database.ConnectionString);
+        await open.OpenAsync();
+        await using var pick = new NpgsqlCommand("SELECT md5('account0-3')::uuid", open);
+        var account = (Guid)(await pick.ExecuteScalarAsync())!;
+        var to = new DateTimeOffset(2024, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        NpgsqlParameter[] Scope() => [new("owner", owners[0]), new("accounts", new[] { account })];
+        var results = await ExplainAsync(database.ConnectionString, (ActivityReadModel.ResultsSql,
+        [
+            .. Scope(), new("to", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = to },
+            new("from", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = to.AddDays(-7) }
+        ]));
+        var closed = await ExplainAsync(database.ConnectionString, (ActivityReadModel.ClosedOperationsSql,
+            [.. Scope(), new("allocated", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid) { Value = new[] { Guid.NewGuid() } }]));
+        output.WriteLine($"--- Overview period results\n{results}\n--- closed operations\n{closed}");
+        Assert.Contains(ResultsIndex, results);
+        Assert.Contains(OrderIndex, results);
+        Assert.DoesNotContain("Seq Scan on imported_orders", results);
+        Assert.DoesNotContain("Seq Scan on activity_operations", results);
+        Assert.Contains(OrderIndex, closed);
+        Assert.DoesNotContain("Seq Scan on imported_orders", closed);
+    }
+
     private async Task<(string Monitor, string Search)> PlansAsync(CoreDatabase database, Guid owner, Guid account)
     {
         var capture = new Capture();
