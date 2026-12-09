@@ -63,7 +63,7 @@ type WorkKind = 'save' | 'status' | 'open' | 'delete' | 'manual'
 
 const idleRuleWork = { busy: false, error: null, conflict: false }
 
-export function PlaysPage({ accounts, portfolios, api, session, onSession, onReload, loading = false, requestedPlayId, requestedPlayRestore = false, requestedPlayKey, onRequestedPlayHandled, active: visible = true, workRef, list, onList, reloadGeneration = 0, playGeneration = reloadGeneration, accountMonitors = [], onManageAccount, onLogChange, onLogApplier }: {
+export function PlaysPage({ accounts, portfolios, api, session, onSession, onReload, loading = false, requestedPlayId, requestedPlayRestore = false, requestedPlayKey, onRequestedPlayHandled, active: visible = true, workRef, list, onList, reloadGeneration = 0, playGeneration = reloadGeneration, executionGeneration = reloadGeneration, accountMonitors = [], onManageAccount, onLogChange, onLogApplier }: {
   accounts: BrokerAccount[]
   portfolios: Portfolio[]
   api: WorkspaceApi
@@ -84,6 +84,8 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   reloadGeneration?: number
   /** The reload generation of the saved Play the editor holds: only changes that can concern it move it. */
   playGeneration?: number
+  /** Rereads the open Play's execution: any Play change on its account can change its unlinked orders and position. */
+  executionGeneration?: number
   accountMonitors?: AccountMonitor[]
   /** Opens the account's management dialog, where its read-only credential is replaced. */
   onManageAccount?: ((accountId: string) => void) | undefined
@@ -231,7 +233,7 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   const retrospective = saved?.summary.origin === 'retrospective'
   // Record-based suggestions also follow accepted stored-state reloads.
   const sizing = useSizing(api, reloadGeneration, visible)
-  const tracking = usePlayExecution(api, visible && session.view === 'editor' && saved && !manual && !paper ? saved.summary.id : null, saved?.summary.status, playGeneration, saved?.summary.planRevision)
+  const tracking = usePlayExecution(api, visible && session.view === 'editor' && saved && !manual && !paper ? saved.summary.id : null, saved?.summary.status, executionGeneration, saved?.summary.planRevision)
   const { reload: reloadExecution } = tracking
   // A shell reload already rereads the execution through its generation; reload it directly only without one.
   const monitorChanged = useCallback(() => { if (onReload) onReload(); else reloadExecution() }, [reloadExecution, onReload])

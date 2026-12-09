@@ -17,7 +17,9 @@ export const everything: ReadScope = { areas: readAreas, accountId: null, playId
 const execution: readonly ReadArea[] = ['overview', 'plays', 'activity', 'review']
 /**
  * The reads each event type can change; a type missing here reloads everything. A monitor run can import fills that no
- * event announces (unlinked ones) and update balances, so the account's run events reload all of its reads.
+ * event announces (unlinked ones) and update balances, so the account's run events reload all of its reads. Only owner
+ * Checks emit `monitor.run-completed`: a scheduled run that imports only unlinked fills still announces nothing, and
+ * those fills appear on the next reload.
  */
 const eventAreas: Readonly<Record<string, readonly ReadArea[]>> = {
   'execution.filled': execution,
@@ -104,7 +106,15 @@ export function generationsFor(state: ReadGenerations, accountId: string | null 
     activity: state.global.activity + own.activity, review: state.global.review + own.review }
 }
 
-/** The `plays` generation of one saved Play: changes for every account, for its account without a Play, and for itself. */
+/**
+ * The generation of an open Play's execution read. It changes with any `plays` change on the Play's account, another
+ * Play's included: the read also shows the account's unlinked orders, venue position and fill allocations.
+ */
+export function executionGeneration(state: ReadGenerations, accountId: string) {
+  return generationsFor(state, accountId).plays
+}
+
+/** The `plays` generation of one saved Play's stored record: changes for every account, for its account without a Play, and for itself. */
 export function playGeneration(state: ReadGenerations, accountId: string, playId: string) {
   return state.global.plays + (state.accountWide[accountId]?.plays ?? 0) + (state.plays[playId] ?? 0)
 }

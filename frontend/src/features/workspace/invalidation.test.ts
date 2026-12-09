@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { monitorEventFixture } from '@/test/monitor-fixture'
 import {
-  eventScope, everything, generationsFor, initialGenerations, invalidate, mergeScopes, playGeneration, readAreas, scopeAccount,
+  eventScope, everything, executionGeneration, generationsFor, initialGenerations, invalidate, mergeScopes, playGeneration, readAreas, scopeAccount,
 } from './invalidation'
 
 const subject = { ...monitorEventFixture.subject, accountId: 'a', playId: 'p' }
@@ -43,6 +43,13 @@ describe('event-scoped invalidation', () => {
     const full = invalidate(accountWide, [everything])
     expect(generationsFor(full, 'b')).toEqual({ overview: 1, monitor: 1, plays: 1, activity: 1, review: 1 })
     expect(playGeneration(full, 'b', 'other')).toBe(1)
+  })
+
+  it('moves the open Play\'s execution generation for another Play of its account, not its stored-Play generation', () => {
+    const other = invalidate(initialGenerations, [eventScope({ ...filled, subject: { ...filled.subject, playId: 'other' } })])
+    expect(playGeneration(other, 'a', 'p')).toBe(0)
+    expect(executionGeneration(other, 'a')).toBe(1)
+    expect(executionGeneration(other, 'b')).toBe(0)
   })
 
   it('reads the account of an account scope only', () => {

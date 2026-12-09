@@ -15,7 +15,7 @@ import type { PlayLogChange } from '@/features/plays/log-draft'
 import { initialPlaysList } from '@/features/plays/plays-list'
 import type { PlayView } from '@/api/plays'
 import { useMonitorEvents } from './useMonitorEvents'
-import { everything, generationsFor, initialGenerations, invalidate, playGeneration, scopeAccount, type ReadScope } from './invalidation'
+import { everything, executionGeneration, generationsFor, initialGenerations, invalidate, playGeneration, scopeAccount, type ReadScope } from './invalidation'
 import { generationReads } from '@/lib/generation-reads'
 import { countIncidents, incidentsBeyondCap, monitorIncidents } from '@/features/monitor/incidents'
 import { IncidentCount } from '@/features/monitor/IncidentBadge'
@@ -666,7 +666,7 @@ function Shell({ system, disconnect, api, realApi, identity, tradingMode, paperA
           <PageErrorBoundary resetKey={page} key={playsLifetime.generation}>
             <Suspense fallback={<PageLoading />}>
               <PlaysPage workRef={playsLifetime.work} active={page === 'plays' && disconnectedApi !== api} accounts={accounts} portfolios={portfolios}
-                reloadGeneration={generations.total.plays} playGeneration={openPlay ? playGeneration(generations, openPlay.accountId, openPlay.id) : generations.total.plays} accountMonitors={monitor.summary?.accounts ?? []} onManageAccount={id => {
+                reloadGeneration={generations.total.plays} playGeneration={openPlay ? playGeneration(generations, openPlay.accountId, openPlay.id) : generations.total.plays} executionGeneration={openPlay ? executionGeneration(generations, openPlay.accountId) : generations.total.plays} accountMonitors={monitor.summary?.accounts ?? []} onManageAccount={id => {
                   const account = accounts.find(item => item.id === id)
                   if (account) manageAccount(account)
                 }}

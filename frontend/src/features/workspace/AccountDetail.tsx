@@ -46,8 +46,8 @@ export function AccountDetail({ account, api, refreshing, busy = refreshing, onS
   // A new sync or enabled state starts the account's lists afresh; a reload generation rereads them in place.
   const accountKey = JSON.stringify([account.id, account.lastSyncedAtUtc, account.isEnabled])
   const requestKey = JSON.stringify([account.id, account.lastSyncedAtUtc, account.isEnabled, reloadGeneration])
-  const read = useApiRead(api, requestKey, (client, signal) => client.snapshot(account.id, signal),
-    { fallback: 'Unable to read the account.', enabled: !paper })
+  const read = useApiRead(api, accountKey, (client, signal) => client.snapshot(account.id, signal),
+    { fallback: 'Unable to read the account.', enabled: !paper, reloadKey: reloadGeneration })
   // The last snapshot read stays on screen through later reads, failed ones included.
   const snapshot = read.latest
   // A wallet older than the perps was not read with them (Phase 2, item 14b): its balances are kept but not current.
