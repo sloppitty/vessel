@@ -330,9 +330,10 @@ Example: the `notifications` module (`NotificationsModule`), which follows these
          Vessel__Worker__Modules__0: notifications
          Vessel__Worker__Deployment: notifications
          # the worker service's ConnectionStrings__Vessel and identity settings
+       # Never on migrate, which runs only as an explicit step (issue #180).
        depends_on:
-         migrate:
-           condition: service_completed_successfully
+         postgres:
+           condition: service_healthy
        healthcheck:
          test: ["CMD", "/app/worker-health"]
        restart: unless-stopped
@@ -846,14 +847,14 @@ docker compose run --rm --no-deps --entrypoint dotnet migrate /app/Vessel.Api.dl
 ### Upgrade
 
 ```sh
-docker compose pull
-docker compose stop web api worker worker-notifications
-docker compose up -d
-docker compose ps -a
+./vessel upgrade --to X.Y.Z        # prints the plan; add --yes to run it
 ```
 
-`up` runs `migrate` (identity → journal → owner bootstrap → provisioning) before
-API and both workers start; a failed migration blocks them. A worker stopped mid-run loses nothing: the next run repeats the work. Do not use `docker compose restart` to upgrade. See [deploy/README.md](../../deploy/README.md#upgrade).
+`upgrade` stops every writer, backs up both schemas, then runs `migrate`
+(identity → journal → owner bootstrap → provisioning) as its own step before API
+and the workers start; a failed migration leaves them stopped. `up` never runs
+`migrate`, which sits behind its own Compose profile (issue #180): API and workers
+on an unmigrated schema stay unready or refuse to start. A worker stopped mid-run loses nothing: the next run repeats the work. Do not use `docker compose restart` to upgrade. See [deploy/README.md](../../deploy/README.md#upgrade).
 
 ### Backup
 

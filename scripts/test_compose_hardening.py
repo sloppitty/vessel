@@ -32,12 +32,15 @@ class ComposeHardeningTests(unittest.TestCase):
         self.ring = self.directory / 'ring.json'
         self.ring.write_text('{}')
 
-    def config(self, files, **overrides):
+    def config(self, files, migrate=True, **overrides):
+        """The resolved services; with migrate, also the one-shot migrate service behind its profile."""
         command = ['docker', 'compose', '--project-directory', str(self.directory), '--env-file', '/dev/null']
         for file in ['compose.yaml', *files]:
             command += ['-f', str(ROOT / 'deploy' / file)]
         if 'compose.paper.yaml' in files:
             command += ['--profile', 'paper']
+        if migrate:
+            command += ['--profile', 'migrate']
         env = {'PATH': os.environ['PATH'], 'HOME': str(self.directory), 'POSTGRES_PASSWORD': 'synthetic',
                'Vessel__Auth__OwnerId': '00000000-0000-4000-8000-000000000001',
                'VESSEL_IDENTITY_ORIGIN': 'https://vessel.invalid', 'VESSEL_TLS_HOST': 'vessel.invalid',
@@ -70,6 +73,23 @@ class ComposeHardeningTests(unittest.TestCase):
                         self.assertFalse(healthcheck.get('disable', False))
                         self.assertTrue(healthcheck.get('test') or name == 'api',
                                         'a long-running service has a health check (the API image has its own)')
+
+    def test_up_never_migrates(self):
+        # Issue #180: migrate is opt-in behind its profile and nothing depends on it, so a plain `up` after a
+        # VESSEL_VERSION change cannot migrate the live database before a backup. Hosts wait for PostgreSQL instead.
+        hosts = {'api', 'worker', 'worker-notifications', 'worker-paper'}
+        for combination in COMBINATIONS:
+            for files in (combination, [*combination, 'compose.paper.yaml']):
+                with self.subTest(files=files):
+                    services = self.config(files, migrate=False)
+                    self.assertNotIn('migrate', services)
+                    self.assertFalse([name for name, service in services.items()
+                                      if 'migrate' in (service.get('depends_on') or {})])
+                    for name in hosts & set(services):
+                        self.assertEqual('service_healthy', services[name]['depends_on']['postgres']['condition'], name)
+                    migrate = self.config(files)['migrate']
+                    self.assertEqual(['migrate'], migrate['profiles'])
+                    self.assertEqual(['postgres'], list(migrate['depends_on']))
 
     def test_log_limits_are_configurable(self):
         services = self.config([], VESSEL_LOG_MAX_SIZE='50m', VESSEL_LOG_MAX_FILE='2')

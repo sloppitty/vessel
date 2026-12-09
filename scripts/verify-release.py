@@ -105,6 +105,8 @@ class Check:
         self.tls = True
         self.fixture = False
         self.session_cookie = None
+        # Output of every explicit `run --rm migrate`: migrate no longer runs under `up`, so `logs` cannot see it.
+        self.migrate_output = []
         self.session = None
         self.browser_container = None
         self.upgrade = None
@@ -146,9 +148,10 @@ class Check:
       # Every worker reads the identity owner directory, so it needs the same sign-in settings as the API.
       Vessel__Auth__OwnerId: ${{Vessel__Auth__OwnerId}}
       Vessel__Identity__Origins__0: ${{VESSEL_IDENTITY_ORIGIN}}
+    # Never on migrate, which runs only as an explicit step (issue #180).
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     # The same hardening as every compose.yaml service (issue #105).
     logging:
       driver: json-file
@@ -300,7 +303,7 @@ VESSEL_CREDENTIAL_KEYS_FILE={self.temp}/secrets/ring.json
 
     def wallet_bootstrap(self):
         self.compose('up', '-d', '--wait', 'postgres', *self.bootstrap_services, stdout=subprocess.DEVNULL)
-        self.compose('run', '--rm', 'migrate', stdout=subprocess.DEVNULL)
+        self.migrate()
         self.compose('up', '-d', 'api', stdout=subprocess.DEVNULL)
         for _ in range(60):
             result = self.compose('exec', '-T', 'api', 'curl', '--silent', 'http://localhost:8080/health/ready',
@@ -570,9 +573,17 @@ VESSEL_CREDENTIAL_KEYS_FILE={self.temp}/secrets/ring.json
             time.sleep(1)
         raise AssertionError('The Notification Hub did not deliver ' + str(count) + ' notifications.')
 
+    def migrate(self, project=None):
+        """Runs the one-shot migrate and keeps its output for the secret scan in private_logs."""
+        result = self.compose('run', '--rm', 'migrate', project=project, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+        self.migrate_output.append(result.stdout)
+
     def private_logs(self, project=None):
-        logs = self.compose('logs', '--no-color', 'api', 'worker', 'worker-notifications', 'verifier', 'migrate',
+        logs = self.compose('logs', '--no-color', 'api', 'worker', 'worker-notifications', 'verifier',
                             project=project, capture_output=True, text=True).stdout
+        self.expect(bool(self.migrate_output), 'migrate output was captured for the secret scan', 'security')
+        logs += ''.join(self.migrate_output)
         generated = [self.database_password, self.s3_secret]
         if self.session_cookie:
             generated.append(self.session_cookie.split('=', 1)[1])
@@ -853,7 +864,7 @@ VESSEL_CREDENTIAL_KEYS_FILE={self.temp}/secrets/ring.json
                     'restore reset revokes sessions resurrected by the pre-revocation backup', 'wallet')
         self.compose('run', '--rm', '--no-deps', '--entrypoint', 'dotnet', 'migrate', '/app/Vessel.Api.dll', 'rotate-event-epoch',
                      project=project, stdout=subprocess.DEVNULL)
-        self.compose('run', '--rm', 'migrate', project=project, stdout=subprocess.DEVNULL)
+        self.migrate(project)
         self.compose('up', '-d', '--wait', project=project, stdout=subprocess.DEVNULL)
         self.ready()
         self.expect(self.request('/api/auth/session', headers={'Cookie': self.restored_revoked_cookie})[0] == 401,

@@ -21,6 +21,10 @@
 - Live updates reload only the data an event can change, at most once a second, and no
   longer cancel a slow page load: importing many fills no longer keeps Review or Activity
   loading.
+- `docker compose up` no longer runs database migrations: `migrate` sits behind its own Compose
+  profile and runs only through `./vessel upgrade` or `docker compose run --rm migrate`. After a
+  manual version change, `up` leaves the API unready until migrations run, instead of
+  migrating the database without a backup.
 
 ### Fixed
 

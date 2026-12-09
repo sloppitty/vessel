@@ -997,7 +997,8 @@ class MigrationPreflightTests(unittest.TestCase):
                     command = ['docker', 'compose', '--project-directory', directory, '--env-file', str(env)]
                     if not persisted:
                         command += ['-f', str(verify_release.ROOT / 'deploy/compose.yaml')]
-                    result = subprocess.run([*command, 'config', '--format', 'json'], check=True,
+                    # migrate sits behind its own profile (issue #180).
+                    result = subprocess.run([*command, '--profile', 'migrate', 'config', '--format', 'json'], check=True,
                                             env=verify_release.verification_environment(), capture_output=True, text=True)
                     services = json.loads(result.stdout)['services']
                     for service in ('migrate', 'api', 'worker', 'worker-notifications'):

@@ -108,6 +108,10 @@ services:
 
   migrate:
     <<: *hardening
+    # Behind its own profile, so `up` never migrates (issue #180). Run it only as the explicit one-shot step
+    # (`./vessel upgrade`, or `docker compose run --rm migrate`, which names it and so enables its profile)
+    # after a backup. Until it has run, the API stays unready and the workers refuse to start.
+    profiles: ["migrate"]
     image: skorcius/vessel:api-${VESSEL_VERSION:-0.4.4}
     read_only: true
     tmpfs:
@@ -149,8 +153,8 @@ services:
       Vessel__ForwardedHeaders__KnownProxies__0: ${VESSEL_WEB_IP:-172.30.86.10}
       Vessel__ForwardedHeaders__ForwardLimit: "1"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
       storage-init:
         condition: service_completed_successfully
     # Longer than the host's 30-second shutdown timeout, so Docker never kills a draining request or run.
@@ -177,8 +181,8 @@ services:
       Vessel__Monitor__ProtectionGrace: ${VESSEL_MONITOR_PROTECTION_GRACE:-00:10:00}
       Vessel__Monitor__ManualCooldown: ${VESSEL_MONITOR_MANUAL_COOLDOWN:-00:01:00}
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/worker-health"]
       interval: 10s
@@ -206,8 +210,8 @@ services:
       ConnectionStrings__Vessel: "Host=postgres;Database=vessel;Username=vessel;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       Vessel__Monitor__Interval: ${VESSEL_MONITOR_INTERVAL:-00:10:00}
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/worker-health"]
       interval: 10s

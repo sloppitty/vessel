@@ -8,7 +8,9 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import stat
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -126,7 +128,10 @@ class FakeStack(vessel.Stack):
     def answer(self, args, env):
         if args[:2] == ['docker', 'compose']:
             rest = args[args.index(str(self.directory)) + 1:]
+            self.call_profiles = []
             while rest and rest[0] in ('-p', '-f', '--profile'):
+                if rest[0] == '--profile':
+                    self.call_profiles.append(rest[1])
                 rest = rest[2:]
             return self.compose_answer(rest, env)
         if args[:3] == ['docker', 'ps', '-aq']:
@@ -167,7 +172,14 @@ class FakeStack(vessel.Stack):
             lines = env_file.read_text().splitlines() if env_file.exists() else []
             from_file = [line.split('=', 1)[1] for line in lines if line.startswith('VESSEL_VERSION=')]
             version = env.get('VESSEL_VERSION') or (from_file[-1] if from_file else self.version)
-            return Result(stdout=json.dumps(model(version, self.storage_kind, pins=self.pins)))
+            resolved = model(version, self.storage_kind, pins=self.pins)
+            # As Compose: migrate has the migrate profile (issue #180), and a --profile option replaces the
+            # operator's COMPOSE_PROFILES, which select worker-paper here.
+            if 'migrate' not in self.call_profiles:
+                del resolved['services']['migrate']
+            elif self.call_profiles == ['migrate']:
+                del resolved['services']['worker-paper']
+            return Result(stdout=json.dumps(resolved))
         if rest[:4] == ['exec', '-T', 'postgres', 'psql'] and 'SELECT' in rest[-1]:
             query = rest[-1]
             if 'to_regclass' in query:
@@ -205,6 +217,17 @@ def read_only(call):
             'cat' in call or 'du' in call or (vessel.UPGRADE_DIR in call and '-cf' in call))
     return call[:3] in (['docker', 'ps', '-aq'], ['docker', 'image', 'inspect'], ['docker', 'volume', 'inspect'],
                         ['docker', 'volume', 'ls']) or call[:2] in (['docker', 'inspect'], ['docker', 'info'])
+
+
+def profiles(call):
+    return [call[i + 1] for i, arg in enumerate(call) if arg == '--profile']
+
+
+def migrations_run_explicitly(test, stack):
+    """Issue #180: migrate runs only as its own one-shot `run --rm migrate`; no `up` names it or its profile."""
+    compose = [call for call in stack.calls if call[:2] == ['docker', 'compose']]
+    test.assertTrue(any(call[-3:] == ['run', '--rm', 'migrate'] for call in compose))
+    test.assertFalse([call for call in compose if 'up' in call and 'migrate' in call])
 
 
 class HelperTests(unittest.TestCase):
@@ -263,6 +286,17 @@ class ReadOnlyCommandTests(unittest.TestCase):
             self.assertIn(text, out)
         self.assertTrue(all(read_only(call) for call in stack.calls), [c for c in stack.calls if not read_only(c)])
 
+    def test_the_profiled_migrate_service_is_read_without_dropping_the_operators_profiles(self):
+        # Issue #180: a bare model leaves migrate out, and --profile migrate alone would replace COMPOSE_PROFILES.
+        for selectors in ({}, {'profiles': ['paper']}):
+            with self.subTest(**selectors):
+                stack = self.stack(**selectors)
+                services = stack.services()
+                self.assertEqual('skorcius/vessel:api-1.0.0', services['migrate']['image'])
+                self.assertIn('worker-paper', services)
+                own = selectors.get('profiles', [])
+                self.assertEqual([own, own + ['migrate']], [profiles(call) for call in stack.calls if 'config' in call])
+
     def test_preflight_passes_on_a_current_stack_and_only_reads(self):
         stack = self.stack()
         code, out = quietly(vessel.preflight, stack, Args())
@@ -295,6 +329,19 @@ class ReadOnlyCommandTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn('VESSEL_VERSION is set in this shell', out)
         self.assertIn('needs `rollback`', out)
+
+    def test_preflight_warns_and_an_upgrade_check_fails_when_the_migrate_profile_is_enabled(self):
+        # Issue #180: with the migrate profile enabled a bare `up` migrates without a backup again.
+        code, out = quietly(vessel.preflight, self.stack(profiles=['migrate']), Args())
+        self.assertEqual(0, code, out)
+        self.assertIn('The migrate profile is enabled', out)
+        stack = self.stack(profiles=['migrate'])
+        stack.images.update({'skorcius/vessel:api-1.1.0', 'skorcius/vessel:web-1.1.0'})
+        code, out = quietly(vessel.preflight, stack, Args(to='1.1.0'))
+        self.assertEqual(1, code, out)
+        self.assertIn('The migrate profile is enabled', out)
+        code, out = quietly(vessel.preflight, self.stack(), Args())
+        self.assertNotIn('The migrate profile is enabled', out)
 
     def test_preflight_warns_that_an_external_bucket_is_not_backed_up(self):
         code, out = quietly(vessel.preflight, self.stack(storage='external'), Args())
@@ -492,6 +539,7 @@ class ChangingCommandTests(ReadOnlyCommandTests):
         self.assertEqual(('dotnet', 'play-search-rebuild', '--apply'), stack.events[kinds.index('migrate') + 1])
         self.assertEqual(('up', 'api', 'postgres', 'rustfs', 'web', 'worker', 'worker-notifications',
                           'worker-paper'), stack.events[-1])
+        migrations_run_explicitly(self, stack)
         self.assertEqual('POSTGRES_PASSWORD=secret\nVESSEL_VERSION=1.1.0\nOTHER=x\n', self.env_text())
         self.assertNotIn('secret', out)
         [directory] = list(stack.backup_root.iterdir())
@@ -682,6 +730,7 @@ class ChangingCommandTests(ReadOnlyCommandTests):
                 if start:
                     expected += [('migrate', '1.0.0'), ('up', 'api', 'postgres', 'rustfs', 'web', 'worker',
                                                         'worker-notifications', 'worker-paper')]
+                    migrations_run_explicitly(self, stack)
                 self.assertEqual(expected, stack.events)
                 if not start:
                     self.assertIn('Hosts stay stopped', out)
@@ -708,6 +757,7 @@ class ChangingCommandTests(ReadOnlyCommandTests):
         order = [kinds.index(k) for k in ('dump', 'drop-database', 'restore-database', 'restore-evidence', 'dotnet',
                                           'migrate', 'up')]
         self.assertEqual(sorted(order), order)
+        migrations_run_explicitly(self, stack)
         self.assertEqual(('stop', ['web']), stack.events[0])
         self.assertEqual(('migrate', '0.9.0'), stack.events[kinds.index('migrate')])
         self.assertIn('find /data -mindepth 1 -delete && tar -xzf', stack.events[kinds.index('restore-evidence')][2])
@@ -812,6 +862,30 @@ class ChangingCommandTests(ReadOnlyCommandTests):
         expected = shlex.join([str(ROOT / 'deploy' / 'vessel'), 'rollback'] + compose[2:] + [
             '--backup-dir', str(stack.backup_root), '--from', str(directory), '--yes'])
         self.assertIn(expected, output.getvalue())
+
+
+@unittest.skipUnless(shutil.which('docker'), 'docker compose is not installed')
+class RealComposeTests(unittest.TestCase):
+    """The repository Compose files resolved by real Compose with synthetic values only: no .env file is read and
+    nothing starts."""
+
+    def test_the_script_reads_migrate_and_keeps_compose_profiles(self):
+        # Issue #180: a bare model has no migrate; a --profile option would drop COMPOSE_PROFILES' paper worker.
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {
+                'HOME': directory, 'COMPOSE_PROFILES': 'paper', 'POSTGRES_PASSWORD': 'synthetic',
+                'Vessel__Auth__OwnerId': '00000000-0000-4000-8000-000000000001',
+                'VESSEL_IDENTITY_ORIGIN': 'https://vessel.invalid', 'VESSEL_VERSION': '9.9.9'}):
+            files = [str(ROOT / 'deploy' / name) for name in ('compose.yaml', 'compose.paper.yaml')]
+            bare = subprocess.run(['docker', 'compose', '--project-directory', directory, '--env-file', os.devnull,
+                                   *[a for f in files for a in ('-f', f)], 'config', '--services'],
+                                  capture_output=True, text=True, check=True).stdout.split()
+            self.assertIn('worker-paper', bare)
+            self.assertNotIn('migrate', bare)
+            stack = vessel.Stack(directory, files=files)
+            services = stack.services()
+            self.assertEqual('skorcius/vessel:api-9.9.9', services['migrate']['image'])
+            self.assertIn('worker-paper', services)
+            self.assertEqual('9.9.9', stack.configured_version())
 
 
 if __name__ == '__main__':

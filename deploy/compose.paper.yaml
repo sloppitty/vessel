@@ -38,8 +38,8 @@ services:
       - Vessel__Auth__Token=${Vessel__Auth__Token:-}
     # Public candles only: no credential key-ring/evidence mount or published port.
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/worker-health"]
       interval: 10s

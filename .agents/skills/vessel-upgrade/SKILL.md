@@ -29,6 +29,13 @@ commands: it stops every writer, including `worker-notifications` and
 and runs the release manifests' post-steps. If the script refuses or fails,
 stop and report its output; do not work around it.
 
+A plain `docker compose up` never migrates: `migrate` sits behind its own
+Compose profile. If someone changed `VESSEL_VERSION` and ran `up` by hand, the
+API stays unready and the workers refuse to start; that is safe. Report it and
+follow the recovery in the Upgrade procedure section of `deploy/README.md` (the
+previous `VESSEL_VERSION` back, `up`, then `./vessel upgrade`) once the owner
+confirms. Never run `migrate` by hand to clear it.
+
 1. In the operator directory, with its own `.env` and overlays (never print
    `.env` or any secret):
 

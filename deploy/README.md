@@ -726,18 +726,24 @@ docker compose up -d
 docker compose ps -a
 ```
 
-`up` runs `/app/migrate` again as a deliberate one-shot step after a healthy
-PostgreSQL. The wrapper validates the configuration, runs the
-identity and journal EF bundles, ensures the operator user, then runs messaging
-provisioning (insert-only subscription registrations). It then starts API and both workers and waits for API readiness
-before starting web. With `Closed` or `Invitation`, readiness stays 503
+`run --rm migrate` is the only step that migrates. `migrate` sits behind the
+`migrate` Compose profile and no service depends on it, so `up` never runs it
+(issue #180); naming it in `run` enables its profile, so no `--profile` option is
+needed. Never add `migrate` to `COMPOSE_PROFILES`: `preflight` warns and the changing commands refuse when it is enabled. Installations started before this change may still list an exited `migrate` container from an older `up` in `docker compose ps -a` and `./vessel status`; it is harmless, and `docker compose rm -f migrate` removes it. The `/app/migrate` wrapper
+validates the configuration, runs the identity and journal EF bundles, ensures
+the operator user, then runs messaging provisioning (insert-only subscription
+registrations). `up` then starts API and both workers once PostgreSQL is healthy
+and waits for API readiness before starting web. With `Closed` or `Invitation`, readiness stays 503
 (`no-operator-wallet`) until an active operator has a bound wallet, so a first
 `up` without the binding never finishes. With `Open` it does not wait for a
 wallet: the first person to sign in registers.
 The EF bundle reads `ConnectionStrings__Vessel` from its environment through the
 design-time factory. The password is not an argument and the bundle does not
 print it. Neither API nor worker migrates or provisions at startup. A missing
-migration is a setup error, not permission to migrate a live database.
+migration is a setup error, not permission to migrate a live database: until
+`migrate` has applied every migration of the image, the API stays unready (503)
+and every worker refuses to start (exit code 1, `Vessel worker refused to
+start.`), so web does not start either.
 
 The worker uses `/app/worker` in the same versioned API image and has no HTTP
 ingress or host port. It runs the modules in `Vessel__Worker__Modules` (Compose:
@@ -1495,7 +1501,8 @@ The operator command `deploy/vessel` (copy it into the operator directory with
 the other deploy files; Python 3, standard library only) reads the same Compose
 configuration as bare `docker compose` commands, including `COMPOSE_FILE` and
 `COMPOSE_PROFILES` from `.env`; repeat `-f`/`--profile` options after the
-subcommand only if you pass them to Compose too. Use this release's deploy
+subcommand only if you pass them to Compose too. It reads the `migrate` service
+through its profile by itself, so never pass `--profile migrate`. Use this release's deploy
 files, including `vessel`, with the target version. Its read-only commands
 change nothing and print no `.env` values:
 
@@ -1533,6 +1540,14 @@ The plan a command prints without `--yes` is also its manual procedure.
 Never use `docker compose restart` to upgrade or apply migrations: migrations run
 only through the explicit `migrate` service, never at API startup, and failed
 migrations block API startup; inspect the migration logs before proceeding.
+
+A plain `docker compose pull && docker compose up -d` after changing
+`VESSEL_VERSION` by hand does not migrate either: since issue #180 `up` never
+runs `migrate`, so nothing touches the database without the backup `upgrade`
+takes first. The new API then stays unready, its workers refuse to start (the
+schema is behind the image) and web does not start. To recover, put the
+previous `VESSEL_VERSION` back in `.env`, run `docker compose up -d` (the old
+image matches the unchanged schema), then `./vessel upgrade --to X.Y.Z`.
 An application downgrade does not roll back the database: restore the
 pre-upgrade backup (`rollback`). An older API or worker image refuses a schema
 that has migrations it does not know: the API stays unready and each worker
@@ -1859,9 +1874,12 @@ It never reads the repository `.env`, uses the owner's database or pushes images
 
 ```sh
 docker compose ps -a
-docker compose logs --tail=100 migrate api web
+docker compose logs --tail=100 api web
 curl --fail http://127.0.0.1:8080/health/ready
 ```
+
+`migrate` runs only through `run --rm` (or `./vessel`), which prints its output
+in that terminal and removes the container, so its output is not in `logs`.
 
 - A worker that `docker compose ps` shows restarting, with exit code 3 and the log
   line `The monitor loop made no progress for …` (or `notifications`/`paper`), was

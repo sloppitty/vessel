@@ -7,9 +7,10 @@ services:
   api:
     environment:
       Vessel__Evidence__Storage__Provider: Local
+    # Drops storage-init: no bucket to create here.
     depends_on: !override
-      migrate:
-        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
     volumes:
       - evidence:/var/lib/vessel/evidence
 
