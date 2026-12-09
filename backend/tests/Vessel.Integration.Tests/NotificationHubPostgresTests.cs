@@ -365,6 +365,38 @@ public sealed class NotificationHubPostgresTests
     }
 
     [VesselEventPostgresFact]
+    public async Task Appended_events_store_their_run_id_and_run_candidates_stay_in_their_owner_run_and_account()
+    {
+        await using var hub = await Hub.CreateAsync();
+        var (account, play) = await hub.SeedPlayAsync("BTC");
+        var (otherAccount, otherPlay) = await hub.SeedPlayAsync("ETH");
+        // The first dispatch provisions the owner's subscription progress, which candidates are read under.
+        await hub.DispatchAsync(await hub.MonitorAsync(otherAccount, 1, "live", "idle"));
+        var (run, otherRun) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var events = await hub.AppendAsync(
+            hub.Fill(run, account, play, "entry", "buy", "1", "100"),
+            hub.Fill(otherRun, account, play, "entry", "buy", "2", "100"),
+            hub.Fill(run, otherAccount, otherPlay, "entry", "buy", "3", "100"),
+            hub.Fill(run, account, play, "exit", "sell", "1", "101"));
+        // The insert writes the typed column from the event's own run id.
+        Assert.Equal(5, await hub.CountAsync($"SELECT count(*) FROM events WHERE owner_id='{hub.Owner}' AND run_id::text=payload->>'runId'"));
+        Assert.Equal(0, await hub.CountAsync("SELECT count(*) FROM events WHERE run_id IS NULL"));
+
+        // Another owner's event with the same run and account id is never a candidate.
+        await hub.ExecuteAsync($$"""
+            INSERT INTO events(owner_id,sequence,event_id,type,account_id,run_id,detected_at,expires_at,payload)
+            VALUES('{{Guid.NewGuid()}}',1,'{{Guid.NewGuid()}}','execution.filled','{{account}}','{{run}}',now(),NULL,'{"runId":"{{run}}"}')
+            """);
+        Assert.Equal(new[] { events[0].Id, events[3].Id }, (await hub.CandidatesAsync(run, account)).Select(e => e.Id));
+        Assert.Equal(new[] { events[3].Id }, (await hub.CandidatesAsync(run, account,
+            after: long.Parse(events[0].Sequence, System.Globalization.CultureInfo.InvariantCulture))).Select(e => e.Id));
+        Assert.Equal(new[] { events[0].Id }, (await hub.CandidatesAsync(run, account, limit: 1)).Select(e => e.Id));
+        Assert.Equal(new[] { events[2].Id }, (await hub.CandidatesAsync(run, otherAccount)).Select(e => e.Id));
+        Assert.Equal(new[] { events[1].Id }, (await hub.CandidatesAsync(otherRun, account)).Select(e => e.Id));
+        Assert.Empty(await hub.CandidatesAsync(Guid.CreateVersion7(), account));
+    }
+
+    [VesselEventPostgresFact]
     public async Task Monitor_recovery_requires_the_latest_problem_to_have_been_read()
     {
         await using var hub = await Hub.CreateAsync();
@@ -557,6 +589,14 @@ public sealed class NotificationHubPostgresTests
             await using var scope = provider.CreateAsyncScope();
             return (await scope.ServiceProvider.GetRequiredService<EventDispatcher>()
                 .DispatchAsync(subscription, Owner, message.Id, DispatchTrigger.Live, default)).Outcome;
+        }
+
+        public async Task<IReadOnlyList<VesselEvent>> CandidatesAsync(Guid run, Guid? account, long after = 0, int limit = 200)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<INotificationHubStore>();
+            return await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteAsync(() =>
+                store.RunCandidatesAsync(run, account, after, limit, default), default);
         }
 
         public async Task<IReadOnlyList<NotificationDto>> AllAsync() => (await PageAsync("all")).Items;

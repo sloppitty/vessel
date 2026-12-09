@@ -46,19 +46,23 @@ public sealed class NotificationStore(VesselDbContext db, TimeProvider time, Not
         return new(reader.Rows.GetBoolean(0), reader.Rows.GetString(1), reader.Rows.GetFieldValue<string[]>(2), reader.Rows.GetInt64(3));
     }
 
+    // The run and the sequence bound are conditions of one index, ix_events_run_sequence (owner_id, run_id, sequence):
+    // a page reads only the run's events past @after, never the owner's other events.
+    private const string RunCandidatesSql = """
+        SELECT e.payload::text FROM events e
+        JOIN event_cursors c ON c.owner_id=e.owner_id
+        JOIN event_subscriptions s ON s.owner_id=e.owner_id AND s.name=@subscription
+        WHERE e.owner_id=@owner AND e.run_id=@run AND e.account_id IS NOT DISTINCT FROM @account
+          AND e.sequence>c.retention_floor AND e.sequence>s.responsible_from AND e.sequence>@after
+          AND NOT EXISTS (SELECT 1 FROM notification_sources x WHERE x.owner_id=e.owner_id AND x.event_id=e.event_id)
+        ORDER BY e.sequence LIMIT @limit
+        """;
+
     public Task<IReadOnlyList<VesselEvent>> RunCandidatesAsync(Guid runId, Guid? accountId, long afterSequence, int limit, CancellationToken ct) =>
         VesselEventSql.ParticipateAsync(db, async () =>
         {
-            await using var command = Command("""
-                SELECT e.payload::text FROM events e
-                JOIN event_cursors c ON c.owner_id=e.owner_id
-                JOIN event_subscriptions s ON s.owner_id=e.owner_id AND s.name=@subscription
-                WHERE e.owner_id=@owner AND e.payload->>'runId'=@run AND e.account_id IS NOT DISTINCT FROM @account
-                  AND e.sequence>c.retention_floor AND e.sequence>s.responsible_from AND e.sequence>@after
-                  AND NOT EXISTS (SELECT 1 FROM notification_sources x WHERE x.owner_id=e.owner_id AND x.event_id=e.event_id)
-                ORDER BY e.sequence LIMIT @limit
-                """, P("owner", Owner), P("subscription", NotificationValues.Subscription), P("run", runId.ToString("D")),
-                P("account", accountId, NpgsqlDbType.Uuid), P("after", afterSequence), P("limit", limit));
+            await using var command = Command(RunCandidatesSql, P("owner", Owner), P("subscription", NotificationValues.Subscription),
+                P("run", runId, NpgsqlDbType.Uuid), P("account", accountId, NpgsqlDbType.Uuid), P("after", afterSequence), P("limit", limit));
             await using var rows = await command.ExecuteReaderAsync(ct);
             var events = new List<VesselEvent>();
             while (await rows.ReadAsync(ct))
