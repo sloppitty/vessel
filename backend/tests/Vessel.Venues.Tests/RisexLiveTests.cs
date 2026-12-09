@@ -9,7 +9,7 @@ public sealed class RisexLiveTests
     {
         var client = new HttpClient { BaseAddress = new Uri("https://api.rise.trade/"), Timeout = TimeSpan.FromSeconds(20) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Vessel/1.0 (self-hosted trading journal; read-only)");
-        return new RisexReader(client, TimeProvider.System, new RisexCatalogueCache(TimeProvider.System));
+        return new RisexReader(client, TimeProvider.System, TestCollaborators.NoBudget(), new RisexCatalogueCache(TimeProvider.System));
     }
 
     [RisexLiveFact]

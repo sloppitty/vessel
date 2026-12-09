@@ -248,6 +248,16 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
             configure: mismatch ? (Action<IServiceCollection>)(services => { services.RemoveAll<ICandleReader>(); services.AddSingleton(reader); }) : null);
         using var client = factory.AuthorizedClient();
         var response = await client.GetAsync(Url(account.Id, $"instrument=BTC&interval=1h&endTime={End}"));
+        if (failure == "status")
+        {
+            // trk #185: a venue 429 is the owner's wait notice with the venue's Retry-After, never a venue failure.
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.NotNull(response.Headers.RetryAfter);
+            var limited = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("secret", limited);
+            Assert.Contains("Too many venue reads. Wait before trying again.", limited);
+            return;
+        }
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("secret", text);

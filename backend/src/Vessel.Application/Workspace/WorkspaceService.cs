@@ -425,6 +425,7 @@ public sealed class WorkspaceService(IWorkspaceStore store, IJournalOwnerContext
             instruments = await reader.ReadInstrumentsAsync(ct);
             ct.ThrowIfCancellationRequested();
         }
+        catch (VenueRateLimitException limited) { throw VenueFailures.Busy(limited); }
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             throw new ProblemException(502, "The venue instrument read failed. Try again later.");

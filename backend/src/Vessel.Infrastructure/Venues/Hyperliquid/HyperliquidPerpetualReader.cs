@@ -14,7 +14,7 @@ namespace Vessel.Infrastructure.Venues.Hyperliquid;
 /// Bounded, read-only primary perpetual DEX adapter. Composition supplies an
 /// HttpClient with BaseAddress https://api.hyperliquid.xyz/ (and no signing credentials).
 /// </summary>
-public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, TimeProvider timeProvider,
+public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, TimeProvider timeProvider, VenueRequestBudget budget,
     HyperliquidCatalogueCache catalogueCache, bool builderMarkets = false)
     : IPerpetualVenueReader, ICandleReader, IVenueFundingReader
 {
@@ -65,20 +65,19 @@ public sealed partial class HyperliquidPerpetualReader(HttpClient httpClient, Ti
     private static readonly StrictJson Json = new(InvalidResponse);
     private const string Unavailable = "Hyperliquid is unavailable. Try again later.";
     // One per reader: the reader owns the injected HttpClient for its own (scoped) lifetime.
-    private readonly BoundedJsonHttp Http = new(httpClient, timeProvider, Json, Unavailable, "Hyperliquid read timed out.", MaxResponseBytes);
+    private readonly BoundedJsonHttp Http = new(httpClient, timeProvider, budget, Id, Json, Unavailable, "Hyperliquid read timed out.",
+        MaxResponseBytes);
 
     private Task<T> ReadBoundedAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
         Http.ReadBoundedAsync(read, cancellationToken);
 
-    private Task<JsonDocument> ReadJsonAsync(object payload, CancellationToken cancellationToken)
+    /// <param name="payload">An info request object whose <c>type</c> names the endpoint, which sets its weight.</param>
+    private async Task<JsonDocument> ReadJsonAsync(object payload, CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/info") { Content = JsonContent.Create(payload) };
-        return SendAndDispose(request, cancellationToken);
-    }
-
-    private async Task<JsonDocument> SendAndDispose(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        using (request) return await Http.SendAsync(request, cancellationToken);
+        var type = payload.GetType().GetProperty("type")?.GetValue(payload) as string ??
+            throw new InvalidOperationException("A Hyperliquid info request names its type.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/info") { Content = JsonContent.Create(payload) };
+        return await Http.SendAsync(request, HyperliquidRequestWeights.Base(type), cancellationToken, HyperliquidRequestWeights.Extra(type));
     }
 
     private static BigInteger DecimalUnits(decimal value) => StrictJson.DecimalUnits(value);

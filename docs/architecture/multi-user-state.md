@@ -470,6 +470,10 @@ Branch `review-2026-12/budget-locks`.
 - Public market-data backoff and Lighter's process-local semaphore are not a
   global cap on all venue HTTP calls. In-memory per-user API limits are per
   API process; account-run capacity and venue deadlines are database-wide.
+  (Superseded by trk #185, December 9, 2026: every venue request now spends a
+  database-wide per-venue request budget and honours and records the venue
+  deadline, and the Lighter semaphore is gone; see
+  [messaging and workers](messaging-and-workers.md).)
 - The two historical integrity foreign-key audits identified in §9.1 remain
   outside this delivery. A pending real-wallet/browser acceptance is not an
   authorization to broaden scope or apply any owner migration.

@@ -193,6 +193,13 @@ public sealed class VenueRateLimitException(DateTimeOffset retryAtUtc) : VenueRe
     /// <summary>The longest venue deadline Vessel honours; a longer or far-future Retry-After is clamped to it.</summary>
     public static readonly TimeSpan MaxDelay = TimeSpan.FromHours(1);
     public DateTimeOffset RetryAtUtc { get; } = retryAtUtc;
+    /// <summary>
+    /// Vessel's own shared request budget would not have the weight in time (trk #185); the venue was not asked. It is never
+    /// stored as a venue deadline, so a read refused above the monitor reserve does not hold monitor reads back.
+    /// </summary>
+    public bool SharedBudget { get; init; }
+    /// <summary>When the adapter or budget met the limit, so a wait notice counts from then; null when not known.</summary>
+    public DateTimeOffset? ObservedAtUtc { get; init; }
 
     public static DateTimeOffset Clamp(DateTimeOffset retryAtUtc, DateTimeOffset now) =>
         retryAtUtc < now ? now : retryAtUtc - now > MaxDelay ? now + MaxDelay : retryAtUtc;

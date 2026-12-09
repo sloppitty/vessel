@@ -92,10 +92,10 @@ public sealed class CatalogueCachingTests
 
     private static IPerpetualVenueReader Reader(string venue, HttpClient client, Clock clock, object? cache = null) => venue switch
     {
-        "hyperliquid" => new HyperliquidPerpetualReader(client, clock, cache as HyperliquidCatalogueCache ?? new(clock)),
-        "lighter" => new LighterReader(client, clock, new NoCredentials(), cache as LighterCatalogueCache ?? new(clock, LighterExchange.Mainnet.VenueId),
+        "hyperliquid" => new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache as HyperliquidCatalogueCache ?? new(clock)),
+        "lighter" => new LighterReader(client, clock, TestCollaborators.NoBudget(clock), new NoCredentials(), cache as LighterCatalogueCache ?? new(clock, LighterExchange.Mainnet.VenueId),
             LighterExchange.Mainnet),
-        _ => new RisexReader(client, clock, (RisexCatalogueCache?)cache ?? new(clock))
+        _ => new RisexReader(client, clock, TestCollaborators.NoBudget(clock), (RisexCatalogueCache?)cache ?? new(clock))
     };
 
     private static object Cache(string venue, Clock clock) => venue switch

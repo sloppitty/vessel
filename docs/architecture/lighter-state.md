@@ -19,7 +19,7 @@ Production browser builds block token entry on plain HTTP outside loopback hosts
 
 ## Venue coverage
 
-October 14, 2026: the module serves two exchanges, `lighter` (below, unchanged) and `lighter-rh` (Lighter on Robinhood Chain). Each is a configured `LighterExchange` with its own descriptor, host (`Vessel:Venues:Lighter` / `LighterRh`), named client, catalogue cache, read gate and credential purpose (`lighter-read-token` / `lighter-rh-read-token`). For `lighter-rh`, read USDG wherever the table says USDC, and two history pages (200 executions) instead of five, because its `trades` weight is 600 rather than 200. Details: [robinhood-lighter-integration.md](robinhood-lighter-integration.md#implementation-state).
+October 14, 2026: the module serves two exchanges, `lighter` (below, unchanged) and `lighter-rh` (Lighter on Robinhood Chain). Each is a configured `LighterExchange` with its own descriptor, host (`Vessel:Venues:Lighter` / `LighterRh`), named client, catalogue cache, request budget (since #185, in place of a per-process read gate) and credential purpose (`lighter-read-token` / `lighter-rh-read-token`). For `lighter-rh`, read USDG wherever the table says USDC, and two history pages (200 executions) instead of five, because its `trades` weight is 600 rather than 200. Details: [robinhood-lighter-integration.md](robinhood-lighter-integration.md#implementation-state).
 
 | Read | Current boundary |
 | --- | --- |

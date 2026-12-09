@@ -120,8 +120,9 @@ public static class FundingWindows
             }
             catch (VenueRateLimitException limited) when (completed > 0)
             {
-                retryAt = limited.RetryAtUtc;
-                stop = "the venue asked Vessel to wait";
+                // A refusal by Vessel's shared request budget is not a venue deadline and is never stored (trk #185).
+                if (!limited.SharedBudget) retryAt = limited.RetryAtUtc;
+                stop = limited.SharedBudget ? "the venue request budget was spent" : "the venue asked Vessel to wait";
                 return Outcome.Stop;
             }
             catch (Exception error) when (completed > 0 && VenueFailures.IsReadFailure(error, ct))

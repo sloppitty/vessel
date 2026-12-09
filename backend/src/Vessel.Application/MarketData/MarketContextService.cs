@@ -56,6 +56,7 @@ public sealed class MarketContextService(IWorkspaceStore store, IVenueRegistry v
         {
             snapshot = await cache.GetAsync(account.VenueId, reader, ct);
         }
+        catch (VenueRateLimitException limited) { throw VenueFailures.Busy(limited); }
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             throw new ProblemException(502, VenueFailure);

@@ -479,6 +479,8 @@ public sealed class LighterFundingTests
         services.AddLogging(builder => builder.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
         services.AddVesselInfrastructure(new ConfigurationBuilder().Build());
         services.AddSingleton<TimeProvider>(new Clock());
+        // No database here: a budget without declared venue limits (trk #185).
+        services.AddSingleton(TestCollaborators.NoBudget());
         services.AddSingleton<IAccountCredentialReader>(credentials);
         services.AddHttpClient(LighterExchange.Mainnet.ClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
         using var provider = services.BuildServiceProvider();

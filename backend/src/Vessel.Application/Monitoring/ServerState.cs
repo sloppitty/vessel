@@ -39,6 +39,13 @@ public interface IServerStateStore
     Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct);
     Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct);
     Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct);
+    /// <summary>
+    /// trk #185: until when the venue's shared request budget holds new monitor runs back, after it refused a monitor read;
+    /// null when it does not. Vessel's own limiter, never a venue deadline: no account or owner is told the venue limited it.
+    /// </summary>
+    Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct);
+    /// <summary>Holds new monitor runs on the venue until <paramref name="untilUtc"/> (later holds win), at most a minute ahead.</summary>
+    Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct);
     Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct);
     Task RecordHeartbeatAsync(string deployment, DateTimeOffset now, CancellationToken ct);
 }

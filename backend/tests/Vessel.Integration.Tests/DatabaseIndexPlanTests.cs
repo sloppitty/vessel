@@ -209,6 +209,8 @@ public sealed class DatabaseIndexPlanTests(ITestOutputHelper output)
         public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTimeOffset>>(new Dictionary<string, DateTimeOffset>());
         public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
+        public Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct) => Task.FromResult<DateTimeOffset?>(null);
+        public Task HoldVenueBudgetAsync(string venueId, DateTimeOffset untilUtc, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
         public Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct) => Task.FromResult<ServerMonitorHeartbeat?>(null);
         public Task RecordHeartbeatAsync(string deployment, DateTimeOffset now, CancellationToken ct) => Task.CompletedTask;
     }

@@ -162,6 +162,8 @@ public interface IMonitorStore
     /// most <see cref="VenueRateLimitException.MaxDelay"/> after <paramref name="now"/> before it is stored.
     /// </summary>
     Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct);
+    /// <summary>trk #185: see <see cref="IServerStateStore.VenueBudgetHeldUntilAsync"/>.</summary>
+    Task<DateTimeOffset?> VenueBudgetHeldUntilAsync(string venueId, CancellationToken ct);
     Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct);
     /// <summary>
     /// Accounts that may need scheduling changes (monitorable ones, and any with a non-idle monitor row), ordered by

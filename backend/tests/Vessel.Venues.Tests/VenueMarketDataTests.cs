@@ -87,6 +87,25 @@ public sealed class VenueMarketDataTests
         Assert.Equal("Tick venue context.", context.Notice);
     }
 
+    private sealed class LimitedContexts(DateTimeOffset now, bool budget) : IMarketContextReader
+    {
+        public string VenueId => "tick";
+        public Task<IReadOnlyList<VenueMarketContext>> ReadMarketContextsAsync(CancellationToken ct) =>
+            throw new VenueRateLimitException(now.AddSeconds(7.2)) { SharedBudget = budget, ObservedAtUtc = now };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Trk185_a_rate_limited_market_read_answers_the_wait_notice_not_a_venue_failure(bool budget)
+    {
+        var (store, account) = Setup();
+        var service = new MarketContextService(store, Registry(new LimitedContexts(DateTimeOffset.UtcNow, budget)),
+            new MarketContextCache(TimeProvider.System));
+        var refused = await Assert.ThrowsAsync<ProblemException>(() => service.ContextAsync(account.Id, "DOGE", default));
+        Assert.Equal((429, "rate-limited", 8), (refused.StatusCode, refused.Code, refused.RetryAfterSeconds));
+    }
+
     [Theory]
     // At 0.0946 the fifth significant figure is 0.000001, but the instrument trades in 0.00001.
     [InlineData(0.09461, 0.094605, null, false)]

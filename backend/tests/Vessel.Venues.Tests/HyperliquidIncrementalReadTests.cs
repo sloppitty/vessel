@@ -45,12 +45,12 @@ public sealed partial class HyperliquidAdapterTests
         {
             using var client = Client(handler);
             foreach (var body in new[] { Meta, KnownState, $"[{Fill}]", "\"default\"", SpotMeta, "{\"balances\":[]}" }) bodies.Enqueue(body);
-            await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(HyperliquidAccount(), null, CancellationToken.None);
+            await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(HyperliquidAccount(), null, CancellationToken.None);
             var first = handler.Requests.Count;
             // The window starts before the stored fill, so the venue returns that fill again, as the monitor requires.
             foreach (var body in new[] { KnownState, $"[{Fill}]", "\"default\"", "{\"balances\":[]}" }) bodies.Enqueue(body);
             clock.Advance(TimeSpan.FromSeconds(20));
-            var result = await new HyperliquidPerpetualReader(client, clock, cache).ReadAsync(HyperliquidAccount(), WindowStart, CancellationToken.None);
+            var result = await new HyperliquidPerpetualReader(client, clock, TestCollaborators.NoBudget(clock), cache).ReadAsync(HyperliquidAccount(), WindowStart, CancellationToken.None);
 
             var idle = handler.Requests.Skip(first).Select(r => Payload(r.Body)).ToList();
             Assert.Equal(["clearinghouseState", "userFillsByTime", "userAbstraction", "spotClearinghouseState"],
