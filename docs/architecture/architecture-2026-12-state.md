@@ -41,7 +41,7 @@ Not started.
 
 ### #181 Docs and scripts cleanup
 
-Branch `arch/181-docs-scripts-cleanup` (PR linked in trk #181). Archived to `docs/archive/` with a
+PR [#177](https://github.com/sloppitty/vessel/pull/177). Archived to `docs/archive/` with a
 banner: `proposal.md`, `runtime-persistence-research.md`, `mvp-alignment.md`, `scaffold-contract.md`,
 `foundation-state.md` (Bearer sign-in) and `wolverine-fit-research.md` (D61); links updated, and
 every relative link in the changed docs resolves. Kept, because a live decision or contract cites
