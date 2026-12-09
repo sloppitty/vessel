@@ -124,7 +124,22 @@ Not started.
 
 ### #187 Paper venue by capability and exact decimals
 
-Not started.
+PR: PR_URL. `PaperAccountCandidate` carries the account's `VenueId`, and `PaperScheduler` groups the tick's accounts
+by venue: that venue's deadline, `PaperExecution` capability and candle reader, rate-limit deferral, real-monitor
+capacity count and `vessel-venue-budget:{venue}`/`vessel-venue-paper-read:{venue}` keys apply only to its accounts,
+and candle windows are shared only within a venue. A venue in backoff, at capacity or without a paper reader skips its
+own accounts (checkpoints kept) instead of ending the tick; a missing reader now logs and skips instead of failing the
+tick. `ParseCandle` reads prices and volume with `ExactDecimal.TryParseVenue` (nonnegative), so over-precise or
+out-of-range text is a deterministic malformed candle, never rounded. Hyperliquid-only installs behave as before.
+`CK_accounts_paper` still pins paper accounts to Hyperliquid (the owner's Hyperliquid-only rule); a second paper venue
+needs an owner decision and a migration. The ownerless-SQL inventory now lists the parameterized venue lock statements.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 948 passed; UseCases
+739 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1590 passed, 2 skipped (S3).
+New tests: two paper-capable venues read their own candles (same contract, no shared window), a venue in backoff, rate
+limited or at real capacity does not hold the other, and an over-precise candle price is rejected with the
+five-minute source-failure timer started (`PaperWorkerPostgresTests`; the constraint is dropped only in the throwaway
+database), plus exact-text parse cases (`PaperWorkerTests`). Upgrade step: none (no migration).
 
 ## #175 Frontend live updates and contracts
 
