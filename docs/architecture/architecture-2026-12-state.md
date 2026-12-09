@@ -220,7 +220,9 @@ market context and catalogue now the wait notice); Integration 1623 passed, 2 sk
 service providers on one database spending one bucket, a chart 429 holding the other process's monitor read and the
 reverse with Retry-After still clamped to one hour). `UserVenueReadLimitIntegrationTests` now expects the wait notice
 for a rate-limited candle read. Scripts 299 passed. Upgrade step: `migrate` applies `VenueRequestBudget` (creates the
-empty table; no backfill or post-step). New optional settings, the same on the API and every worker.
+empty table; no backfill or post-step). New optional settings, the same on the API and every worker. After merging `main` (PR #190): Release build 0 warnings;
+Unit 971, UseCases 738 (1 skipped), Venues 1107 (5 skipped), Integration 1637 (2 skipped) passed; Api 427 passed, 1
+failed under load (`PlayRequestLimitTests…POST /api/plays`, broken pipe), which passed alone three times.
 
 ### #186 Fill dedupe key without derived ContractId
 
