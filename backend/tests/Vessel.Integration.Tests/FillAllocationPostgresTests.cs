@@ -120,6 +120,34 @@ public sealed partial class ExecutionPostgresTests
     }
 
     [PostgresFact]
+    public async Task The_ledger_reader_uses_the_same_bounded_number_of_queries_for_one_Play_or_several()
+    {
+        // trk #191 (review follow-up of #190): event drafting reads every changed Play's ledger in one read, so the reader must
+        // not issue a query per Play. The allocation makes every allocation query run.
+        var (database, h, account) = await SetUp();
+        await using var _ = database;
+        var (a, b, fill) = await SharedExitAsync(h, account);
+        await Allocating(h).AllocateAsync(a, await Allocation(h, fill, 0, "shared-close", ExitLine(a, "1"), ExitLine(b, "2")), default);
+
+        async Task<(int Queries, PlayLedgerFacts Facts)> Read(params Guid[] plays)
+        {
+            var probe = new CommandCount();
+            await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
+                .UseNpgsql(database.ConnectionString).AddInterceptors(probe).Options, new CoreOwner(h.Owner));
+            var facts = await new PlayLedgerReader(db).ReadAsync(plays, default);
+            return (probe.Count, facts);
+        }
+        var one = await Read(a);
+        var both = await Read(a, b);
+        Assert.Single(both.Facts.Allocations);
+        Assert.Equal((3, 3), (both.Facts.Links.Count, both.Facts.Fills.Count));
+        Assert.Equal(one.Queries, both.Queries);
+        Assert.InRange(both.Queries, 1, 8);
+        // No Play reads nothing.
+        Assert.Equal(0, (await Read()).Queries);
+    }
+
+    [PostgresFact]
     public async Task A_shared_exit_allocated_by_quantity_closes_both_Plays_unscored_with_their_Play_local_results()
     {
         var (database, h, account) = await SetUp();
@@ -540,10 +568,114 @@ public sealed class FillAllocationEventTests
         Assert.Equal(now.AddMinutes(-1).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss"), closed.OccurredAt.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss"));
     }
 
-    private static ImportedOrder Order(Guid owner, Guid account, string id, string side, DateTimeOffset now) => new()
+    /// <summary>
+    /// Review of #191: one unit closes two Plays on one account that share an allocated sell, through one batched ledger read.
+    /// A enters 1 and takes 1 of the shared sell of 3; B entered 3 earlier, takes 2 of it and exits its last 1 on its own
+    /// sell 30 seconds later. A also opens in the same unit, so it has an opened and a closed event in that order. Each
+    /// event carries its own Play's quantities, fee share and source time; a swapped ledger changes all three.
+    /// </summary>
+    [VesselEventPostgresFact]
+    public async Task One_unit_closing_two_Plays_that_share_an_allocated_fill_gives_each_Play_its_own_closed_result()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid();
+        var account = new Vessel.Domain.Accounts.Account(Guid.NewGuid(), owner, "hyperliquid", "Synthetic", TradingMode.Real);
+        var a = TestPlays.Create(account, new("hyperliquid", "BTC"));
+        var b = TestPlays.Create(account, new("hyperliquid", "BTC"));
+        var now = DateTimeOffset.UtcNow;
+        await using (var seed = database.Context(owner))
+        {
+            seed.Accounts.Add(account); seed.Plays.AddRange(a, b);
+            await seed.SaveChangesAsync();
+        }
+        var capture = new Vessel.Persistence.Events.VesselEventMutationCapture();
+        await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
+            .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
+        var store = new Vessel.Persistence.Events.VesselEventStore(db, capture, new NoOutbox(),
+            Microsoft.Extensions.Options.Options.Create(new Vessel.Persistence.Events.VesselEventSettings()));
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
+        var entryA = Order(owner, account.Id, "entry-a", "buy", now, 1m);
+        var entryB = Order(owner, account.Id, "entry-b", "buy", now, 3m);
+        var exitB = Order(owner, account.Id, "exit-b", "sell", now, 1m);
+        var shared = Order(owner, account.Id, "shared", "sell", now, 3m);
+        await work.ExecuteAsync(async () =>
+        {
+            await store.EnsureMonitoringBaselineAsync(account.Id, default);
+            db.Orders.AddRange(entryA, entryB, exitB, shared);
+            foreach (var id in new[] { a.Id, b.Id })
+            {
+                var planned = (await db.Plays.SingleAsync(p => p.Id == id)).MarkPlanned(now);
+                db.StatusChanges.Add(planned.Change); db.PlanRevisions.Add(planned.Revision);
+            }
+            var storedA = await db.Plays.SingleAsync(p => p.Id == a.Id);
+            var storedB = await db.Plays.SingleAsync(p => p.Id == b.Id);
+            db.OrderLinks.AddRange(
+                new(storedA, entryA, OrderLinkRole.Entry, "entry-1", null, OrderLinkState.Linked, OrderLinkSource.Automatic, now),
+                new(storedB, entryB, OrderLinkRole.Entry, "entry-1", null, OrderLinkState.Linked, OrderLinkSource.Automatic, now),
+                new(storedB, exitB, OrderLinkRole.Exit, null, null, OrderLinkState.Linked, OrderLinkSource.Owner, now));
+            return true;
+        }, default);
+        // B opens first, on its own unit.
+        await work.ExecuteAsync(async () =>
+        {
+            await store.SetRunAsync(Guid.CreateVersion7(), "monitor", default);
+            db.Fills.Add(Fill(owner, account.Id, "entry-b", "eb", "buy", 100, 3m, 0.03m, now.AddMinutes(-4)));
+            db.StatusChanges.Add((await db.Plays.SingleAsync(p => p.Id == b.Id)).MarkOpen("Entry filled", now));
+            return true;
+        }, default);
+        // One unit: A's entry, the shared sell allocated 1 to A and 2 to B, and B's own last exit. A opens and closes; B closes.
+        await work.ExecuteAsync(async () =>
+        {
+            await store.SetRunAsync(Guid.CreateVersion7(), "monitor", default);
+            var sharedFill = Fill(owner, account.Id, "shared", "x1", "sell", 105, 3m, 0.01m, now.AddMinutes(-1));
+            db.Fills.AddRange(Fill(owner, account.Id, "entry-a", "ea", "buy", 100, 1m, 0.01m, now.AddMinutes(-3)), sharedFill,
+                Fill(owner, account.Id, "exit-b", "xb", "sell", 106, 1m, 0.02m, now.AddSeconds(-30)));
+            var (allocation, revision) = FillAllocation.Create(sharedFill, AllocationReason.SharedClose, "Both.",
+                [new(a.Id, "long", AllocationRole.Exit, null, 1m), new(b.Id, "long", AllocationRole.Exit, null, 2m)], now);
+            db.FillAllocations.Add(allocation); db.FillAllocationRevisions.Add(revision);
+            var storedA = await db.Plays.SingleAsync(p => p.Id == a.Id);
+            db.StatusChanges.Add(storedA.MarkOpen("Entry filled", now));
+            db.StatusChanges.Add(storedA.MarkClosed("Linked and allocated exits covered the 1 entered.", now));
+            db.StatusChanges.Add((await db.Plays.SingleAsync(p => p.Id == b.Id))
+                .MarkClosed("Linked and allocated exits covered the 3 entered.", now));
+            return true;
+        }, default);
+
+        static string Second(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss");
+        var events = (await EventReads.ReadAsync(db, 0, 200, default)).Events
+            .Where(e => e.Type is "play.opened" or "play.closed").ToList();
+        // A has both events, each with its own source time: the open at its first entry, the close at its latest exit.
+        var openedA = Assert.Single(events, e => e.Subject.PlayId == a.Id && e.Type == "play.opened");
+        var closedA = Assert.Single(events, e => e.Subject.PlayId == a.Id && e.Type == "play.closed");
+        Assert.Equal(Second(now.AddMinutes(-3)), Second(openedA.OccurredAt));
+        Assert.Equal(["play.opened", "play.closed"], events.Where(e => e.Subject.PlayId == b.Id).Select(e => e.Type));
+        var closedB = Assert.Single(events, e => e.Subject.PlayId == b.Id && e.Type == "play.closed");
+        // Each Play's quantities: A's line of 1; B's entry of 3, its line of 2 and its own exit of 1.
+        Assert.Equal(("1", "1"), (closedA.Data.GetProperty("enteredQuantity").GetString(), closedA.Data.GetProperty("exitedQuantity").GetString()));
+        Assert.Equal(("3", "3"), (closedB.Data.GetProperty("enteredQuantity").GetString(), closedB.Data.GetProperty("exitedQuantity").GetString()));
+        // A split fill's venue P&L is unknown, so neither has a closed P&L, though B's own exit has one.
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, closedA.Data.GetProperty("closedPnlUsd").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, closedB.Data.GetProperty("closedPnlUsd").ValueKind);
+        // Fee shares: A 0.01 + a third of 0.01; B 0.03 + two thirds of 0.01 + 0.02.
+        Assert.Equal("0.013333", Assert.Single(closedA.Data.GetProperty("fees").EnumerateArray()).GetProperty("amount").GetString());
+        Assert.Equal("0.056667", Assert.Single(closedB.Data.GetProperty("fees").EnumerateArray()).GetProperty("amount").GetString());
+        // Source times: A's latest exit is the shared sell; B's is its own later sell.
+        Assert.Equal(Second(now.AddMinutes(-1)), Second(closedA.OccurredAt));
+        Assert.Equal(Second(now.AddSeconds(-30)), Second(closedB.OccurredAt));
+        // The unit's sequence follows the order capture sees its status changes in (the change tracker's, here the reverse of
+        // the order they were added), so A's close is sequenced before its open, exactly as on main before #191. This pins that
+        // the batched read keeps capture order; the order itself is not a rule.
+        Assert.Equal([(b.Id, "play.closed"), (a.Id, "play.closed"), (a.Id, "play.opened")],
+            events.Skip(1).Select(e => (e.Subject.PlayId!.Value, e.Type)));
+    }
+
+    private static ImportedOrder Order(Guid owner, Guid account, string id, string side, DateTimeOffset now) =>
+        Order(owner, account, id, side, now, side == "buy" ? 1m : 3m);
+
+    private static ImportedOrder Order(Guid owner, Guid account, string id, string side, DateTimeOffset now, decimal size) => new()
     {
         Id = Guid.NewGuid(), OwnerId = owner, AccountId = account, ContractId = "BTC", ExternalOrderId = id, Side = side,
-        OrderType = "limit", OriginalSize = side == "buy" ? 1m : 3m, RemainingSize = 0, Status = "filled", VenueStatus = "filled",
+        OrderType = "limit", OriginalSize = size, RemainingSize = 0, Status = "filled", VenueStatus = "filled",
         PlacedAtUtc = now.AddMinutes(-1), StatusAtUtc = now, ObservedAtUtc = now
     };
 
