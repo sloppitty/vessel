@@ -102,7 +102,7 @@ Application defines the ports. One messaging adapter integrates with Persistence
 - Later, `INotificationChannel` for notification providers.
 - `TimeProvider`.
 
-W0 recommends keeping Wolverine behind these ports rather than writing a replacement outbox. See [the fit investigation](wolverine-fit-research.md) for tested versions and limitations.
+W0 recommends keeping Wolverine behind these ports rather than writing a replacement outbox. See [the fit investigation](../archive/wolverine-fit-research.md) (archived) for tested versions and limitations. D61 later removed Wolverine and RabbitMQ; see [messaging and workers](messaging-and-workers.md).
 
 ### Modules and hosts
 
@@ -611,7 +611,7 @@ Review of the stack found these defects; the owner accepted the corrections. Eac
 
 ### W0: Wolverine spike, complete
 
-**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](wolverine-fit-research.md) records primary sources, exact versions, the evidence matrix and reproduction instructions. Its disposable code and recorded outputs were in `spikes/wolverine/`, removed after commit `a67acd55`.
+**Verdict: conditional go for Wolverine 6.50.0.** Not a drop-in substitution for inner `SaveChangesAsync` calls. The [research report](../archive/wolverine-fit-research.md) (archived; superseded by D61) records primary sources, exact versions, the evidence matrix and reproduction instructions. Its disposable code and recorded outputs were in `spikes/wolverine/`, removed after commit `a67acd55`.
 
 Proved in the isolated spike:
 - real sealed `VesselDbContext`, real nested store locks and atomic rollback/commit when persistence, outer commit and flush stay separate;

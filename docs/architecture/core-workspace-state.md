@@ -256,7 +256,8 @@ removed afterwards.
   history from before the resume. The runner and backend are unchanged from
   `315144f0`, so these are not caused by this stack; they are left for a
   separate fix.
-- `scripts/e2e/shell-e2e.cjs`, a new browser pass run against the kept
+- `scripts/e2e/shell-e2e.cjs` (removed in December 2026; in git history at
+  `d3b60715`), a new browser pass run against the kept
   full-stack stack (real API, fake venue): 45 passed and 1 failed. It covers
   the header on every page, breadcrumb resets, drill-downs, filters kept,
   Back, truncation, browser back/forward and hash edits, the collapsed

@@ -12,8 +12,10 @@ entry. An entry without that line still applies. Undated entries carried no date
 file; they are placed by their position and content.
 
 Add a new decision at the top with the next number. Do not edit an old entry: add a
-"Superseded by" line to it instead. `python3 scripts/check_decision_log.py` checks that every
-paragraph of the former `AGENTS.md` is still here.
+"Superseded by" line to it instead. The copy was checked once against the former `AGENTS.md`
+by `scripts/check_decision_log.py`, removed in December 2026 (it is in git history at
+`d3b60715`). Paths in older entries are as they were when written; documents since moved to
+[`archive/`](archive/README.md) are listed there.
 
 ## D63 · 2026-12-09 · December 2026 architecture plan authorized
 

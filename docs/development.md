@@ -82,9 +82,7 @@ CI runs only for release tags to conserve runner minutes. Branch pushes and
 pull requests do not run foundation checks, packaging verification or a publish
 rehearsal; run the documented local checks before merging. Foundation checks are
 reused once by Release. A manual Release rerun must select a `vX.Y.Z` tag;
-dispatching from a branch skips all jobs before allocating a runner. Existing
-branches must incorporate this workflow change before their pushes stop running
-the older branch-triggered configuration.
+dispatching from a branch skips all jobs before allocating a runner.
 
 ### Publishing from the organization fork
 
@@ -226,7 +224,7 @@ The default page uses actual core API records, with honest loading/empty/error s
 
 These HTTP addresses are loopback development endpoints. A real self-hosted deployment needs HTTPS and deliberate proxy/authentication policy.
 
-Outside `Development`, the API refuses to start unless `ConnectionStrings__Vessel` is set, `Vessel__Auth__OwnerId` is a non-default GUID and every `Vessel__Identity__Origins__…` entry is an `https://` origin. A leftover `Vessel__Auth__Token`, or a `Vessel__Auth__Mode` other than `Wallet`, refuses startup in every environment. `/health/live` reports the process; `/health/ready` (anonymous, no details) returns 200 only when the database answers, every migration is applied and, unless registration is `Open`, an active operator has a bound wallet. Sign-in attempts are rate-limited per client and process (see the [deployment guide](../deploy/README.md)). Only loopback proxies may set `X-Forwarded-For`/`X-Forwarded-Proto`; put the TLS-terminating proxy on the same host or configure trusted proxies before relying on them. API responses carry `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` unless an endpoint sets its own policy. The existing LAN prototype at `10.1.0.219:5173` remains separate; the scaffold does not automatically open firewall ports.
+Outside `Development`, the API refuses to start unless `ConnectionStrings__Vessel` is set, `Vessel__Auth__OwnerId` is a non-default GUID and every `Vessel__Identity__Origins__…` entry is an `https://` origin. A leftover `Vessel__Auth__Token`, or a `Vessel__Auth__Mode` other than `Wallet`, refuses startup in every environment. `/health/live` reports the process; `/health/ready` (anonymous, no details) returns 200 only when the database answers, every migration is applied and, unless registration is `Open`, an active operator has a bound wallet. Sign-in attempts are rate-limited per client and process (see the [deployment guide](../deploy/README.md)). Without forwarded-header settings the API accepts `X-Forwarded-For`/`X-Forwarded-Proto` only from loopback. The Compose deployment instead trusts exactly the pinned web (nginx) address with one hop; in TLS mode nginx in turn trusts only Caddy's pinned address, and `Vessel__ForwardedHeaders__KnownProxies__0`/`KnownNetworks__0` replace the loopback default elsewhere; see [other API deployments](../deploy/README.md#other-api-deployments). API responses carry `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` unless an endpoint sets its own policy. The disposable [prototype](prototype.md) is separate, and nothing here opens firewall ports.
 
 ## Checks
 

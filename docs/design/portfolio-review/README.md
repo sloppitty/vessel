@@ -58,8 +58,8 @@ Removed in December 2026: the real Review page replaced this mock, so
 `frontend/review-proposal.html`, `frontend/src/design/portfolio-review/`,
 `scripts/review-proposal-smoke.cjs` and the mock-only `pr-*` styles were
 deleted. This section and "Verification and captures" record the mock as it
-was; its code remains in git history. `scripts/review-smoke.cjs` smokes the
-real Review page.
+was; its code remains in git history. `scripts/review-smoke.cjs`, which smoked the
+real Review page, was also removed in December 2026 (git history at `d3b60715`).
 
 The separate Vite entry is `frontend/review-proposal.html`, with code in
 `frontend/src/design/portfolio-review/`. It does not change the authenticated
