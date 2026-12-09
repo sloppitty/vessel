@@ -18,7 +18,7 @@ public sealed class StartupWarmupIntegrationTests : StartupWarmupTestsSupport
     public async Task Every_step_succeeds_against_a_read_only_database_then_readiness_applies_its_checks()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         var owner = Guid.NewGuid();
         await identity.SeedAsync(EthECKey.GenerateKey(), owner);
         // PostgreSQL itself refuses any write the warm-up might attempt, which would fail that step.

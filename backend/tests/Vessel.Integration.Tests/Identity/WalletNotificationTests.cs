@@ -13,7 +13,7 @@ public sealed class WalletNotificationTests
     public async Task One_Wallet_API_uses_each_sessions_owner_not_the_configured_Token_owner()
     {
         await using var journal = await CoreDatabase.CreateAsync();
-        await using var identity = await IdentityDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         var firstKey = EthECKey.GenerateKey();
         var secondKey = EthECKey.GenerateKey();
         var first = await identity.SeedAsync(firstKey);

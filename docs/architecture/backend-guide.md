@@ -394,7 +394,7 @@ dotnet test backend/Vessel.slnx
 - The five test projects separate value-only rules, fake-backed Application use cases, venue adapters, service-free API hosts and integration infrastructure. Choose by the heaviest dependency: external service → Integration; web host → Api; real venue adapter → Venues; Application service with fakes → UseCases; otherwise Unit. Mixed files split by method, retaining namespaces and method names.
 - `tests/Vessel.TestKit` holds support shared across projects, gated attributes and recorded/evidence fixtures. Unit compiles only its value-only shared support sources and references Domain/Application, not the hosting support assembly. Helpers used by one project stay there.
 - Run `pnpm test:unit`, `pnpm test:usecases`, `pnpm test:venues`, `pnpm test:api` or `pnpm test:integration`; `pnpm test:backend` and `dotnet test backend/Vessel.slnx` run all five. Integration's PostgreSQL/S3 tests skip without the explicit disposable-service variables documented in [backend/README.md](../../backend/README.md). Live venue tests remain opt-in in Venues. End-to-end tests remain scripts.
-- `[PostgresFact]` tests need `Vessel_TEST_POSTGRES` (CI provides it). Each test migrates a random schema and drops it afterwards; they never touch the development tables.
+- `[PostgresFact]` tests need `Vessel_TEST_POSTGRES` (CI provides it). Each test gets its own database copied from a template migrated once per test process (`JournalTemplate`), or its own schema when it starts from an earlier migration, and drops it afterwards; they never touch the development tables.
 - Live venue tests are opt-in (`Vessel_TEST_RISEX_ADDRESS`, `Vessel_TEST_LIGHTER_PUBLIC=1`).
 - `pnpm check` runs the full repository check, as CI does.
 

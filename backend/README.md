@@ -62,7 +62,7 @@ unchanged:
 
 | Variable | Enables |
 | --- | --- |
-| `Vessel_TEST_POSTGRES` | PostgreSQL tests. A real, disposable database where the user can `CREATE SCHEMA`. Each test migrates its own random `vessel_test_<uuid>` schema and drops it afterwards; the database and other schemas are never touched. |
+| `Vessel_TEST_POSTGRES` | PostgreSQL tests. A real, disposable server whose role may `CREATE DATABASE` and `CREATE SCHEMA` (`bash scripts/test-db.sh` provides one). Each test process migrates one `vessel_template_<uuid>` database, and each test that needs a fully migrated journal gets its own `vessel_test_<uuid>` copy of it (`CREATE DATABASE … TEMPLATE`), dropped afterwards; the template is dropped when the process exits. Tests that start from an earlier migration, and identity schemas, still migrate their own random schema in the named database and drop it afterwards. |
 | `VESSEL_TEST_S3_ENDPOINT`, `VESSEL_TEST_S3_ACCESS_KEY`, `VESSEL_TEST_S3_SECRET_KEY` | S3-compatible evidence store tests. |
 | `Vessel_TEST_RISEX_ADDRESS`, `Vessel_TEST_LIGHTER_PUBLIC=1` | Live public venue reads. |
 

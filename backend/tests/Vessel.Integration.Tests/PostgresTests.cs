@@ -96,41 +96,18 @@ public sealed class PostgresTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => foreign.SaveChangesAsync());
     }
 
-    private sealed class TestDatabase(string adminConnection, string schema, string scopedConnection) : IAsyncDisposable
+    private sealed class TestDatabase(string name, string connection) : IAsyncDisposable
     {
         public VesselDbContext Context(Guid ownerId) => new(
-            new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(scopedConnection).Options, new TestOwner(ownerId));
+            new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(connection).Options, new TestOwner(ownerId));
 
         public static async Task<TestDatabase> CreateAsync()
         {
-            var admin = Environment.GetEnvironmentVariable("Vessel_TEST_POSTGRES")!;
-            var schema = "vessel_test_" + Guid.NewGuid().ToString("N");
-            await using var connection = new NpgsqlConnection(admin);
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE SCHEMA {schema}", connection);
-            await command.ExecuteNonQueryAsync();
-            var scoped = new NpgsqlConnectionStringBuilder(admin) { SearchPath = schema, Pooling = false }.ConnectionString;
-            var database = new TestDatabase(admin, schema, scoped);
-            try
-            {
-                await using var db = database.Context(Guid.NewGuid());
-                await db.Database.MigrateAsync();
-                return database;
-            }
-            catch
-            {
-                await database.DisposeAsync();
-                throw;
-            }
+            var (name, connection) = await JournalTemplate.CreateAsync();
+            return new TestDatabase(name, connection);
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            await using var connection = new NpgsqlConnection(adminConnection);
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", connection);
-            await command.ExecuteNonQueryAsync();
-        }
+        public async ValueTask DisposeAsync() => await JournalTemplate.DropAsync(name);
         private sealed record TestOwner(Guid OwnerId) : IJournalOwnerContext;
     }
 }

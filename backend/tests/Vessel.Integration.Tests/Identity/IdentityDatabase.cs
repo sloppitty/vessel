@@ -24,12 +24,17 @@ internal sealed class IdentityDatabase(string connection, IdentitySchema schema)
     public IdentityService Service() => new(new(this), Settings, new WalletSignatures(), Clock);
     public SessionStore Sessions() => new(() => this, Settings, Clock);
 
-    public static async Task<IdentityDatabase> CreateAsync()
+    /// <summary>
+    /// A migrated identity schema with a unique name. Pass the journal a host will also use, so the schema sits in the
+    /// journal's database as in production; without one it is created in the <c>Vessel_TEST_POSTGRES</c> database.
+    /// </summary>
+    public static async Task<IdentityDatabase> CreateAsync(CoreDatabase? journal = null)
     {
         var connection = Environment.GetEnvironmentVariable("Vessel_TEST_POSTGRES") ?? throw new InvalidOperationException("Disposable PostgreSQL is required.");
         var schema = new IdentitySchema("identity_test_" + Guid.NewGuid().ToString("N"));
-        var database = new IdentityDatabase(new NpgsqlConnectionStringBuilder(connection)
-            { Pooling = false, ApplicationName = schema.Name }.ConnectionString, schema);
+        var settings = new NpgsqlConnectionStringBuilder(connection) { Pooling = false, ApplicationName = schema.Name };
+        if (journal is not null) settings.Database = new NpgsqlConnectionStringBuilder(journal.ConnectionString).Database;
+        var database = new IdentityDatabase(settings.ConnectionString, schema);
         try
         {
             await using var db = database.CreateDbContext();

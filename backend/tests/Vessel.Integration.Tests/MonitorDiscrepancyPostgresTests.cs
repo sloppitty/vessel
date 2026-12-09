@@ -330,7 +330,7 @@ public sealed class MonitorDiscrepancyPostgresTests
     }
 }
 
-internal sealed class DiscrepancyDatabase(string admin, string schema, string connectionString) : IAsyncDisposable
+internal sealed class DiscrepancyDatabase(Func<Task> drop, string connectionString) : IAsyncDisposable
 {
     public string ConnectionString => connectionString;
     public DiscrepancyDatabaseScope Scope(DiscrepancyFixture fixture, Guid? owner = null) => new(connectionString, fixture, owner ?? fixture.Account.OwnerId);
@@ -341,17 +341,22 @@ internal sealed class DiscrepancyDatabase(string admin, string schema, string co
         scope.Db.AddRange(f.Store.Orders); scope.Db.AddRange(f.Store.Fills);
         await scope.Db.SaveChangesAsync();
     }
+    /// <summary>A fully migrated copy of <see cref="JournalTemplate"/>, or a fresh schema migrated to an earlier migration.</summary>
     public static async Task<DiscrepancyDatabase> Create(string? targetMigration = null)
     {
         var admin = Environment.GetEnvironmentVariable("Vessel_TEST_POSTGRES");
         if (string.IsNullOrWhiteSpace(admin))
-            throw new InvalidOperationException("Set Vessel_TEST_POSTGRES to opt in to isolated-schema PostgreSQL tests.");
+            throw new InvalidOperationException("Set Vessel_TEST_POSTGRES to opt in to isolated PostgreSQL tests.");
+        if (targetMigration is null)
+        {
+            var (name, connection) = await JournalTemplate.CreateAsync();
+            return new DiscrepancyDatabase(() => JournalTemplate.DropAsync(name), connection);
+        }
         var settings = new NpgsqlConnectionStringBuilder(admin);
         var schema = "vessel_discrepancy_" + Guid.NewGuid().ToString("N");
-        await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync();
-        await using (var create = new NpgsqlCommand($"CREATE SCHEMA {schema}", connection)) await create.ExecuteNonQueryAsync();
+        await ExecuteAsync(admin, $"CREATE SCHEMA {schema}");
         settings.SearchPath = schema; settings.Pooling = false;
-        var database = new DiscrepancyDatabase(admin, schema, settings.ConnectionString);
+        var database = new DiscrepancyDatabase(() => ExecuteAsync(admin, $"DROP SCHEMA {schema} CASCADE"), settings.ConnectionString);
         try
         {
             await using var scope = database.Scope(new());
@@ -360,10 +365,11 @@ internal sealed class DiscrepancyDatabase(string admin, string schema, string co
         }
         catch { await database.DisposeAsync(); throw; }
     }
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync() => await drop();
+    private static async Task ExecuteAsync(string admin, string sql)
     {
         await using var connection = new NpgsqlConnection(admin); await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", connection); await command.ExecuteNonQueryAsync();
+        await using var command = new NpgsqlCommand(sql, connection); await command.ExecuteNonQueryAsync();
     }
 }
 

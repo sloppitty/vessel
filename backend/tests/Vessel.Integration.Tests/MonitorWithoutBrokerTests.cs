@@ -23,8 +23,8 @@ public sealed partial class MonitorEndToEndTests(ITestOutputHelper output)
     [VesselEventPostgresFact]
     public async Task Api_and_monitor_worker_start_with_only_postgresql_and_a_check_wakes_the_worker()
     {
-        await using var identity = await IdentityDatabase.CreateAsync();
         await using var fixture = await MonitorFixture.PrepareAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(fixture.Database);
         await identity.SeedAsync(EthECKey.GenerateKey(), fixture.Owner);
         fixture.UseHostSetting("Vessel:Identity:Schema", identity.Schema.Name);
         Assert.DoesNotContain(fixture.HostSettings, key => key.Contains("RabbitMq", StringComparison.OrdinalIgnoreCase));

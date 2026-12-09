@@ -203,8 +203,8 @@ public sealed class AdministrationTests
     [PostgresFact]
     public async Task Verify_uses_the_journal_inventory_through_API_composition_and_is_read_only()
     {
-        await using var identity = await IdentityDatabase.CreateAsync();
         await using var journal = await CoreDatabase.CreateAsync();
+        await using var identity = await IdentityDatabase.CreateAsync(journal);
         var owner = await identity.SeedAsync(EthECKey.GenerateKey());
         var withoutWallet = Guid.NewGuid();
         var orphan = Guid.NewGuid();

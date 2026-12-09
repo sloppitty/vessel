@@ -253,7 +253,10 @@ shell, then `pnpm check`. Run the cleanup command and
 resources. The helper never reads `.env`, invokes development Compose, accepts
 an existing database target or reuses containers.
 
-The backend tests migrate unique temporary schemas and drop only those schemas.
+The backend tests migrate one uniquely named template database per test process,
+copy it into a uniquely named database for each test, and drop only the
+databases and schemas they created. The role therefore needs `CREATE DATABASE`;
+the helper's role has it.
 An invalid supplied connection fails. CI runs only on release tags (D48): the
 Release workflow calls `.github/workflows/checks.yml`, which supplies its own
 ephemeral PostgreSQL service. Run the local checks before merging.
