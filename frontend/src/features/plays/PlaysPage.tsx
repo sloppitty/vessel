@@ -5,7 +5,7 @@ import { PaperExecutionPanel } from './PaperExecutionPanel'
 import { ApiError, errorMessage } from '@/api/errors'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { BrokerAccount, Portfolio, WorkspaceApi } from '@/api/workspace'
-import { isEndedStatus, isJournalQuery, isReviewed, journalSearchMax, pagedPlayViews, playSearchLength, statusLabels, type NextAction, type PlayCounts, type PlayHistory, type PreflightCheck, type PlayListQuery, type PlayStatus, type UnresolvedReason, type PlayView, type SavedPlay, type StatusRequest, type PlayRule, type PlayRuleState, type PlanRuleAnswer } from '@/api/plays'
+import { isEndedStatus, isJournalQuery, isReviewed, journalSearchMax, pagedPlayViews, playSearchLength, statusLabels, type NextAction, type PlayCounts, type PlayHistory, type PreflightCheck, type PlayListQuery, type PlayStatus, type PlayView, type PlayRule, type PlayRuleState, type PlanRuleAnswer } from '@/api/plays'
 import type { AccountMonitor } from '@/api/monitor'
 import { Button } from '@/components/ui/button'
 import { Pager } from '@/components/ui/pager'
@@ -37,7 +37,7 @@ import { executionFills, manualLedgerFills, paperEntryFills, useManualLedger } f
 import { RetrospectiveReceipt, ReviewReceipt } from './Receipt'
 import { stopHistory, stopsMoved } from './stop-history'
 import { StopChanges } from './StopChanges'
-import { PlayLog, ReviewCompletionBar, type ReviewAction } from './ReviewCompletion'
+import { PlayLog, ReviewCompletionBar } from './ReviewCompletion'
 import type { PlayLogChange } from './log-draft'
 import { noEntryFills, type EntryFills } from './position-risk-summary'
 import { planNumberIssues, planNumberSummary, storedPlanText, StoredPlanTextContext, type StoredPlanText } from './stored-plan-text'
@@ -51,15 +51,13 @@ import { useDisplayZone } from '@/lib/display-zone'
 import { formatTime } from '@/lib/time'
 import { Time } from '@/components/ui/time'
 import {
-  createPlaysSession, draftFromSaved, draftSession, duplicateDraft, fieldsToSave, hasDraftContent, hasPlayLogDraft, hasUnsavedPlayWork, isDirty, loadSavedPlay, mergeSavedEvidence, planChanged, savedState,
-  observedPlayVersion, startNewPlay, syncEvidence,
-  type PlaysSession, type SavedState,
+  createPlaysSession, draftSession, duplicateDraft, hasDraftContent, hasPlayLogDraft, hasUnsavedPlayWork, isDirty, planChanged,
+  observedPlayVersion, startNewPlay, type PlaysSession,
 } from './saved'
+import { usePlaySession } from './usePlaySession'
 
 
 const ended: PlayStatus[] = ['closed', 'cancelled', 'unresolved']
-type DialogKind = null | 'revision' | 'pause' | 'cancel' | 'delete' | 'history' | 'preflight' | 'unresolved' | 'return-open'
-type WorkKind = 'save' | 'status' | 'open' | 'delete' | 'manual'
 
 const idleRuleWork = { busy: false, error: null, conflict: false }
 
@@ -108,98 +106,16 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   const listState = list ?? localList
   const setListState = onList ?? setLocalList
   useEffect(() => { void preloadLightweightRenderer().catch(() => { /* The adapter shows a load error when mounted. */ }) }, [])
-  const latest = useRef(session)
-  useEffect(() => { latest.current = session })
-  const update = useCallback((next: Partial<PlaysSession>) => {
-    latest.current = { ...latest.current, ...next }
-    onSession(latest.current)
-  }, [onSession])
-  // While mounted, every log change, a departed page's included, applies to this page's current session (1.2).
-  const applyLog = useCallback((change: PlayLogChange) => update({ log: change(latest.current.log) }), [update])
-  useEffect(() => onLogApplier?.(applyLog), [onLogApplier, applyLog])
-  const [busy, setBusy] = useState<WorkKind | null>(null)
-  const activeWork = useRef(workRef ?? { current: null as symbol | null })
-  const [navigationError, setNavigationError] = useState<string | null>(null)
-  const requestAttempt = useRef<number | null>(null)
-  // Every shell request is its own generation, a repeat of the same Play or a new connection included: a response, the
-  // discard confirmed for it and its acknowledgement belong to the request that started them, never to a later one.
-  // Declared before the request effect below.
-  const requestGeneration = useRef(0)
-  useEffect(() => { requestGeneration.current++ }, [requestedPlayId, requestedPlayRestore, requestedPlayKey, api])
-  const openController = useRef<AbortController | null>(null)
-  const epoch = useRef(0)
-  const mounted = useRef(false)
-  const currentApi = useRef(api)
-  useEffect(() => { currentApi.current = api })
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  useEffect(() => {
-    const currentEpoch = epoch
-    const controllerRef = openController
-    const workRef = activeWork.current
-    currentEpoch.current++
-    workRef.current = null
-    requestAttempt.current = null
-    let active = true
-    queueMicrotask(() => { if (active && !workRef.current) setBusy(null) })
-    return () => { active = false; currentEpoch.current++; workRef.current = null; controllerRef.current?.abort() }
-  }, [api, activeWork])
-  // Acquire synchronously, before React renders disabled controls. Only the owner may release.
-  const beginWork = useCallback((kind: WorkKind) => {
-    if (!mounted.current || currentApi.current !== api || activeWork.current.current) return null
-    const owner = Symbol(kind)
-    activeWork.current.current = owner
-    setBusy(kind)
-    return () => {
-      if (activeWork.current.current !== owner) return
-      activeWork.current.current = null
-      if (mounted.current && currentApi.current === api) setBusy(null)
-    }
-  }, [api, activeWork])
-  // Errors appear as popup notifications; a newer one replaces the last, and starting another action clears it.
-  const { notify, dismiss } = useNotifications()
-  const setError = useCallback((message: string | null) => {
-    if (message) notify({ tone: 'error', key: 'plays-error', message })
-    else dismiss('plays-error')
-  }, [notify, dismiss])
-  // A version identifies the whole saved document, not just its lifecycle.
-  const acceptStoredPlay = useCallback((play: SavedPlay) => {
-    if (!mounted.current || currentApi.current !== api) return false
-    const { draft: currentDraft, saved: current } = latest.current
-    if (!current || current.summary.id !== play.summary.id || current.summary.accountId !== play.summary.accountId ||
-      play.summary.version < observedPlayVersion(latest.current, api)) return false
-    const observedPlay = { api, id: play.summary.id, accountId: play.summary.accountId, version: play.summary.version, conflict: false }
-    const stored = draftFromSaved(play, currentDraft.evidence)
-    const next = { ...savedState(play, stored), evidenceIds: current.evidenceIds }
-    if (next.fieldsKey !== current.fieldsKey) {
-      if (isDirty(currentDraft, current)) {
-        update({ observedPlay: { ...observedPlay, conflict: true } })
-        return true
-      }
-      update({ saved: next, draft: stored, observedPlay })
-    } else {
-      update({ saved: next, observedPlay })
-    }
-    return true
-  }, [api, update])
-  const [dialog, setDialogState] = useState<DialogKind>(null)
-  // An async action may outlive the render, or the dialog that started it.
-  const currentDialog = useRef({ kind: null as DialogKind })
-  const setDialog = (kind: DialogKind) => {
-    currentDialog.current = { kind }
-    setDialogState(kind)
-    setDialogError(null)
-  }
-  const closeDialog = (intended: { kind: DialogKind }) => {
-    if (currentDialog.current === intended) setDialog(null)
-  }
-  const actionError = (cause: unknown, intended: { kind: DialogKind }) => {
-    const message = errorMessage(cause, 'The change could not be completed. Try again.')
-    if (currentDialog.current === intended && intended.kind && intended.kind !== 'history') setDialogError(message)
-    else setError(message)
-  }
-  const [dialogError, setDialogError] = useState<string | null>(null)
-
   const { draft, saved } = session
+  const dirty = useMemo(() => saved ? isDirty(draft, saved) : hasDraftContent(draft), [draft, saved])
+  const unsaved = dirty || hasManualDraft(session.manual) || hasPlayLogDraft(session)
+  // The editor's owner actions, their work guard and the stale-response rules (`usePlaySession`, review P6).
+  const editor = usePlaySession({ api, session, onSession, workRef, visible, unsaved,
+    planBlocked: current => planBlocked(current),
+    request: { id: requestedPlayId, restore: requestedPlayRestore, key: requestedPlayKey, onHandled: onRequestedPlayHandled } })
+  const { update, accept: acceptStoredPlay, live, busy, dialog, dialogError, navigationError, setError, openDialog, closeDialog } = editor
+  useEffect(() => onLogApplier?.(editor.applyLog), [onLogApplier, editor.applyLog])
+  const { notify, dismiss } = useNotifications()
   // Saved originals load after the Play opens, outside the draft, and stay while the session holds it.
   const evidenceImages = useEvidenceImages(api, draft.evidence)
   const venues = useVenues()
@@ -254,11 +170,12 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   const storedGeneration = useRef<{ api: WorkspaceApi; id: string; generation: number; status: string | undefined } | null>(null)
   const storedAccept = useRef(acceptStoredPlay)
   useEffect(() => { storedAccept.current = acceptStoredPlay }, [acceptStoredPlay])
+  const currentSession = editor.current
   const [storedReadError, setStoredReadError] = useState<string | null>(null)
   // A failed reread describes the Play that was shown; switching Plays or leaving the page drops it.
   useEffect(() => () => setStoredReadError(null), [visible, saved?.summary.id])
   useEffect(() => {
-    const state = latest.current.saved
+    const state = currentSession().saved
     if (!visible || !state) return
     const previous = storedGeneration.current
     storedGeneration.current = { api, id: state.summary.id, generation: playGeneration, status: venueStatus }
@@ -270,7 +187,7 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
       if (!controller.signal.aborted) { storedAccept.current(play); setStoredReadError(null) }
     }).catch(cause => { if (!controller.signal.aborted) setStoredReadError(errorMessage(cause, 'The change could not be completed. Try again.')) })
     return () => controller.abort()
-  }, [visible, api, venueStatus, playGeneration, saved?.summary.id])
+  }, [visible, api, venueStatus, playGeneration, saved?.summary.id, currentSession])
   // The server keeps the direction once an entry has filled: it decides which side closes the position.
   const filled = paperFills ? paperFills.filled.size > 0 : venueStatus !== undefined && (!!tracking.execution?.links.some(link => link.role === 'entry' && link.fills.length > 0) ||
     // A flip's entry line fills this Play's entry as a linked entry fill does (Phase 2, item 11).
@@ -344,13 +261,13 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     try {
       const state = await change()
       ruleSequence.current++
-      if (!mounted.current || currentApi.current !== api) return
+      if (!live()) return
       setRuleRead({ api, state })
       setRuleDialog(null)
       setRuleWork(idleRuleWork)
     } catch (cause) {
       ruleSequence.current++
-      if (!mounted.current || currentApi.current !== api) return
+      if (!live()) return
       // A changed or archived rule is read again. An open editor keeps the version it was opened on until the owner
       // loads the current rule, so it never replaces a version they have not seen.
       setRuleWork({ busy: false, error: errorMessage(cause, failure), conflict: cause instanceof ApiError && cause.status === 409 })
@@ -366,7 +283,7 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     onPromote: action => openRuleEditor({ if: '', then: action.nextAction, source: { playId: action.playId, title: action.title },
       expectedVersion: ruleState?.active?.version ?? null }),
     onArchive: (active: PlayRule) => { void writeRule(() => api.archivePlayRule(active.version), 'The rule could not be archived.') },
-    onOpenSource: id => { void open(id) },
+    onOpenSource: id => { void editor.open(id) },
   } : undefined
   // A closed Play's plan revisions, for its original stops beside the final ones. A failed read shows neither.
   const closedPlay = visible && session.view === 'editor' && !!saved && saved.summary.status === 'closed' && !retrospective ? saved : null
@@ -397,11 +314,9 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   const [units, setUnits] = useState<SizeUnits>(defaultSizeUnits)
   const onUnits = useCallback((next: SizeUnits) => setUnits(current => current.quote === next.quote && current.base === next.base &&
     current.quantityDecimals === next.quantityDecimals ? current : next), [])
-  const dirty = useMemo(() => saved ? isDirty(draft, saved) : hasDraftContent(draft), [draft, saved])
   // Number text unchanged from the saved plan still saves, even where it predates the plain-decimal rule.
   const storedText = useMemo(() => storedPlanText(saved?.plan), [saved?.plan])
   const changedPlan = useMemo(() => !!saved && planChanged(draft, saved), [draft, saved])
-  const unsaved = dirty || hasManualDraft(session.manual) || hasPlayLogDraft(session)
   // A blocked save says why until the plan is fixed.
   const fixed = !planProblem(draft, status, storedText)
   useEffect(() => { if (fixed) dismiss('plan-blocked') }, [fixed, dismiss])
@@ -423,244 +338,19 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     return over && overBudgetMessage(over, units)
   }
 
-  function planBlocked() {
-    const { draft: current, saved: state } = latest.current
-    const problem = planProblem(current, state?.summary.status ?? 'draft', storedPlanText(state?.plan))
+  function planBlocked(current: PlaysSession) {
+    const { draft: plan, saved: state } = current
+    const problem = planProblem(plan, state?.summary.status ?? 'draft', storedPlanText(state?.plan))
     if (problem) notify({ tone: 'error', key: 'plan-blocked', title: 'Not saved', message: `Fix the plan first. ${problem}` })
     return !!problem
   }
-
-  /** Saves the draft and its evidence. Returns the saved state, or null when the save failed. */
-  async function save(reason?: string): Promise<SavedState | null> {
-    const finish = beginWork('save')
-    if (!finish) return null
-    try { return await saveDraft(reason) } finally { finish() }
-  }
-
-  /** The caller owns the shared work guard, including a save followed by planning. */
-  async function saveDraft(reason?: string): Promise<SavedState | null> {
-    const started = epoch.current
-    const intendedDialog = currentDialog.current
-    const { draft: sent, saved: before } = latest.current
-    if (!sent.accountId) { setError('Choose an account before saving.'); return null }
-    if (paper && sent.instrumentSource !== 'venue') { setError('Paper plays require a supported venue instrument. Manual labels cannot be simulated.'); return null }
-    if (planBlocked()) return null
-    setError(null); setDialogError(null)
-    try {
-      const fields = fieldsToSave(sent, before?.summary.status, new Date(), before?.plan ?? null)
-      const play = before
-        ? await api.updatePlay(before.summary.id, { ...fields, expectedVersion: before.summary.version, ...(reason ? { revisionReason: reason } : {}) })
-        : await api.createPlay(fields)
-      if (started !== epoch.current) return null
-      if (before && play.summary.version < observedPlayVersion(latest.current, api)) {
-        setError('The Play was saved, but this response is older than the latest known Play. Reload the current saved Play before saving again.')
-        return null
-      }
-      update({ observedPlay: { api, id: play.summary.id, accountId: play.summary.accountId, version: play.summary.version,
-        conflict: latest.current.observedPlay?.conflict ?? false } })
-      const synced = await syncEvidence(api, play.summary.id, sent.evidence, before?.evidenceIds ?? [])
-      if (started !== epoch.current) return null
-      if (play.summary.version < observedPlayVersion(latest.current, api)) {
-        setError('The Play changed again while saving. Reload the current saved Play before saving again.')
-        return null
-      }
-      const stored = draftFromSaved(play, synced.evidence)
-      const state = savedState(play, stored)
-      const next = { ...state, evidenceIds: [...state.evidenceIds, ...synced.pendingDeletes] }
-      // Edits made while saving stay; only their evidence learns its server identity.
-      // A name the save generated reaches the heading too, unless the owner started typing one meanwhile.
-      const current = latest.current.draft
-      const named = !sent.title.trim() && !current.title.trim() && play.summary.title ? { title: play.summary.title } : {}
-      update({
-        saved: next,
-        observedPlay: { api, id: play.summary.id, accountId: play.summary.accountId, version: play.summary.version, conflict: false },
-        draft: current === sent ? stored : { ...current, ...named, evidence: mergeSavedEvidence(current.evidence, synced.evidence) },
-      })
-      if (synced.error) setError(`The play was saved, but an image did not sync: ${errorMessage(synced.error, 'The change could not be completed. Try again.')} Save again to retry.`)
-      closeDialog(intendedDialog)
-      return next
-    } catch (cause) {
-      if (started !== epoch.current) return null
-      actionError(cause, intendedDialog)
-      return null
-    }
-  }
-
-  async function changeStatus(request: StatusRequest) {
-    const intendedDialog = currentDialog.current
-    const finish = beginWork('status')
-    if (!finish) return
-    const started = epoch.current
-    try {
-      let state = latest.current.saved
-      if (request.status === 'planned' && planBlocked()) return
-      if (request.status === 'planned' && status === 'draft' && (!state || isDirty(latest.current.draft, state))) {
-        state = await saveDraft()
-        if (!state) return
-        if (isDirty(latest.current.draft, state)) { setError('Changes made during saving are still unsaved. Save them before planning.'); return }
-      }
-      if (!state) return
-      setError(null); setDialogError(null)
-      const play = await api.changePlayStatus(state.summary.id, state.summary.version, request)
-      if (started !== epoch.current) return
-      acceptStoredPlay(play)
-      closeDialog(intendedDialog)
-    } catch (cause) {
-      if (started !== epoch.current) return
-      actionError(cause, intendedDialog)
-    } finally {
-      finish()
-    }
-  }
-
-  /** Complete review, Review again or No review needed, on the version the owner sees (phase 1, 1.2). */
-  async function reviewAction(action: ReviewAction) {
-    const state = latest.current.saved
-    if (!state) return
-    const finish = beginWork('status')
-    if (!finish) return
-    const started = epoch.current
-    try {
-      setError(null)
-      const send = action === 'complete' ? api.completeReview : action === 'reopen' ? api.reopenReview : api.noReviewNeeded
-      const play = await send(state.summary.id, state.summary.version)
-      if (started !== epoch.current) return
-      acceptStoredPlay(play)
-    } catch (cause) {
-      if (started !== epoch.current) return
-      setError(errorMessage(cause, 'The review could not be updated. Try again.'))
-    } finally {
-      finish()
-    }
-  }
-
-  /**
-   * Declare an Open Play unresolved, or return an Unresolved one to Open (phase 1, 1.3a), on the version the owner sees.
-   * Only the owner does this; nothing here reads account flatness or the monitor.
-   */
-  async function resolution(request: { kind: 'declare'; reason: UnresolvedReason; note: string } | { kind: 'return'; note: string }) {
-    const intendedDialog = currentDialog.current
-    const state = latest.current.saved
-    if (!state) return
-    const finish = beginWork('status')
-    if (!finish) return
-    const started = epoch.current
-    try {
-      setError(null); setDialogError(null)
-      const play = request.kind === 'declare'
-        ? await api.declareUnresolved(state.summary.id, state.summary.version, request.reason, request.note)
-        : await api.returnToOpen(state.summary.id, state.summary.version, request.note)
-      if (started !== epoch.current) return
-      acceptStoredPlay(play)
-      closeDialog(intendedDialog)
-    } catch (cause) {
-      if (started !== epoch.current) return
-      actionError(cause, intendedDialog)
-    } finally {
-      finish()
-    }
-  }
-
-  async function remove() {
-    const started = epoch.current
-    if (!saved) return
-    const finish = beginWork('delete')
-    if (!finish) return
-    setDialogError(null)
-    try {
-      await api.deletePlay(saved.summary.id)
-      if (started !== epoch.current) return
-      setDialog(null)
-      update({ ...createPlaysSession(), manual: emptyManualDraft() })
-    } catch (cause) {
-      if (started !== epoch.current) return
-      setDialogError(errorMessage(cause, 'The change could not be completed. Try again.'))
-    } finally {
-      finish()
-    }
-  }
-
-  /** `wanted` is checked after loading: a request the shell cleared or superseded meanwhile never replaces the editor. */
-  async function open(id: string, restore = false, wanted: () => boolean = () => true): Promise<boolean> {
-    const before = latest.current
-    const discarding = hasUnsavedPlayWork(before)
-    if (discarding) {
-      if (!restore) {
-        setNavigationError('Keep your current work. Save or explicitly discard it before opening the requested Play.')
-        return false
-      }
-      if (activeWork.current.current || !window.confirm('Discard unsaved Play work and open this Play?')) return false
-    }
-    const finish = beginWork('open')
-    if (!finish) return false
-    const started = epoch.current
-    openController.current?.abort()
-    const controller = new AbortController()
-    openController.current = controller
-    setError(null)
-    try {
-      const loaded = await loadSavedPlay(api, id, controller.signal)
-      if (started !== epoch.current || controller.signal.aborted || !wanted()) return false
-      if (latest.current.draft !== before.draft || latest.current.manual !== before.manual || latest.current.log !== before.log) {
-        setNavigationError('Your edits made while loading were kept. Save them before trying the requested Play again.')
-        return false
-      }
-      if (before.saved?.summary.id === id && loaded.saved.summary.version < observedPlayVersion(latest.current, api)) {
-        setNavigationError('This response is older than the latest known Play. Retry opening the current saved Play.')
-        return false
-      }
-      // A confirmed discard covers the previous Play's log entry too, so returning to it never resurrects that entry.
-      update({ view: 'editor', ...loaded, manual: emptyManualDraft(), ...(discarding ? { log: undefined } : {}), observedPlay: {
-        api, id, accountId: loaded.saved.summary.accountId, version: loaded.saved.summary.version, conflict: false,
-      } })
-      setNavigationError(null)
-      return true
-    } catch (cause) {
-      if (started === epoch.current && !controller.signal.aborted) { setError(errorMessage(cause, 'The change could not be completed. Try again.')); setNavigationError(errorMessage(cause, 'The change could not be completed. Try again.')) }
-      return false
-    } finally {
-      controller.abort()
-      finish()
-    }
-  }
-
-  useEffect(() => {
-    if (!requestedPlayId) { requestAttempt.current = null; return }
-    if (!visible && !requestedPlayRestore) return
-    const generation = requestGeneration.current, key = requestedPlayKey
-    const current = () => mounted.current && requestGeneration.current === generation
-    if (requestAttempt.current === generation || busy) return
-    if (saved?.summary.id === requestedPlayId) {
-      update({ view: 'editor' })
-      requestAttempt.current = generation
-      onRequestedPlayHandled?.(true, key)
-      return
-    }
-    if (unsaved && !requestedPlayRestore) return
-    let active = true
-    // Claimed when it starts, not when queued: a rerun that cancels the queued start must be able to queue it again.
-    queueMicrotask(() => {
-      if (!active || requestAttempt.current === generation) return
-      requestAttempt.current = generation
-      void open(requestedPlayId, requestedPlayRestore, current).then(success => {
-        if ((success || requestedPlayRestore) && current()) onRequestedPlayHandled?.(success, key)
-      })
-    })
-    return () => { active = false }
-    // open reads the live session and guards edits made during loading.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, requestedPlayId, requestedPlayRestore, requestedPlayKey, busy, unsaved, saved?.summary.id, onRequestedPlayHandled, api, update])
 
   const requested = requestedPlayId && requestedPlayId !== saved?.summary.id ? <div className="workspace-alert plays-request" role="status">
     <span>{unsaved ? 'A Play was requested from another screen. Your current work is kept; save it or explicitly discard it before opening.'
       : navigationError ?? 'Opening the requested Play…'}</span>
     <Button variant="outline" size="sm" disabled={busy !== null} onClick={() => { update({ view: 'editor' }); onRequestedPlayHandled?.(undefined, requestedPlayKey) }}>Keep current work</Button>
     {!unsaved && navigationError && <Button variant="outline" size="sm" disabled={busy !== null}
-      onClick={() => {
-        const generation = requestGeneration.current, key = requestedPlayKey
-        const current = () => mounted.current && requestGeneration.current === generation
-        void open(requestedPlayId, false, current).then(success => { if (success && current()) onRequestedPlayHandled?.(undefined, key) })
-      }}>Retry requested Play</Button>}
+      onClick={editor.retryRequested}>Retry requested Play</Button>}
   </div> : null
 
   if (!visible) return null
@@ -671,10 +361,10 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     return <>{requested}{conflict}{paper && !paperArming && <p className="workspace-scope-note" role="status">Paper evaluation is disabled or settings are unavailable. History and editing remain accessible; enable Paper trading in Settings to arm or resume.</p>}{storedReadError && <p className="error" role="status">{storedReadError}</p>}<PlayList reloadGeneration={reloadGeneration} api={api} accounts={accounts} busy={busy !== null} list={listState} onList={setListState}
       incidents={playIncidents}
       unsaved={unsaved ? draft.title.trim() || 'Untitled play' : null}
-      onOpen={id => { void open(id) }}
-      onNew={() => { if (activeWork.current.current) return; setError(null); update(startNewPlay(session)) }}
+      onOpen={id => { void editor.open(id) }}
+      onNew={() => { if (editor.working()) return; setError(null); update(startNewPlay(session)) }}
       onContinue={() => update({ view: 'editor' })}
-      onDiscard={() => { if (activeWork.current.current) return; latest.current = createPlaysSession(); onSession(latest.current) }} /></>
+      onDiscard={() => { if (editor.working()) return; editor.replace(createPlaysSession()) }} /></>
   }
 
   const saving = busy === 'save'
@@ -688,16 +378,16 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
   // refused and read again, so the checklist asks about the current version.
   async function planWith(note: string | null, rule: PlanRuleAnswer | null) {
     if (!preflight) return
-    await changeStatus({ status: 'planned', preflight: note ? preflight.map(check => check.code === 'loss-limit' ? { ...check, note } : check) : preflight,
+    await editor.changeStatus({ status: 'planned', preflight: note ? preflight.map(check => check.code === 'loss-limit' ? { ...check, note } : check) : preflight,
       ...(rule ? { rule } : {}) })
-    if (mounted.current) setRuleGeneration(value => value + 1)
+    if (editor.mounted()) setRuleGeneration(value => value + 1)
   }
 
   // Plan it always shows the checklist first; it never blocks, and what the owner saw is recorded with revision 1.
   const requestPlan = () => {
-    if (planBlocked()) return
+    if (planBlocked(editor.current())) return
     setRuleGeneration(value => value + 1)
-    if (preflight) { setDialogError(null); setDialog('preflight') } else void changeStatus({ status: 'planned' })
+    if (preflight) openDialog('preflight'); else void editor.changeStatus({ status: 'planned' })
   }
 
   // Imported executions on the Play's own linked orders; only they make an Open Play declarable as unresolved (1.3a).
@@ -708,28 +398,28 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
       title={!paperArming ? 'Enable Paper trading in Settings before arming a play' : !draft.instrument ? 'Choose an instrument and price an entry to plan' : 'Commit to this plan. Later changes become revisions.'}
       onClick={requestPlan}><Play size={14} />Plan it</Button>
     : status === 'planned' ? <Button size="sm" variant="outline" disabled={pending || dirty} title={statusBlocked ?? (paper ? 'Pause simulation; unchecked time remains unscored' : 'Orders withdrawn, idea still valid')}
-      onClick={() => { if (paper) { setDialogError(null); setDialog('pause') } else { void changeStatus({ status: 'paused' }) } }}><Pause size={14} />Pause</Button>
+      onClick={() => { if (paper) openDialog('pause'); else { void editor.changeStatus({ status: 'paused' }) } }}><Pause size={14} />Pause</Button>
     : status === 'paused' ? <Button size="sm" className="play-primary" disabled={pending || dirty || !paperArming} title={statusBlocked}
-      onClick={() => { void changeStatus({ status: 'planned' }) }}><Play size={14} />Resume</Button>
+      onClick={() => { void editor.changeStatus({ status: 'planned' }) }}><Play size={14} />Resume</Button>
     // An Open venue Play with imported executions can be declared unresolved; an Unresolved one can return to Open (1.3a).
     : status === 'open' && importedFills ? <Button size="sm" variant="outline" disabled={pending || dirty}
-      title={statusBlocked ?? 'Its executions can never settle it'} onClick={() => { setDialogError(null); setDialog('unresolved') }}>
+      title={statusBlocked ?? 'Its executions can never settle it'} onClick={() => openDialog('unresolved')}>
       <CircleHelp size={14} />Declare unresolved</Button>
     : status === 'unresolved' ? <Button size="sm" variant="outline" disabled={pending || dirty} title={statusBlocked}
-      onClick={() => { setDialogError(null); setDialog('return-open') }}><RotateCcw size={14} />Return to Open</Button>
+      onClick={() => openDialog('return-open')}><RotateCcw size={14} />Return to Open</Button>
     : null
   const cancellable = status === 'planned' || status === 'paused'
-  const requestSave = () => { if (planBlocked()) return; if (needsReason) { setDialogError(null); setDialog('revision') } else void save() }
+  const requestSave = () => { if (planBlocked(editor.current())) return; if (needsReason) openDialog('revision'); else void editor.save() }
   const actions = <div className="play-actions" role="group" aria-label="Play actions">
     <Button variant="outline" size="sm" disabled={!saved} title={saved ? 'Plan revisions and status changes' : 'Save the play first'}
-      onClick={() => setDialog('history')}><History size={14} />History</Button>
+      onClick={() => openDialog('history')}><History size={14} />History</Button>
     {saved && <PlayBundleButton api={api} playId={saved.summary.id} dirty={dirty} />}
     {/* A planned Play's plan as a new Draft (1.6c); a retrospective Play has no plan to copy. */}
     {saved && !retrospective && <Button variant="outline" size="sm" disabled={pending || hasUnsavedPlayWork(session)}
       title={hasUnsavedPlayWork(session) ? 'Save or discard your changes first' : 'Open a copy of this plan as a new Draft'}
       onClick={() => {
-        const current = latest.current
-        if (activeWork.current.current || !current.saved || hasUnsavedPlayWork(current)) return
+        const current = editor.current()
+        if (editor.working() || !current.saved || hasUnsavedPlayWork(current)) return
         setError(null)
         update(draftSession(duplicateDraft(current.saved)))
       }}><Copy size={14} />Duplicate</Button>}
@@ -740,9 +430,9 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
     {statusAction}
     {cancellable
       ? <Button size="sm" variant="outline" className="danger-action" disabled={pending || dirty}
-        title={statusBlocked} onClick={() => { setDialogError(null); setDialog('cancel') }}><X size={14} />Cancel play</Button>
+        title={statusBlocked} onClick={() => openDialog('cancel')}><X size={14} />Cancel play</Button>
       : status === 'draft' && <Button size="sm" variant="outline" className="danger-action" disabled={pending || !saved}
-        title={saved ? 'Delete this draft' : 'Nothing saved yet'} onClick={() => { setDialogError(null); setDialog('delete') }}><Trash2 size={14} />Delete</Button>}
+        title={saved ? 'Delete this draft' : 'Nothing saved yet'} onClick={() => openDialog('delete')}><Trash2 size={14} />Delete</Button>}
   </div>
 
   // The same Save inside the journal, so a review is not saved from the top of the page; shown only with something to save.
@@ -781,27 +471,27 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
       filledEntries={filledEntries} fills={fills} onUnits={onUnits} onPriceStep={setPriceStep}
       incidents={saved ? playIncidents.get(saved.summary.id) : undefined} stopEvidence={manual ? undefined : stopEvidence}
       evidenceImages={evidenceImages} reviewReceipt={reviewReceipt} journalSave={journalSave} retrospectiveReceipt={retrospectiveReceipt}
-      onPreflight={takePreflight} nextActions={nextActions?.api === api ? nextActions.actions : null} onOpenPlay={id => { void open(id) }}
+      onPreflight={takePreflight} nextActions={nextActions?.api === api ? nextActions.actions : null} onOpenPlay={id => { void editor.open(id) }}
       ruleControls={ruleControls} planRule={saved?.rule ?? null}
       log={saved ? <PlayLog key={saved.summary.id} api={api} playId={saved.summary.id} draft={session.log}
         onDraft={change => {
           // A living page publishes its own session; once it has gone, the owner applies the change to its current one.
           // An outdated page session is never published.
-          if (mounted.current && currentApi.current === api) update({ log: change(latest.current.log) })
+          if (live()) editor.applyLog(change)
           else onLogChange?.(change)
         }} /> : undefined}
       mistakeTags={offersMistakeTags && mistakeTags?.api === api ? mistakeTags.tags : undefined}
       chartFills={chartFills} stopHistory={stopChanges}
       playId={saved?.summary.id ?? null} openRiskKey={[saved?.summary.version ?? 0, reloadGeneration]}
       reviewCompletion={saved ? <ReviewCompletionBar summary={saved.summary} dirty={dirty} busy={pending}
-        filled={(playReceipt?.fillCount ?? 0) > 0} onAction={action => { void reviewAction(action) }} /> : undefined}
+        filled={(playReceipt?.fillCount ?? 0) > 0} onAction={action => { void editor.reviewAction(action) }} /> : undefined}
       plannedAfterExecution={playReceipt?.plannedAfterExecution === true}
       execution={paper ? saved ? <PaperExecutionPanel tick={tickOf(priceStep)} key={saved.summary.id} api={api} playId={saved.summary.id} reloadGeneration={reloadGeneration + saved.summary.version} onState={onPaperState} /> : <p className="workspace-scope-note">Save this Paper play to see simulated execution progress. Planning arms evaluation; a draft never monitors.</p> : manual ? <ManualExecutionPanel tick={tickOf(priceStep)} key={saved?.summary.id ?? 'unsaved'} api={api} saved={saved} entries={draft.entries} zone={zone}
         enabled={account?.isEnabled !== false} dirty={dirty} form={session.manual ?? emptyManualDraft()}
         working={busy !== null}
         observedVersion={observedPlayVersion(session, api)}
-        onChange={form => { if (mounted.current && currentApi.current === api && latest.current.saved?.summary.id === saved?.summary.id) update({ manual: form }) }}
-        onStored={acceptStoredPlay} onBegin={() => latest.current.saved?.summary.id === saved?.summary.id ? beginWork('manual') : null} />
+        onChange={form => { if (live() && editor.current().saved?.summary.id === saved?.summary.id) update({ manual: form }) }}
+        onStored={acceptStoredPlay} onBegin={() => editor.current().saved?.summary.id === saved?.summary.id ? editor.beginWork('manual') : null} />
         : saved && status !== 'draft' ? <ExecutionPanel execution={tracking.execution} error={tracking.error} busy={tracking.busy} stale={tracking.stale}
         entries={draft.entries} direction={draft.direction} origin={saved.summary.origin} monitor={monitorRun.monitor} monitorBusy={monitorRun.busy} monitorError={monitorRun.error} retryAtUtc={monitorRun.retryAtUtc} monitorUnavailable={monitorRun.statusUnavailable}
         currentBookRead={currentBookRead}
@@ -816,14 +506,14 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
         onLoadSharedFills={offset => api.sharedFills(saved.summary.id, offset)} /> : undefined} />
     </StoredPlanTextContext.Provider>
     {dialog === 'revision' && saved && <RevisionDialog revision={saved.summary.planRevision} pending={saving} error={dialogError}
-      onSave={reason => { void save(reason) }} onClose={() => setDialog(null)} />}
+      onSave={reason => { void editor.save(reason) }} onClose={closeDialog} />}
     {dialog === 'pause' && <PauseDialog pending={busy === 'status'} error={dialogError}
-      onPause={() => { void changeStatus({ status: 'paused' }) }} onClose={() => setDialog(null)} />}
+      onPause={() => { void editor.changeStatus({ status: 'paused' }) }} onClose={closeDialog} />}
     {dialog === 'cancel' && <CancelDialog paper={paper} pending={busy === 'status'} error={dialogError}
-      onCancel={(reason, note) => { void changeStatus({ status: 'cancelled', reason, ...(note ? { note } : {}) }) }} onClose={() => setDialog(null)} />}
+      onCancel={(reason, note) => { void editor.changeStatus({ status: 'cancelled', reason, ...(note ? { note } : {}) }) }} onClose={closeDialog} />}
     {dialog === 'preflight' && preflight && <PreflightDialog checks={preflight} pending={busy === 'status'} error={dialogError}
       lossLimit={lossLimitMessage} rule={ruleState?.active ?? null} onPlan={(note, rule) => { void planWith(note, rule) }}
-      onClose={() => setDialog(null)} />}
+      onClose={closeDialog} />}
     {ruleDialog && <RuleDialog key={ruleDialog.key} active={ruleState?.active ?? null} draft={ruleDialog} pending={ruleWork.busy} error={ruleWork.error}
       // After a conflict, once a rule other than the editor's version has been read, the owner loads it before saving.
       onReload={ruleWork.conflict && ruleState && (ruleState.active?.version ?? null) !== ruleDialog.expectedVersion
@@ -831,11 +521,11 @@ export function PlaysPage({ accounts, portfolios, api, session, onSession, onRel
       onSave={rule => { void writeRule(() => api.setPlayRule({ ...rule, sourcePlayId: ruleDialog.source?.playId ?? null,
         expectedVersion: ruleDialog.expectedVersion }), 'The rule could not be saved.') }} onClose={() => setRuleDialog(null)} />}
     {dialog === 'unresolved' && <UnresolvedDialog pending={busy === 'status'} error={dialogError}
-      onDeclare={(reason, note) => { void resolution({ kind: 'declare', reason, note }) }} onClose={() => setDialog(null)} />}
+      onDeclare={(reason, note) => { void editor.resolution({ kind: 'declare', reason, note }) }} onClose={closeDialog} />}
     {dialog === 'return-open' && <ReturnToOpenDialog pending={busy === 'status'} error={dialogError}
-      onReturn={note => { void resolution({ kind: 'return', note }) }} onClose={() => setDialog(null)} />}
-    {dialog === 'delete' && <DeleteDialog pending={busy === 'delete'} error={dialogError} onDelete={() => { void remove() }} onClose={() => setDialog(null)} />}
-    {dialog === 'history' && saved && <HistoryDialog api={api} playId={saved.summary.id} onClose={() => setDialog(null)} />}
+      onReturn={note => { void editor.resolution({ kind: 'return', note }) }} onClose={closeDialog} />}
+    {dialog === 'delete' && <DeleteDialog pending={busy === 'delete'} error={dialogError} onDelete={() => { void editor.remove() }} onClose={closeDialog} />}
+    {dialog === 'history' && saved && <HistoryDialog api={api} playId={saved.summary.id} onClose={closeDialog} />}
   </>
 }
 
