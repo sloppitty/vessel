@@ -30,7 +30,10 @@ public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, ISer
         var revision = credential is null ? null : CredentialAttempt.RevisionOf(credential);
         var newestFill = await db.Fills.Where(f => f.AccountId == accountId)
             .MaxAsync(f => (DateTimeOffset?)f.OccurredAtUtc, ct);
-        return new(account, revision, credential?.ExpiresAt, newestFill);
+        // #184: the anchor a window read must return again; any fill at the newest time serves.
+        var anchor = newestFill is null ? null : await db.Fills.Where(f => f.AccountId == accountId && f.OccurredAtUtc == newestFill)
+            .OrderBy(f => f.Id).Select(f => f.SourceFillId).FirstOrDefaultAsync(ct);
+        return new(account, revision, credential?.ExpiresAt, newestFill, anchor);
     }
 
     public async Task<IReadOnlyList<(MonitorAccount Row, string VenueId)>> SummaryAsync(IReadOnlyCollection<string> venueIds,
@@ -234,6 +237,10 @@ public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, ISer
         await unitOfWork.SaveChangesAsync(ct);
         return await db.HistoryGaps.AnyAsync(g => g.AccountId == accountId && g.ClosedAtUtc == null, ct);
     }
+
+    public Task<bool> HasUnresolvedOmissionSinceAsync(Guid accountId, DateTimeOffset since, CancellationToken ct) =>
+        db.ExecutionOmissions.AnyAsync(m => m.AccountId == accountId && m.FirstSeenAtUtc >= since && m.Kind != ExecutionOmission.Forced &&
+            !db.Fills.Any(f => f.AccountId == accountId && f.SourceFillId == m.SourceId), ct);
 
     public async Task<bool> ProtectionEligibleAsync(Guid accountId, DateTimeOffset now, CancellationToken ct)
     {

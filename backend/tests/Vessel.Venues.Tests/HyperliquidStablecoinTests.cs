@@ -349,7 +349,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(StateTime), result.Snapshot.ObservedAtUtc);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(StateTime).AddSeconds(6),
             result.Snapshot.StablecoinWallet!.ObservedAtUtc);
-        Assert.Equal(2, clock.TimerCount);
+        Assert.Equal(3, clock.TimerCount); // Account, catalogue and spot metadata deadlines (#184).
     }
 
     [Theory]
@@ -387,7 +387,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             Assert.Equal("Hyperliquid read timed out.", exception.Message);
         }
         Assert.Equal(6, handler.Requests.Count);
-        Assert.Equal(2, clock.TimerCount);
+        Assert.Equal(3, clock.TimerCount); // Account, catalogue and spot metadata deadlines (#184).
         Assert.Equal(TimeSpan.FromSeconds(20), clock.Deadline);
     }
 

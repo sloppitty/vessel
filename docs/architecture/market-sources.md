@@ -44,7 +44,8 @@ read this setting, so a Play on a disabled market keeps linking fills and being 
   `km` (USDH), `hyna` (USDE) and `cash` (USDT0) stay out, and their fills stay out of scope. None had an active market on
   November 2, 2026.
 - **Catalogue.** `allPerpMetas`, `perpDexs` and `perpConciseAnnotations`, cached 5 minutes and not forced by imports, on top
-  of the unchanged primary `meta`. A malformed third-party market is skipped. Missing annotations leave markets labelled
+  of the unchanged primary `meta`. Since #184 an account read keeps the cached primary `meta` too and reloads it only
+  when the read names a primary contract the cached copy lacks; the builder part and its DEX list stay as first read. A malformed third-party market is skipped. Missing annotations leave markets labelled
   Other. If builder metadata fails, primary reads continue and positions and open orders report incomplete coverage.
   The snapshot stores that incompleteness, so position counts and unrealized P&L read as unknown until a complete read
   (#89, see `core-workspace-contract.md`).
