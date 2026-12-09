@@ -39,6 +39,11 @@ public sealed class EventRunIdPostgresTests(ITestOutputHelper output)
                 INSERT INTO events(owner_id,sequence,event_id,type,account_id,detected_at,expires_at,payload)
                 VALUES('{owner}',{index + 1},'{Guid.NewGuid()}','execution.filled','{account}',now(),NULL,'{payload}')
                 """);
+        // An event older than any MaxEventAge can no longer be grouped, so the backfill leaves it alone.
+        await ExecuteAsync(database.ConnectionString, $$"""
+            INSERT INTO events(owner_id,sequence,event_id,type,account_id,detected_at,expires_at,payload)
+            VALUES('{{owner}}',{{payloads.Length + 1}},'{{Guid.NewGuid()}}','execution.filled','{{account}}',now() - interval '40 days',NULL,'{"runId":"{{run}}"}')
+            """);
         // Another owner's event of the same run and account keeps its own owner.
         await ExecuteAsync(database.ConnectionString, $$"""
             INSERT INTO events(owner_id,sequence,event_id,type,account_id,detected_at,expires_at,payload)
@@ -52,7 +57,7 @@ public sealed class EventRunIdPostgresTests(ITestOutputHelper output)
         Row[] expected =
         [
             new(owner, 1, run), new(owner, 2, run), new(owner, 3, null), new(owner, 4, null), new(owner, 5, null),
-            new(owner, 6, null), new(owner, 7, null), new(stranger, 1, run),
+            new(owner, 6, null), new(owner, 7, null), new(owner, 8, null), new(stranger, 1, run),
         ];
         Assert.Equal(expected.OrderBy(r => r.Owner).ThenBy(r => r.Sequence),
             (await RowsAsync(database.ConnectionString)).OrderBy(r => r.Owner).ThenBy(r => r.Sequence));
@@ -120,7 +125,7 @@ public sealed class EventRunIdPostgresTests(ITestOutputHelper output)
             var after = await ExplainAsync(database.ConnectionString, sql, Parameters(page.Run, page.Account, page.After));
             output.WriteLine($"--- {page.Name}, before\n{before[index]}\n--- {page.Name}, after\n{after}");
             // The run and the sequence bound are conditions of one index: only the run's own rows past the bound are read.
-            Assert.Matches(new Regex($@"Index Scan (using|on) {Index} "), after);
+            Assert.Matches(new Regex($@"Index Scan (using|on) {Index}\b"), after);
             Assert.Matches(new Regex($@"Index Cond: \(.*run_id = '{page.Run}'::uuid\).*sequence > '{page.After}'::bigint"), after);
         }
     }
