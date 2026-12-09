@@ -158,7 +158,7 @@ public sealed class WorkerHostTests
     }
 
     private static IHost Worker(DeliveryScope broker, string module, string? deployment = null, ILoggerProvider? logs = null,
-        IJournalOwnerDirectory? owners = null, RecordingWakeup? wakeups = null)
+        IJournalOwnerDirectory? owners = null, RecordingWakeup? wakeups = null, RecordingWakeup? activityWakeups = null)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Configuration.AddConfiguration(broker.Configuration);
@@ -179,10 +179,32 @@ public sealed class WorkerHostTests
             builder.Services.Remove(builder.Services.Single(d => d.ImplementationType == typeof(MonitorScheduler)));
             builder.Services.Replace(ServiceDescriptor.Singleton<IMonitorWakeup>(wakeups));
         }
+        if (activityWakeups is not null)
+        {
+            // Issue #182: the real listener, without an Activity rebuild sweep.
+            builder.Services.Remove(builder.Services.Single(d => d.ImplementationType == typeof(ActivityRebuilder)));
+            builder.Services.Replace(ServiceDescriptor.Singleton<Vessel.Application.Activity.IActivityRebuildWakeup>(activityWakeups));
+        }
         return builder.Build();
     }
 
-    private sealed class RecordingWakeup : IMonitorWakeup
+    [VesselEventPostgresFact]
+    public async Task An_activity_rebuild_notification_wakes_the_monitor_workers_rebuild_loop()
+    {
+        await using var scope = await DeliveryScope.CreateAsync();
+        var wakeups = new RecordingWakeup();
+        using var worker = Worker(scope, MonitorModule.ModuleName, activityWakeups: wakeups);
+        await worker.StartAsync();
+        await scope.EventuallyAsync(() => Task.FromResult(DeliveryScope.Listener(worker)!.Connections == 1));
+        await scope.NotifyAsync(VesselNotifications.ActivityRebuild, "");
+        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count == 1));
+        // Any payload only wakes the sweep, which finds out-of-date parts itself.
+        await scope.NotifyAsync(VesselNotifications.ActivityRebuild, "{\"account\":");
+        await scope.EventuallyAsync(() => Task.FromResult(wakeups.Count == 2));
+        await worker.StopAsync();
+    }
+
+    private sealed class RecordingWakeup : IMonitorWakeup, Vessel.Application.Activity.IActivityRebuildWakeup
     {
         private int count;
         public int Count => Volatile.Read(ref count);

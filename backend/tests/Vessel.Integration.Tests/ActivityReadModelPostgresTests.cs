@@ -18,8 +18,9 @@ namespace Vessel.Tests;
 /// <summary>
 /// Issue #108: the Activity read model returns what the in-memory aggregate returns, field for field, over the golden journal
 /// and a large synthetic journal; a routine monitor check rewrites no stored row; the version still flags changed data.
+/// Since issue #182 the worker rebuilds out-of-date parts, so these tests run its step after a change.
 /// </summary>
-public sealed class ActivityReadModelPostgresTests
+public sealed partial class ActivityReadModelPostgresTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private static readonly DateTimeOffset End = new(2026, 10, 20, 0, 0, 0, TimeSpan.Zero);
@@ -269,6 +270,8 @@ public sealed class ActivityReadModelPostgresTests
             manual.PositionsComplete = true;
             await writer.SaveChangesAsync();
         }
+        // Issue #182: the worker rebuilds the two changed accounts (the routine check changed nothing) before the next read.
+        Assert.Equal(2, await WorkerStepAsync(paths.Model));
         await SameEverywhereAsync(paths, accounts, [seed.Portfolio.Id]);
         Verified(await VerifyAsync(database, seed.Owner, venues));
     }
@@ -362,6 +365,7 @@ public sealed class ActivityReadModelPostgresTests
             (await writer.Fills.Where(f => f.AccountId == seed.Accounts[1].Id).OrderBy(f => f.OccurredAtUtc).FirstAsync()).Price += 1;
             await writer.SaveChangesAsync();
         }
+        Assert.Equal(1, await WorkerStepAsync(paths.Model));
         var changed = await SameAsync(paths, new(PageSize: "25"));
         var rebuilt = await BuildsAsync(database);
         Assert.NotEqual(builds[seed.Accounts[1].Id], rebuilt[seed.Accounts[1].Id]);
@@ -409,6 +413,7 @@ public sealed class ActivityReadModelPostgresTests
             }
             await writer.SaveChangesAsync();
         }
+        await WorkerStepAsync(paths.Model);
         Assert.NotEqual(before, Version(await SameAsync(paths, new(PageSize: "10"))));
     }
 

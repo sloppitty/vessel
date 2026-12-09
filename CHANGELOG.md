@@ -25,6 +25,9 @@
   profile and runs only through `./vessel upgrade` or `docker compose run --rm migrate`. After a
   manual version change, `up` leaves the API unready until migrations run, instead of
   migrating the database without a backup.
+- Activity no longer rebuilds stored operations while a page loads: the monitor worker rebuilds
+  an account after its history or positions change, writing only the operations that changed.
+  Until it has, the page shows that account's last update with a notice to reload.
 - Notifications group a run's events through an indexed run id instead of reading the event
   payloads, so grouping stays fast as event history grows. The upgrade adds the column, fills
   it for retained events and replaces the old index.

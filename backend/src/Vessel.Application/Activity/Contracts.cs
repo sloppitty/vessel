@@ -60,9 +60,10 @@ public interface IActivitySummaryReader
 }
 
 /// <summary>
-/// Issue #108: the Activity read model. It serves a real page from per-account operation rows built by the same aggregate,
-/// refreshing the accounts whose retained history or observations changed first. Null means it could not settle on current
-/// rows (writes kept racing), and the caller falls back to the in-memory aggregate.
+/// Issue #108: the Activity read model. It serves a real page from per-account operation rows built by the same aggregate.
+/// Issue #182: the worker rebuilds accounts whose retained history or observations changed; a read builds only an account
+/// never built, and serves an out-of-date one from its last build with a coverage notice. Null means it could not settle
+/// on built rows (writes kept racing), and the caller falls back to the in-memory aggregate.
 /// </summary>
 public interface IActivityPageReader
 {

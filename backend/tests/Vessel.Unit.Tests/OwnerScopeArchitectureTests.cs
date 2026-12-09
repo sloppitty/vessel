@@ -264,8 +264,15 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Identity/IdentityCommands.cs|077a1423296023055128d9ed1c94d99ecfbd28849c50709809d3ca8d2d47489b",
             // Not SQL: the "refresh" source of a fill coverage record (Phase 2, item 6).
             "Vessel.Domain/Monitoring/HistoryCoverage.cs|d6cc0a088c07683c65cd266860cab8d94b3a1937b17420d9da30ca299c09fb77",
-            // Issue #108, Activity read model. Writer lock only: a transaction advisory lock keyed by the account, no rows.
-            "Vessel.Persistence/ActivityReadModel.cs|6f34f17be1532a7e86610966b7fbce9739610bccabb3976e172e27d48fcf2aca",
+            // Issue #108/#182, Activity read model. Refresh claim only: a non-waiting transaction advisory lock keyed by the
+            // account, no rows; the account is then read through the owner-filtered context before anything is written.
+            "Vessel.Persistence/ActivityReadModel.cs|9b025a9891f5102144ae1fffe865eae7412ee4d71c23ae625cfb2171e0878e62",
+            // Issue #182: the payload-less activity.rebuild wake-up a read sends; it reads and writes no rows.
+            "Vessel.Persistence/ActivityReadModel.cs|e646911e578a7caeba4d7064645b69486df0b66da918dc07f5146d7a7b4f33da",
+            // Issue #182: incremental upserts of a part's changed operations: every row's owner_id is bound to db.CurrentOwnerId,
+            // and they run only after the part was read as this owner's (owner_id = @owner AND account_id = @account).
+            "Vessel.Persistence/ActivityReadModel.cs|d85ca123c575bbef847805184beecef4d3c767a4432e814d5e1053e7af705672",
+            "Vessel.Persistence/ActivityReadModel.cs|ffd7cfd4673b6e2aa50dab855ff5613ad647a46226d5c657bb744b2a18c7aa13",
             // Part replacement by account alone: the account was just checked to be the current owner's through the
             // owner-filtered context; a part another owner left before the account moved is replaced, never read.
             "Vessel.Persistence/ActivityReadModel.cs|a146b9131d7b05a14fd76570fa666edf54aff55a7fcb433c0746eb5027063a4b",

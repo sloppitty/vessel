@@ -309,9 +309,10 @@ unchanged.
   (market, native market, exact quantity, leverage); its funding coverage window, P&L basis and notice. The snapshot
   window is the interval in which the snapshot time passes no retained instant of the account (a fill, funding
   settlement, leverage observation, omission bound or funding coverage bound, widened by a millisecond).
-- **Reads.** A page reads the scoped accounts' observations and parts in one repeatable-read snapshot, rebuilds the
-  parts that are not current (one account per transaction, its facts and revision read in one snapshot; an older build
-  never replaces a newer one), and then counts, filters, orders and pages in SQL, in Activity's order (latest execution
+- **Reads.** A page reads the scoped accounts' observations and parts in one repeatable-read snapshot, builds the
+  parts that are missing (one account per transaction, its facts and revision read in one snapshot; an older build
+  never replaces a newer one; since #182 a part that exists but is not current is served as last built, see below), and
+  then counts, filters, orders and pages in SQL, in Activity's order (latest execution
   descending, then account ID and operation ID, both ordinal), then reads the page's rows by key. Account and portfolio
   filters become an account set from the same observation read. Forced-event rows, funding coverage notices and the
   list's order are assembled per read, as the aggregate assembles them. A read that keeps finding history changed under it falls back to the in-memory aggregate
@@ -321,7 +322,7 @@ unchanged.
   operation again. Unrealized marks and Play titles are still read for the shown rows only, outside the version.
 - **Monitor checks.** A check that changes no fill or other history moves no revision. When it moves only observation
   times, inside each snapshot window, it touches no stored row, and the next page rebuilds nothing. A check whose
-  positions, completeness or funding coverage changed makes the next read rebuild that account only; the check itself
+  positions, completeness or funding coverage changed makes the worker rebuild that account only (#182); the check itself
   never writes the read model.
 - **Coverage order.** An account's comparison notices are now listed in partition order (native or canonical market
   key, ordinal), and accounts' unattributed-funding counts in account order, instead of the unordered fill and funding
@@ -332,6 +333,34 @@ unchanged.
   `activity-rebuild [--apply]` builds every owner's parts ahead of the first read (optional); `activity-verify` recomputes
   each owner's whole aggregate in memory and compares each stored operation, account part, the owner-wide version and
   coverage with it. See `deploy/README.md`.
+
+### December 9, 2026: rebuilt by the worker (#182)
+
+Reads no longer rebuild parts that are out of date.
+
+- **Worker.** The monitor module's `ActivityRebuilder` sweeps every active owner once at start, then every
+  `Vessel:Activity:RebuildInterval` (default 15 s), and early when an `activity.rebuild` notification arrives. It finds
+  the enabled real accounts whose part is not current (revision, observation key or snapshot window, as above) and rebuilds
+  each one. See [messaging and workers](messaging-and-workers.md#activity-rebuild-issue-182).
+- **One builder per account.** A rebuild is one repeatable-read transaction whose first statement claims the account with
+  `pg_try_advisory_xact_lock` on `vessel.activity-projection:{account}`: it never waits, so its snapshot is never older
+  than the claim, and the claim ends with the transaction, also when the connection is lost. Another worker replica, API
+  process or `activity-rebuild` skips the account or waits for it; two builders never write it at once. A builder whose
+  snapshot predates a build that just committed fails on that build's row and leaves the account to the next sweep.
+- **Incremental writes.** The account's part is still computed by the aggregate over all of the account's facts: its
+  coverage notices, funding attribution and snapshot comparison are per account, and the revision does not record which
+  contract changed, so recomputing less could not be shown equal. What is written is incremental: operations whose stored
+  rows already equal the new build are left alone, changed ones are upserted by operation ID, vanished ones deleted, and the
+  part's own row moves to a new build number. A part of another owner, or a change touching more than half of the
+  account's operations, is replaced whole as before. An incremental rebuild stores exactly what a full rebuild stores
+  (tests: a new fill on one contract, a new order, a new link and a removed link).
+- **Reads.** A read builds only an account that has no part yet (a new account, or a database after the upgrade). A part
+  that exists but is out of date is served from its last build, with the coverage notice "Activity for this account is
+  being updated with newer history or positions; the rows shown are from its last update. Reload in a moment." for that
+  account, and the read sends `activity.rebuild` to wake the worker. The notice is added after the version is computed,
+  so the version remains the hash of the rows served; it changes once the worker's build differs.
+- **Unchanged.** The in-memory fallback after three attempts that cannot settle, `Vessel:Activity:ReadModel=Memory`,
+  `activity-rebuild` and `activity-verify`, and Paper Activity (never stored).
 
 Still read from the in-memory aggregate (#107's cache): one operation's executions, the Overview summary, Review's
 imported positions and unassigned counts, the sizing fallback, and a Play's funding proof. Paper Activity is not

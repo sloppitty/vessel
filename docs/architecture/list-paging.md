@@ -51,6 +51,9 @@ Order: `lastOccurredAtUtc` descending, then account ID, then operation ID
 November 20, 2026 (#108): real Activity pages, filters and counts run in SQL over
 per-account stored operations built by the same aggregate; responses are
 unchanged. See the read model section of `activity-operations.md`.
+December 9, 2026 (#182): the worker rebuilds out-of-date accounts; a page serves
+an out-of-date account from its last build with a coverage notice, and builds
+only accounts never built. Totals and counts are those of the rows served.
 
 Response:
 

@@ -117,6 +117,8 @@ public abstract class IsolationHost : IAsyncLifetime
             testAuthentication: UsesTestScheme, configure: services =>
         {
             Configure(services);
+            // No monitor worker runs here: Activity reads as it does once the worker has rebuilt what a request changed.
+            CaughtUpActivityPages.Register(services);
             services.AddSingleton<IVenueRegistry>(registry);
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<ICredentialVault>(vault);
