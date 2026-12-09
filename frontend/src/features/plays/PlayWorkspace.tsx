@@ -47,10 +47,93 @@ import { incidentSummary, topTone, type IncidentCounts } from '@/features/monito
 import '@/features/monitor/incidents.css'
 
 
+/** The sizing record and risk settings behind the suggestions, which only apply to editable plays. */
+export interface PlayWorkspaceSizing {
+  /** Risk settings and record for sizing suggestions. */
+  document?: SizingDocument | null | undefined
+  /** Whether `document` is current; a stale or failed record offers no Accept and marks no field. */
+  status?: SizingStatus | undefined
+  onRetry?: (() => void) | undefined
+  onRiskChange?: ((riskPercent: string) => Promise<void>) | undefined
+}
+
+/** A saved Play's execution: the journal's Execution tab and the fills the plan checks and Summary use. */
+export interface PlayWorkspaceExecution {
+  /** Execution tab content for a saved play. */
+  panel?: ReactNode
+  /** This Play's open monitor incidents, from the shell's monitor summary; shown in the header with a way to the Execution tab. */
+  incidents?: IncidentCounts | undefined
+  /**
+   * Entries with a linked or manual fill (`'all'` when one has filled but not which): no size or leverage suggestions,
+   * and their stops may sit at or beyond the entry.
+   */
+  filledEntries?: ReadonlySet<string> | 'all' | undefined
+  /**
+   * Which entries have filled and each one's average fill, from the execution or the manual ledger, or `'unknown'` while it
+   * loads. Their stops may sit at or beyond the entry, and the Summary measures them from the fill. Without it, the entries
+   * in `filledEntries` count as filled with no known average.
+   */
+  fills?: EntryFills | 'unknown' | undefined
+}
+
+/** What the chart draws besides the plan. */
+export interface PlayWorkspaceChart {
+  /** The Play's fills to mark on the chart (phase 1, 1.1b). */
+  fills?: readonly ChartFill[] | undefined
+  /** Venue evidence for the planned stops of a saved, Open Play; the chart draws unconfirmed stops apart. */
+  stopEvidence?: StopEvidenceOf | undefined
+  /** A closed Play's stop history; the chart draws original stops it no longer has. */
+  stopHistory?: readonly EntryStopHistory[] | undefined
+}
+
+/** The journal's Thesis, Log and Evidence content that the page owns. */
+export interface PlayWorkspaceJournal {
+  /** Saved originals of the open Play, which load after it opens. */
+  evidenceImages?: EvidenceImages | undefined
+  /** A Save inside the journal while there is something to save. */
+  save?: ReactNode
+  /** The saved Play's in-trade log, as a journal tab (phase 1, 1.2). */
+  log?: ReactNode
+  /** The owner's recent next actions, offered in the Thesis tab while the Play is not yet under way. */
+  nextActions?: readonly NextAction[] | null | undefined
+  /** Opens a next action's source Play. */
+  onOpenPlay?: ((id: string) => void) | undefined
+  /** The mode's if-then rule and its actions, for the Thesis tab (Phase 2, item 3). */
+  ruleControls?: RuleControls | undefined
+}
+
+/** The review and what it is measured against. */
+export interface PlayWorkspaceReview {
+  /** The outcome at the top of the journal's Review tab. */
+  receipt?: ReactNode
+  /** Review completion under the review. */
+  completion?: ReactNode
+  /** A retrospective Play's trade facts, in its "No original plan" panel. */
+  retrospectiveReceipt?: ReactNode
+  /** The plan was written after the Play's first execution (D-17), as the server's receipt says. */
+  plannedAfterExecution?: boolean | undefined
+  mistakeTags?: readonly string[] | undefined
+  /** The rule this Play was planned under, for its review. */
+  planRule?: PlayRuleSeen | null | undefined
+}
+
+/** What the workspace reports back about the plan, and the saved Play its open risk counts. */
+export interface PlayWorkspacePlan {
+  /** The size units in use, so the page can word its own messages in the instrument's quote asset. */
+  onUnits?: ((units: SizeUnits) => void) | undefined
+  /** The instrument's tick, or null, so the page can match order prices as the server does. */
+  onPriceStep?: ((step: PriceStep) => void) | undefined
+  /** Receives a Draft's pre-flight checks as the plan changes, for Plan it to show and record (phase 1, 1.5). */
+  onPreflight?: ((checks: PreflightCheck[], lossLimit: string | null) => void) | undefined
+  /** The saved Play, whose executions its open risk counts; null for an unsaved Draft. */
+  playId?: string | null | undefined
+  /** Changes when the saved Play or the page reloads, so open risk is read again. */
+  openRiskKey?: unknown
+}
+
 export function PlayWorkspace({ accounts, portfolios, api, draft, onChange, onReload, loading = false, status = 'draft', actions, revision = null,
-  lockInstrument = false, lockDirection = false, readOnly = false, execution, sizing = null, sizingStatus = 'ready', onRetrySizing, onRiskChange,
-  filledEntries, fills: entryFills, onUnits, onPriceStep, retrospective = false, incidents, stopEvidence, evidenceImages,
-  reviewReceipt, journalSave, retrospectiveReceipt, plannedAfterExecution = false, onPreflight, nextActions, onOpenPlay, log, reviewCompletion, mistakeTags, chartFills, stopHistory, playId = null, openRiskKey, ruleControls, planRule }: {
+  lockInstrument = false, lockDirection = false, readOnly = false, retrospective = false,
+  sizing: sizingSlot, execution: executionSlot, chart = {}, journal = {}, review = {}, plan = {} }: {
   accounts: BrokerAccount[]
   portfolios: Portfolio[]
   api: WorkspaceApi
@@ -69,68 +152,20 @@ export function PlayWorkspace({ accounts, portfolios, api, draft, onChange, onRe
   lockDirection?: boolean
   /** Closed and cancelled Plays keep their plan; only the review and evidence change. */
   readOnly?: boolean
-  /** Execution tab content for a saved play. */
-  execution?: ReactNode
-  /** This Play's open monitor incidents, from the shell's monitor summary; shown in the header with a way to the Execution tab. */
-  incidents?: IncidentCounts | undefined
-  /** Venue evidence for the planned stops of a saved, Open Play; the chart draws unconfirmed stops apart. */
-  stopEvidence?: StopEvidenceOf | undefined
   retrospective?: boolean
-  /** Risk settings and record for sizing suggestions, which only apply to editable plays. */
-  sizing?: SizingDocument | null
-  /** Whether `sizing` is current; a stale or failed record offers no Accept and marks no field. */
-  sizingStatus?: SizingStatus
-  onRetrySizing?: () => void
-  onRiskChange?: (riskPercent: string) => Promise<void>
-  /**
-   * Entries with a linked or manual fill (`'all'` when one has filled but not which): no size or leverage suggestions,
-   * and their stops may sit at or beyond the entry.
-   */
-  filledEntries?: ReadonlySet<string> | 'all'
-  /**
-   * Which entries have filled and each one's average fill, from the execution or the manual ledger, or `'unknown'` while it
-   * loads. Their stops may sit at or beyond the entry, and the Summary measures them from the fill. Without it, the entries
-   * in `filledEntries` count as filled with no known average.
-   */
-  fills?: EntryFills | 'unknown'
-  /** The size units in use, so the page can word its own messages in the instrument's quote asset. */
-  onUnits?: (units: SizeUnits) => void
-  /** The instrument's tick, or null, so the page can match order prices as the server does. */
-  onPriceStep?: (step: PriceStep) => void
-  /** Saved originals of the open Play, which load after it opens. */
-  evidenceImages?: EvidenceImages | undefined
-  /** The outcome at the top of the journal's Review tab. */
-  reviewReceipt?: ReactNode
-  /** A Save inside the journal while there is something to save. */
-  journalSave?: ReactNode
-  /** A retrospective Play's trade facts, in its "No original plan" panel. */
-  retrospectiveReceipt?: ReactNode
-  /** The plan was written after the Play's first execution (D-17), as the server's receipt says. */
-  plannedAfterExecution?: boolean
-  /** Receives a Draft's pre-flight checks as the plan changes, for Plan it to show and record (phase 1, 1.5). */
-  onPreflight?: (checks: PreflightCheck[], lossLimit: string | null) => void
-  /** The owner's recent next actions, offered in the Thesis tab while the Play is not yet under way. */
-  nextActions?: readonly NextAction[] | null
-  /** Opens a next action's source Play. */
-  onOpenPlay?: (id: string) => void
-  /** The saved Play's in-trade log, as a journal tab (phase 1, 1.2). */
-  log?: ReactNode
-  /** Review completion under the review. */
-  reviewCompletion?: ReactNode
-  mistakeTags?: readonly string[] | undefined
-  /** A closed Play's stop history; the chart draws original stops it no longer has. */
-  stopHistory?: readonly EntryStopHistory[] | undefined
-  /** The Play's fills to mark on the chart (phase 1, 1.1b). */
-  chartFills?: readonly ChartFill[] | undefined
-  /** The saved Play, whose executions its open risk counts; null for an unsaved Draft. */
-  playId?: string | null
-  /** Changes when the saved Play or the page reloads, so open risk is read again. */
-  openRiskKey?: unknown
-  /** The mode's if-then rule and its actions, for the Thesis tab (Phase 2, item 3). */
-  ruleControls?: RuleControls | undefined
-  /** The rule this Play was planned under, for its review. */
-  planRule?: PlayRuleSeen | null | undefined
+  sizing?: PlayWorkspaceSizing | undefined
+  execution?: PlayWorkspaceExecution | undefined
+  chart?: PlayWorkspaceChart
+  journal?: PlayWorkspaceJournal
+  review?: PlayWorkspaceReview
+  plan?: PlayWorkspacePlan
 }) {
+  const { document: sizing = null, status: sizingStatus = 'ready', onRetry: onRetrySizing, onRiskChange } = sizingSlot ?? {}
+  const { panel: execution, incidents, filledEntries, fills: entryFills } = executionSlot ?? {}
+  const { fills: chartFills, stopEvidence, stopHistory } = chart
+  const { evidenceImages, save: journalSave, log, nextActions, onOpenPlay, ruleControls } = journal
+  const { receipt: reviewReceipt, completion: reviewCompletion, retrospectiveReceipt, plannedAfterExecution = false, mistakeTags, planRule } = review
+  const { onUnits, onPriceStep, onPreflight, playId = null, openRiskKey } = plan
   const paper = api.tradingMode === 'paper'
   const fieldId = useId()
   const [selectedId, setSelectedId] = useState(draft.entries[0]?.id ?? '')
