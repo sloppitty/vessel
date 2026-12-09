@@ -330,6 +330,19 @@ class ReadOnlyCommandTests(unittest.TestCase):
         self.assertIn('VESSEL_VERSION is set in this shell', out)
         self.assertIn('needs `rollback`', out)
 
+    def test_preflight_warns_and_an_upgrade_check_fails_when_the_migrate_profile_is_enabled(self):
+        # Issue #180: with the migrate profile enabled a bare `up` migrates without a backup again.
+        code, out = quietly(vessel.preflight, self.stack(profiles=['migrate']), Args())
+        self.assertEqual(0, code, out)
+        self.assertIn('The migrate profile is enabled', out)
+        stack = self.stack(profiles=['migrate'])
+        stack.images.update({'skorcius/vessel:api-1.1.0', 'skorcius/vessel:web-1.1.0'})
+        code, out = quietly(vessel.preflight, stack, Args(to='1.1.0'))
+        self.assertEqual(1, code, out)
+        self.assertIn('The migrate profile is enabled', out)
+        code, out = quietly(vessel.preflight, self.stack(), Args())
+        self.assertNotIn('The migrate profile is enabled', out)
+
     def test_preflight_warns_that_an_external_bucket_is_not_backed_up(self):
         code, out = quietly(vessel.preflight, self.stack(storage='external'), Args())
         self.assertEqual(0, code, out)

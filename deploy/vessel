@@ -221,6 +221,8 @@ class Stack:
         if version not in self._config:
             env = dict(os.environ, VESSEL_VERSION=version) if version else None
             model = self._resolve(env)
+            # An operator who enables the migrate profile makes a bare `up` migrate without a backup again.
+            self._migrate_enabled = 'migrate' in model['services']
             # migrate sits behind its own profile (issue #180), so the model of a bare command leaves it out. A
             # --profile option replaces COMPOSE_PROFILES, so only migrate is taken from a second read with it.
             migrate = self._resolve(env, '--profile', MIGRATE_PROFILE)['services'].get('migrate')
@@ -228,6 +230,10 @@ class Stack:
                 model['services']['migrate'] = migrate
             self._config[version] = model
         return self._config[version]
+
+    def migrate_profile_enabled(self):
+        self.config()
+        return self._migrate_enabled
 
     def _resolve(self, env, *options):
         result = self.compose(*options, 'config', '--format', 'json', capture=True, env=env, check=False)
@@ -474,6 +480,10 @@ def preflight_checks(stack, target, report):
     if 'VESSEL_VERSION' in os.environ:
         (report.fail if target else report.warn)(
             'VESSEL_VERSION is set in this shell and overrides .env; unset it')
+    if stack.migrate_profile_enabled():
+        (report.fail if target else report.warn)(
+            'The migrate profile is enabled (COMPOSE_PROFILES or --profile), so a bare `up` would migrate without a '
+            'backup; remove it')
     containers = stack.containers()
     front, hosts = writers(containers)
     stopped = ', '.join(sorted({c.service for c in front + hosts})) or 'none running'

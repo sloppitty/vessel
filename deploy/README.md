@@ -729,7 +729,7 @@ docker compose ps -a
 `run --rm migrate` is the only step that migrates. `migrate` sits behind the
 `migrate` Compose profile and no service depends on it, so `up` never runs it
 (issue #180); naming it in `run` enables its profile, so no `--profile` option is
-needed. Never add `migrate` to `COMPOSE_PROFILES`. The `/app/migrate` wrapper
+needed. Never add `migrate` to `COMPOSE_PROFILES`: `preflight` warns and the changing commands refuse when it is enabled. Installations started before this change may still list an exited `migrate` container from an older `up` in `docker compose ps -a` and `./vessel status`; it is harmless, and `docker compose rm -f migrate` removes it. The `/app/migrate` wrapper
 validates the configuration, runs the identity and journal EF bundles, ensures
 the operator user, then runs messaging provisioning (insert-only subscription
 registrations). `up` then starts API and both workers once PostgreSQL is healthy
