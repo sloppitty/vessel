@@ -11,7 +11,8 @@ namespace Vessel.Worker;
 
 /// <summary>
 /// When each watched module's loop last made progress: the moment it wrote its heartbeat (monitor scheduler,
-/// notifications maintenance, paper scheduler), and for the paper scheduler also each finished candle read inside a tick.
+/// notifications maintenance, paper scheduler), for the paper scheduler also each finished candle read inside a tick, and
+/// for the monitor module's Activity rebuild each owner it swept (issue #182).
 /// </summary>
 public sealed class WorkerProgress(TimeProvider time)
 {
@@ -72,6 +73,9 @@ public sealed class WorkerWatchdog(WorkerProgress progress, IReadOnlyList<Watche
             };
             if (timeout is { } heartbeat)
                 watched.Add(new(module, heartbeat > worker.StaleExitAfter ? heartbeat : worker.StaleExitAfter));
+            // Issue #182: the monitor module's Activity rebuild loop, which has no heartbeat of its own.
+            if (module == MonitorModule.ModuleName && services.GetService<ActivityRebuildOptions>() is { Enabled: true })
+                watched.Add(new(ActivityRebuilder.ProgressName, worker.StaleExitAfter));
         }
         return watched;
     }

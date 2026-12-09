@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Vessel.Api;
 using Vessel.Application.Activity;
@@ -18,8 +19,9 @@ namespace Vessel.Tests;
 /// <summary>
 /// Issue #108: the Activity read model returns what the in-memory aggregate returns, field for field, over the golden journal
 /// and a large synthetic journal; a routine monitor check rewrites no stored row; the version still flags changed data.
+/// Since issue #182 the worker rebuilds out-of-date parts, so these tests run its step after a change.
 /// </summary>
-public sealed class ActivityReadModelPostgresTests
+public sealed partial class ActivityReadModelPostgresTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
     private static readonly DateTimeOffset End = new(2026, 10, 20, 0, 0, 0, TimeSpan.Zero);
@@ -40,7 +42,7 @@ public sealed class ActivityReadModelPostgresTests
             Memory = TestCollaborators.Activity(new ActivityStore(memory), new WorkspaceStore(memory, TestUnitOfWork.For(memory), TimeProvider.System), clock, venues,
                 marks: new MarketContextCache(clock));
             var model = Context();
-            Model = new ActivityReadModel(model, new ActivityStore(model), state ?? new ActivityReadModelState(), venues);
+            Model = new ActivityReadModel(model, new ActivityStore(model), state ?? new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance);
             var projected = Context();
             Projected = TestCollaborators.Activity(new ActivityStore(projected), new WorkspaceStore(projected, TestUnitOfWork.For(projected), TimeProvider.System), clock,
                 venues, marks: new MarketContextCache(clock), pages: Model);
@@ -101,7 +103,7 @@ public sealed class ActivityReadModelPostgresTests
     private static async Task<ActivityVerifyResult> VerifyAsync(CoreDatabase database, Guid owner, IVenueRegistry venues)
     {
         await using var db = database.Context(owner);
-        return await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues).VerifyAsync(default);
+        return await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance).VerifyAsync(default);
     }
 
     private static void Verified(ActivityVerifyResult result)
@@ -269,6 +271,8 @@ public sealed class ActivityReadModelPostgresTests
             manual.PositionsComplete = true;
             await writer.SaveChangesAsync();
         }
+        // Issue #182: the worker rebuilds the two changed accounts (the routine check changed nothing) before the next read.
+        Assert.Equal(2, await WorkerStepAsync(paths.Model));
         await SameEverywhereAsync(paths, accounts, [seed.Portfolio.Id]);
         Verified(await VerifyAsync(database, seed.Owner, venues));
     }
@@ -362,6 +366,7 @@ public sealed class ActivityReadModelPostgresTests
             (await writer.Fills.Where(f => f.AccountId == seed.Accounts[1].Id).OrderBy(f => f.OccurredAtUtc).FirstAsync()).Price += 1;
             await writer.SaveChangesAsync();
         }
+        Assert.Equal(1, await WorkerStepAsync(paths.Model));
         var changed = await SameAsync(paths, new(PageSize: "25"));
         var rebuilt = await BuildsAsync(database);
         Assert.NotEqual(builds[seed.Accounts[1].Id], rebuilt[seed.Accounts[1].Id]);
@@ -409,6 +414,7 @@ public sealed class ActivityReadModelPostgresTests
             }
             await writer.SaveChangesAsync();
         }
+        await WorkerStepAsync(paths.Model);
         Assert.NotEqual(before, Version(await SameAsync(paths, new(PageSize: "10"))));
     }
 
@@ -452,7 +458,7 @@ public sealed class ActivityReadModelPostgresTests
         });
         await using (var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                          .AddInterceptors(interceptor).Options, new CoreOwner(seed.Owner)))
-            Verified(await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues).VerifyAsync(default));
+            Verified(await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance).VerifyAsync(default));
         Assert.True(interceptor.Fired > 0);
         // The change did land: the next verify reads it.
         var after = await VerifyAsync(database, seed.Owner, venues);

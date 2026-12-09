@@ -12,7 +12,10 @@ using Vessel.Application.Ownership;
 namespace Vessel.Worker;
 
 /// <summary>Coalesces command wake-ups into at most one early scheduling pass.</summary>
-public sealed class MonitorWakeup : IMonitorWakeup
+public sealed class MonitorWakeup : WakeSignal, IMonitorWakeup;
+
+/// <summary>Coalesces wake-ups into at most one early pass of a <see cref="MonitorSchedulerLoop"/>.</summary>
+public abstract class WakeSignal
 {
     private readonly Channel<bool> signals = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
         { FullMode = BoundedChannelFullMode.DropWrite });
@@ -32,7 +35,7 @@ public sealed class MonitorWakeup : IMonitorWakeup
         if (wait.IsCompleted) return wait.AsTask();
         Interlocked.Increment(ref pendingWaiters);
         var task = wait.AsTask();
-        _ = task.ContinueWith(static (_, state) => ((MonitorWakeup)state!).WaiterCompleted(), this,
+        _ = task.ContinueWith(static (_, state) => ((WakeSignal)state!).WaiterCompleted(), this,
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return task;
     }
@@ -48,7 +51,7 @@ public sealed class MonitorWakeup : IMonitorWakeup
 /// </summary>
 internal static class MonitorSchedulerLoop
 {
-    public static async Task RunAsync(TimeProvider time, TimeSpan period, MonitorWakeup wakeup,
+    public static async Task RunAsync(TimeProvider time, TimeSpan period, WakeSignal wakeup,
         Func<CancellationToken, Task> pass, Action<Exception> failed, CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(period, time);

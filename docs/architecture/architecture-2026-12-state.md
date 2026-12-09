@@ -119,7 +119,42 @@ removed decision-log tests). No backend or frontend change. Upgrade step: none.
 
 ### #182 Worker-side incremental Activity read-model rebuild
 
-Not started.
+PR: https://github.com/sloppitty/vessel/pull/190. The monitor module now runs `ActivityRebuilder`: a sweep
+of the active owners at start, every `Vessel:Activity:RebuildInterval` (default 15 s) and early on an `activity.rebuild`
+notification, rebuilding each enabled real account whose part is not current. A rebuild is one repeatable-read transaction
+whose first statement claims the account with `pg_try_advisory_xact_lock` on `vessel.activity-projection:{account}` (never
+waiting, so the snapshot is never older than the claim; the claim ends with the transaction), so replicas, the API and
+`activity-rebuild` never build one account at once. The part is still computed over all of the account's facts (coverage,
+funding attribution and snapshot comparison are per account, and the revision does not say which contract changed); the
+write is incremental: rows equal to the new build stay, changed operations are upserted by ID, vanished ones deleted, the
+part row moves to a new build number; another owner's part, or a change to more than half the operations, is replaced
+whole. A read builds accounts without a part, and tries each out-of-date part once without waiting (the same claim), so
+the owner's own change shows on the next read; only when the claim is held (the worker is building it) or the rebuild fails
+is the part served as last built with a per-account coverage notice (added after the version, so the version still hashes
+the rows served), and the read sends `activity.rebuild`. The worker catches a failed build per account (logged, counted,
+left to the next sweep) and still counts the owner as swept; a transient database error fails the owner and is not
+progress. The in-memory fallback, `Memory` mode, Paper and the offline commands are unchanged. The watchdog watches the
+loop's progress (`activity`). Compose passes `VESSEL_ACTIVITY_READ_MODEL` to the API and the monitor worker and
+`VESSEL_ACTIVITY_REBUILD_INTERVAL` to the worker. No new DTO field: the recorded `activity-api.json` is unchanged.
+
+Verified by new `ActivityReadModelPostgresTests` cases: a read of a built, out-of-date account with a free claim rebuilds
+that account only and matches the in-memory aggregate; with the claim held elsewhere it answers without waiting, writes
+nothing, shows the notice for that account only with the same version, and wakes `LISTEN`; a read whose rebuild fails serves
+the last build with the notice; the worker sweep rebuilds exactly the changed accounts and reports progress; an account whose
+build always fails is skipped while the owner's other accounts are built and the sweep still advances progress, and a
+database outage does not; two worker hosts sweeping at once build each account once, a held claim makes a worker skip
+and a waiting refresh build only after release; an incremental rebuild equals a full rebuild (stored values compared) and
+rewrites no operation of another contract, for a new fill on one contract, a new order, a new link and a removed link; a read
+that cannot settle still falls back to the in-memory aggregate field for field; a change to more than half of a part, and a
+part another owner left for the account, replace it whole (every row rewritten) and equal a full rebuild.
+`WorkerHostTests` shows the notification reaching the monitor worker's rebuild wakeup. API test hosts run no worker and use
+the production reader (the test-only `CaughtUpActivityPages` is gone): `ReadModelIsolationTests` links an order through the
+API and the very next Activity read shows the row linked, without the notice, in both isolation hosts.
+
+Checks on 2026-12-09 against `scripts/test-db.sh`, after the review fixes and the merge of `main` (#184): Release build 0
+warnings, 0 errors; Unit 971 passed; UseCases 738 passed, 1 skipped; Venues 1099 passed, 5 skipped; Api 428 passed;
+Integration 1633 passed, 2 skipped (S3); script tests 299 passed. No frontend change.
+Upgrade step: none (no migration). The monitor worker should get the same `Vessel:Activity:ReadModel` as the API.
 
 ### #183 Summaries without full-history loads
 

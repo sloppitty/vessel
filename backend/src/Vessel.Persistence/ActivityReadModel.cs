@@ -2,10 +2,12 @@ using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 using Vessel.Application.Activity;
@@ -14,12 +16,13 @@ using Vessel.Application.Venues;
 using Vessel.Domain.Accounts;
 using Vessel.Domain.Common;
 using Vessel.Domain.Workspace;
+using Vessel.Persistence.Events;
 
 namespace Vessel.Persistence;
 
 /// <summary>
 /// Issue #108: process-wide state of the Activity read model: one refresh at a time per account in this process (the database
-/// lock covers other processes), and versions already hashed for a scope's exact set of account builds.
+/// claim covers other processes and replicas), and versions already hashed for a scope's exact set of account builds.
 /// </summary>
 public sealed class ActivityReadModelState
 {
@@ -42,19 +45,41 @@ public sealed class ActivityReadModelState
 /// <summary>Issue #108: what <c>activity-verify</c> found for one owner.</summary>
 public sealed record ActivityVerifyResult(int Accounts, int Operations, int StaleAccounts, IReadOnlyList<string> Differences);
 
+/// <summary>Issue #182: what one refresh attempt of an account did.</summary>
+public enum ActivityRefreshOutcome
+{
+    /// <summary>The part was current (or the account is not an enabled real account of this owner): nothing written.</summary>
+    Current,
+    /// <summary>The part was built and written.</summary>
+    Rebuilt,
+    /// <summary>Another refresh holds the account (this process or another replica), or a concurrent write won; try later.</summary>
+    Busy
+}
+
 /// <summary>
 /// Issue #108: the Activity read model. Each enabled real account has one stored part (<c>activity_projection_accounts</c>)
 /// and its operations (<c>activity_operations</c>), built by <see cref="ActivityService.Aggregate"/> over that account's facts.
 /// A part is current while the account's history revision (moved by commit triggers on the same facts as the execution
-/// revision) and its observation key are unchanged and its snapshot time stays inside the window it was built in. A read
-/// rebuilds the parts that are not current, then pages, filters and counts in SQL; a monitor check that only moves an
-/// observation time therefore rewrites nothing.
+/// revision) and its observation key are unchanged and its snapshot time stays inside the window it was built in. Issue #182:
+/// the worker rebuilds parts that are not current ahead of reads (<see cref="TryRefreshAsync"/>). A read builds an account
+/// that has never been built (waiting for another builder), and tries once, without waiting, to rebuild an out-of-date part;
+/// only when another builder holds that account or the rebuild fails does it serve the last build with a notice. Pages,
+/// filters and counts run in SQL; a monitor check that only moves an observation time rewrites nothing.
 /// </summary>
-public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry venues)
-    : IActivityPageReader
+public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry venues,
+    ILogger<ActivityReadModel> logger) : IActivityPageReader
 {
     // A read that keeps finding history changed under it falls back to the in-memory aggregate rather than wait.
     private const int Attempts = 3;
+    // Issue #182: changing more than this share of an account's stored operations replaces the part instead (binary COPY).
+    private const double ReplaceShare = 0.5;
+
+    /// <summary>
+    /// Issue #182: the coverage notice of an account whose part is served from its last build while the worker rebuilds it.
+    /// Not stored and not in the version: the version still hashes exactly the rows served.
+    /// </summary>
+    public const string OutdatedNotice = "Activity for this account is being updated with newer history or positions; the rows " +
+        "shown are from its last update. Reload in a moment.";
 
     private sealed record Part(ActivityProjectedAccountState State, long Revision, string ObservationKey, DateTimeOffset? SnapshotAtUtc,
         DateTimeOffset? SnapshotAfterUtc, DateTimeOffset? SnapshotBeforeUtc, bool SnapshotPinned);
@@ -63,24 +88,51 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         CancellationToken ct)
     {
         var scope = accountIds.ToHashSet();
+        var tried = new HashSet<Guid>();
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
-            List<Guid> stale;
+            List<Guid> missing, outdated;
             await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
             {
-                var (observed, parts, notCurrent) = await CurrentAsync(scope, ct);
-                stale = notCurrent;
-                if (stale.Count == 0)
+                var (observed, parts, stale) = await CurrentAsync(scope, ct);
+                // Issue #182: a read builds an account that has no part yet, and tries each out-of-date part once without
+                // waiting, so the owner's own change shows on the next read. A part another builder holds (the worker is building
+                // it now) or whose rebuild failed is served as last built, with a notice, and the worker is woken for it.
+                missing = stale.Where(id => !parts.ContainsKey(id)).ToList();
+                outdated = stale.Where(id => parts.ContainsKey(id) && !tried.Contains(id)).ToList();
+                if (missing.Count == 0 && outdated.Count == 0)
                 {
-                    var result = await ReadPageAsync(observed, parts, filter, page, pageSize, ct);
+                    var result = await ReadPageAsync(observed, parts, filter, page, pageSize, ct, stale);
+                    if (stale.Count > 0)
+                        await ExecuteAsync($"SELECT pg_notify({VesselNotifications.ChannelSql}, '')",
+                            [new("channel", VesselNotifications.ActivityRebuild)], ct);
                     await transaction.CommitAsync(ct);
                     return result;
                 }
                 await transaction.CommitAsync(ct);
             }
-            foreach (var id in stale) await RefreshAsync(id, ct);
+            foreach (var id in missing) await RefreshAsync(id, ct);
+            foreach (var id in outdated)
+            {
+                tried.Add(id);
+                await TryRefreshOnceAsync(id, ct);
+            }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Issue #182: a read's one non-waiting rebuild of an out-of-date part. A failed build leaves the last build to be served
+    /// with the notice (the worker retries it); a cancelled read still stops.
+    /// </summary>
+    private async Task TryRefreshOnceAsync(Guid accountId, CancellationToken ct)
+    {
+        try { await TryRefreshAsync(accountId, ct); }
+        catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("The Activity rebuild of account {AccountId} during a read failed with {ErrorType}; its last build is served.",
+                accountId, error.GetType().Name);
+        }
     }
 
     /// <summary>The scoped enabled real accounts' observations and parts, and the accounts whose part is not current.</summary>
@@ -107,7 +159,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     }
 
     private async Task<ActivityProjectedPage> ReadPageAsync(ActivityObservations observed, Dictionary<Guid, Part> parts,
-        ActivityFilter filter, int page, int pageSize, CancellationToken ct)
+        ActivityFilter filter, int page, int pageSize, CancellationToken ct, IReadOnlyCollection<Guid>? outdated = null)
     {
         var accounts = observed.Accounts;
         var ids = accounts.Select(a => a.Id).ToArray();
@@ -154,6 +206,9 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         var (forced, forcedCounts) = await ActivityStore.ForcedAsync(db, ids, ct);
         var coverage = ActivityProjection.Coverage(accounts, states, forced, forcedCounts, observed.FundingStates);
         var version = await VersionAsync(observed, states, coverage, ct);
+        // Issue #182: after the version, so the version stays the hash of the rows served.
+        if (outdated is { Count: > 0 })
+            coverage.AddRange(accounts.Where(a => outdated.Contains(a.Id)).Select(a => new ActivityCoverageDto(a.Id, null, OutdatedNotice)));
         var facets = new ActivityFacetsDto(
             states.Values.Where(s => s.OperationCount > 0).Select(s => s.AccountId).OrderBy(id => id.ToString("D"), StringComparer.Ordinal).ToList(),
             states.Values.SelectMany(s => s.Contracts).Distinct().Order(StringComparer.Ordinal).ToList());
@@ -207,52 +262,179 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
     }
 
     /// <summary>
-    /// Rebuilds one account's part when it is not current, from its facts and revision read in one snapshot. True when it
-    /// wrote a part. A part built from an older revision than the stored one is never written.
+    /// Rebuilds one account's part when it is not current, waiting while another refresh holds the account: a read of an
+    /// account that was never built, and <c>activity-rebuild --apply</c>. True when it wrote a part.
     /// </summary>
     public async Task<bool> RefreshAsync(Guid accountId, CancellationToken ct)
     {
+        var delay = TimeSpan.FromMilliseconds(50);
+        while (true)
+        {
+            var outcome = await TryRefreshAsync(accountId, ct);
+            if (outcome != ActivityRefreshOutcome.Busy) return outcome == ActivityRefreshOutcome.Rebuilt;
+            await Task.Delay(delay, ct);
+            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, TimeSpan.FromSeconds(1).Ticks));
+        }
+    }
+
+    /// <summary>
+    /// Issue #182: rebuilds one account's part when it is not current, or returns <see cref="ActivityRefreshOutcome.Busy"/> at
+    /// once when another refresh holds it. One repeatable-read transaction claims the account with a transaction advisory
+    /// lock as its first statement (never waiting, so its snapshot is never older than the claim), reads the revision and
+    /// facts, builds the part and writes it; the claim ends with the transaction, also when the connection is lost. A part
+    /// built from an older revision than the stored one is never written. An existing part of this owner is updated in place:
+    /// only operations whose stored rows differ are written and vanished ones deleted; otherwise the part is replaced.
+    /// </summary>
+    public async Task<ActivityRefreshOutcome> TryRefreshAsync(Guid accountId, CancellationToken ct)
+    {
         var gate = state.Refresh(accountId);
-        await gate.WaitAsync(ct);
+        if (!await gate.WaitAsync(0, ct)) return ActivityRefreshOutcome.Busy;
         try
         {
-            long revision;
-            ActivityFacts facts;
-            await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            if (await ScalarAsync("SELECT pg_try_advisory_xact_lock(hashtextextended('vessel.activity-projection:' || @account::text, 0))",
+                    [new("account", accountId)], ct) is not true)
+                return ActivityRefreshOutcome.Busy;
+            var (observed, _, stale) = await CurrentAsync(new HashSet<Guid> { accountId }, ct);
+            if (stale.Count == 0 || observed.Accounts.Count == 0)
             {
-                var (observed, _, stale) = await CurrentAsync(new HashSet<Guid> { accountId }, ct);
-                if (stale.Count == 0 || observed.Accounts.Count == 0)
-                {
-                    await transaction.CommitAsync(ct);
-                    return false;
-                }
-                revision = (await RevisionsAsync([accountId], ct)).GetValueOrDefault(accountId);
-                facts = await store.ReadAsync(accountId, TradingMode.Real, ct);
                 await transaction.CommitAsync(ct);
+                return ActivityRefreshOutcome.Current;
             }
+            var revision = (await RevisionsAsync([accountId], ct)).GetValueOrDefault(accountId);
+            var facts = await store.ReadAsync(accountId, TradingMode.Real, ct);
             var part = ActivityProjection.Build(facts, accountId, venues);
-            return part is not null && await WriteAsync(part, revision, ct);
+            if (part is null || !await WriteAsync(part, revision, ct)) return ActivityRefreshOutcome.Current;
+            await transaction.CommitAsync(ct);
+            return ActivityRefreshOutcome.Rebuilt;
+        }
+        // The account was deleted meanwhile: nothing to store.
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return ActivityRefreshOutcome.Current; }
+        // A refresh that committed just before this snapshot was taken: the next attempt sees its part.
+        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.UniqueViolation)
+        {
+            return ActivityRefreshOutcome.Busy;
         }
         finally { gate.Release(); }
     }
 
     private async Task<bool> WriteAsync(ActivityProjectedAccount part, long revision, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         NpgsqlParameter Account() => new("account", part.AccountId);
         NpgsqlParameter Owner() => new("owner", db.CurrentOwnerId);
-        await ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended('vessel.activity-projection:' || @account::text, 0))", [Account()], ct);
         // Only an account that still exists for this owner gets a part (the context filters by owner).
         if (!await db.Accounts.AnyAsync(a => a.Id == part.AccountId, ct)) return false;
-        if (await ScalarAsync("SELECT revision FROM activity_projection_accounts WHERE owner_id = @owner AND account_id = @account",
-                [Owner(), Account()], ct) is long stored && stored > revision)
-            return false;
-        try { await ReplaceAsync(part, revision, Account, Owner, ct); }
-        // The account was deleted after the check above: nothing to store.
-        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return false; }
-        await transaction.CommitAsync(ct);
+        var stored = await ScalarAsync("SELECT revision FROM activity_projection_accounts WHERE owner_id = @owner AND account_id = @account",
+            [Owner(), Account()], ct) as long?;
+        if (stored > revision) return false;
+        if (stored is null || !await UpdateAsync(part, revision, Account, Owner, ct)) await ReplaceAsync(part, revision, Account, Owner, ct);
         return true;
     }
+
+    /// <summary>
+    /// Issue #182: writes only the operations whose stored rows differ from the new build, deletes the ones it no longer has,
+    /// and moves the part's own row to the new build. False, having written nothing, when so many operations changed that a
+    /// replacement is cheaper.
+    /// </summary>
+    private async Task<bool> UpdateAsync(ActivityProjectedAccount part, long revision, Func<NpgsqlParameter> Account,
+        Func<NpgsqlParameter> Owner, CancellationToken ct)
+    {
+        var narrow = new Dictionary<string, (long At, string Contract, string? Direction, string Status, bool Partial)>(StringComparer.Ordinal);
+        await using (var command = Command("""
+            SELECT operation_id, last_occurred_at, contract_id, direction, status, partial FROM activity_operations
+            WHERE owner_id = @owner AND account_id = @account
+            """, [Owner(), Account()]))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+                narrow[reader.GetString(0)] = (Micros(reader.GetFieldValue<DateTimeOffset>(1)), reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), reader.GetBoolean(5));
+        var rows = new Dictionary<string, (long At, string Identity, bool Native, string? Notional, string? Quantity, string Hash)>(StringComparer.Ordinal);
+        await using (var command = Command("""
+            SELECT operation_id, last_occurred_at, contract_identity, contract_native, basis_notional, basis_quantity,
+                encode(sha256(convert_to(summary, 'UTF8')), 'hex')
+            FROM activity_operation_rows WHERE owner_id = @owner AND account_id = @account
+            """, [Owner(), Account()]))
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct))
+                rows[reader.GetString(0)] = (Micros(reader.GetFieldValue<DateTimeOffset>(1)), reader.GetString(2), reader.GetBoolean(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6));
+        var changed = part.Operations.Where(o =>
+        {
+            var at = Micros(o.LastOccurredAtUtc);
+            return !narrow.TryGetValue(o.Id, out var n) || !rows.TryGetValue(o.Id, out var r) ||
+                n != (at, o.ContractId, o.Direction, o.Status, o.Partial) ||
+                r != (at, o.ContractIdentity, o.ContractNative, o.BasisNotional, o.BasisQuantity, Hash(o.Summary));
+        }).ToList();
+        var kept = part.Operations.Select(o => o.Id).ToHashSet(StringComparer.Ordinal);
+        var removed = narrow.Keys.Concat(rows.Keys).Where(id => !kept.Contains(id)).Distinct(StringComparer.Ordinal).ToArray();
+        if (changed.Count + removed.Length > Math.Max(1, part.Operations.Count * ReplaceShare)) return false;
+        if (removed.Length > 0)
+        {
+            var ids = new NpgsqlParameter("ids", removed);
+            await ExecuteAsync("DELETE FROM activity_operations WHERE owner_id = @owner AND account_id = @account AND operation_id = ANY(@ids)",
+                [Owner(), Account(), ids], ct);
+            await ExecuteAsync("DELETE FROM activity_operation_rows WHERE owner_id = @owner AND account_id = @account AND operation_id = ANY(@ids)",
+                [Owner(), Account(), ids], ct);
+        }
+        if (changed.Count > 0)
+        {
+            NpgsqlParameter Texts(string name, IEnumerable<string?> values) =>
+                new(name, NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = values.ToArray() };
+            NpgsqlParameter Ids() => Texts("ids", changed.Select(o => o.Id));
+            NpgsqlParameter Times() => new("times", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz)
+                { Value = changed.Select(o => o.LastOccurredAtUtc.ToUniversalTime()).ToArray() };
+            await ExecuteAsync("""
+                INSERT INTO activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial)
+                SELECT @account, o.id, @owner, o.at, o.contract, o.direction, o.status, o.partial
+                FROM unnest(@ids, @times, @contracts, @directions, @statuses, @partials) AS o(id, at, contract, direction, status, partial)
+                ON CONFLICT (account_id, operation_id) DO UPDATE SET last_occurred_at = EXCLUDED.last_occurred_at,
+                    contract_id = EXCLUDED.contract_id, direction = EXCLUDED.direction, status = EXCLUDED.status, partial = EXCLUDED.partial
+                """,
+            [
+                Account(), Owner(), Ids(), Times(), Texts("contracts", changed.Select(o => o.ContractId)),
+                Texts("directions", changed.Select(o => o.Direction)), Texts("statuses", changed.Select(o => o.Status)),
+                new("partials", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = changed.Select(o => o.Partial).ToArray() }
+            ], ct);
+            await ExecuteAsync("""
+                INSERT INTO activity_operation_rows (account_id, operation_id, owner_id, last_occurred_at, contract_identity, contract_native,
+                    basis_notional, basis_quantity, summary)
+                SELECT @account, o.id, @owner, o.at, o.identity, o.native, o.notional, o.quantity, o.summary
+                FROM unnest(@ids, @times, @identities, @natives, @notionals, @quantities, @summaries)
+                    AS o(id, at, identity, native, notional, quantity, summary)
+                ON CONFLICT (account_id, operation_id) DO UPDATE SET last_occurred_at = EXCLUDED.last_occurred_at,
+                    contract_identity = EXCLUDED.contract_identity, contract_native = EXCLUDED.contract_native,
+                    basis_notional = EXCLUDED.basis_notional, basis_quantity = EXCLUDED.basis_quantity, summary = EXCLUDED.summary
+                """,
+            [
+                Account(), Owner(), Ids(), Times(), Texts("identities", changed.Select(o => o.ContractIdentity)),
+                new("natives", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = changed.Select(o => o.ContractNative).ToArray() },
+                Texts("notionals", changed.Select(o => o.BasisNotional)), Texts("quantities", changed.Select(o => o.BasisQuantity)),
+                Texts("summaries", changed.Select(o => o.Summary))
+            ], ct);
+        }
+        await ExecuteAsync("""
+            UPDATE activity_projection_accounts SET build_id = nextval('activity_projection_builds'), revision = @revision,
+                observation_key = @key, snapshot_at = @at, snapshot_after = @after, snapshot_before = @before, snapshot_pinned = @pinned,
+                fill_count = @fills, operation_count = @operations, contracts = @contracts, coverage = @coverage,
+                unassigned_funding = @unassigned, built_at = now()
+            WHERE owner_id = @owner AND account_id = @account
+            """, [Account(), Owner(), .. PartValues(part, revision)], ct);
+        return true;
+    }
+
+    // PostgreSQL keeps microseconds; a build's times are compared at that precision.
+    private static long Micros(DateTimeOffset at) => at.UtcTicks / 10;
+
+    private static string Hash(string summary) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(summary)));
+
+    private static NpgsqlParameter[] PartValues(ActivityProjectedAccount part, long revision) =>
+    [
+        new("revision", revision), new("key", part.ObservationKey),
+        Time("at", part.SnapshotAtUtc), Time("after", part.SnapshotAfterUtc), Time("before", part.SnapshotBeforeUtc),
+        new("pinned", part.SnapshotPinned), new("fills", part.FillCount), new("operations", part.Operations.Count),
+        new("contracts", part.Contracts.ToArray()), new("coverage", JsonSerializer.Serialize(part.Coverage)),
+        new("unassigned", JsonSerializer.Serialize(part.UnassignedFunding))
+    ];
 
     private async Task ReplaceAsync(ActivityProjectedAccount part, long revision, Func<NpgsqlParameter> Account, Func<NpgsqlParameter> Owner,
         CancellationToken ct)
@@ -264,14 +446,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 snapshot_after, snapshot_before, snapshot_pinned, fill_count, operation_count, contracts, coverage, unassigned_funding, built_at)
             VALUES (@account, @owner, nextval('activity_projection_builds'), @revision, @key, @at, @after, @before, @pinned, @fills,
                 @operations, @contracts, @coverage, @unassigned, now())
-            """,
-        [
-            Account(), Owner(), new("revision", revision), new("key", part.ObservationKey),
-            Time("at", part.SnapshotAtUtc), Time("after", part.SnapshotAfterUtc), Time("before", part.SnapshotBeforeUtc),
-            new("pinned", part.SnapshotPinned), new("fills", part.FillCount), new("operations", part.Operations.Count),
-            new("contracts", part.Contracts.ToArray()), new("coverage", JsonSerializer.Serialize(part.Coverage)),
-            new("unassigned", JsonSerializer.Serialize(part.UnassignedFunding))
-        ], ct);
+            """, [Account(), Owner(), .. PartValues(part, revision)], ct);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         await using (var copy = await connection.BeginBinaryImportAsync("""
             COPY activity_operations (account_id, operation_id, owner_id, last_occurred_at, contract_id, direction, status, partial)
@@ -320,7 +495,7 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         else await copy.WriteAsync(value, NpgsqlDbType.Text, ct);
     }
 
-    /// <summary>The owner's enabled real accounts whose part is not current (what a read or <c>activity-rebuild</c> rebuilds).</summary>
+    /// <summary>The owner's enabled real accounts whose part is not current (what the worker or <c>activity-rebuild</c> rebuilds).</summary>
     public async Task<(int Accounts, IReadOnlyList<Guid> Stale)> StaleAsync(CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
