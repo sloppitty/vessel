@@ -211,7 +211,27 @@ tests); UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 p
 
 ### #191 Event drafting in Application
 
-Not started.
+PR: PR_URL. The lifecycle event rules moved from `VesselEventStore.Mutations` to the pure Application `VesselEventDrafter`: each
+event's type, severity, dedup key (including the counted cumulative quantity of `execution.filled`), source time and whether it
+is history, relevance, timeliness, which newly claimed fills it announces (watched, at or after the baseline, not contradicting
+the link's role, not a retrospective Play) and the `play.closed` result. The store keeps the fact reads, the `event_fills`
+claims (the claim set is unchanged), sequencing, dedup, the outbox and `run_id`. The interceptor still records what a unit
+saved, now as the Application `OrderLinkChange`; the event JSON policy moved to Application (`VesselEventSerialization`), and
+`VesselEventJson` forwards to it. A status change's source time and closed result now use the ledger from one
+`PlayLedgerReader` read for every Play in the unit, built by `PlayLedgerBuilder`, instead of per-change reads of links, orders,
+fills and allocations; manual executions are read once. That is the same ledger: a link's order has the Play's account and
+contract (domain rule), cannot be deleted (restricting foreign key), and a linked link is unique per order, so a batched read
+adds no allocation that changes another Play's ledger. The store's constructor is unchanged.
+
+Verified: no existing test changed, and every event test passed unchanged (event capture, fill capture batching including its
+2-command count, golden payloads, monitor end-to-end with its contract JSON, notifications, Unresolved, order identity, recorded
+API fixtures). New: 8 `VesselEventDrafterTests` (link, fill and status rules, open and close source times with backfilled and
+incomplete facts, the manual close) and a command-count test showing `PlayLedgerReader.ReadAsync` issues the same number of
+queries (at most 8) for one Play or two, with an allocation present.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 961 passed (8 new); UseCases 738
+passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed (API fixtures unchanged); Integration 1605 passed, 2 skipped
+(S3). Upgrade step: none.
 
 ### #192 Split PlayExecutionService
 

@@ -120,6 +120,34 @@ public sealed partial class ExecutionPostgresTests
     }
 
     [PostgresFact]
+    public async Task The_ledger_reader_uses_the_same_bounded_number_of_queries_for_one_Play_or_several()
+    {
+        // trk #191 (review follow-up of #190): event drafting reads every changed Play's ledger in one read, so the reader must
+        // not issue a query per Play. The allocation makes every allocation query run.
+        var (database, h, account) = await SetUp();
+        await using var _ = database;
+        var (a, b, fill) = await SharedExitAsync(h, account);
+        await Allocating(h).AllocateAsync(a, await Allocation(h, fill, 0, "shared-close", ExitLine(a, "1"), ExitLine(b, "2")), default);
+
+        async Task<(int Queries, PlayLedgerFacts Facts)> Read(params Guid[] plays)
+        {
+            var probe = new CommandCount();
+            await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>()
+                .UseNpgsql(database.ConnectionString).AddInterceptors(probe).Options, new CoreOwner(h.Owner));
+            var facts = await new PlayLedgerReader(db).ReadAsync(plays, default);
+            return (probe.Count, facts);
+        }
+        var one = await Read(a);
+        var both = await Read(a, b);
+        Assert.Single(both.Facts.Allocations);
+        Assert.Equal((3, 3), (both.Facts.Links.Count, both.Facts.Fills.Count));
+        Assert.Equal(one.Queries, both.Queries);
+        Assert.InRange(both.Queries, 1, 8);
+        // No Play reads nothing.
+        Assert.Equal(0, (await Read()).Queries);
+    }
+
+    [PostgresFact]
     public async Task A_shared_exit_allocated_by_quantity_closes_both_Plays_unscored_with_their_Play_local_results()
     {
         var (database, h, account) = await SetUp();
