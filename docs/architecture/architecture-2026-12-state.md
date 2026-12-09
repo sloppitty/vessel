@@ -235,7 +235,16 @@ one failure, `PaperSettings`, passed alone (load flake). Upgrade step: none.
 
 ### #193 PlaysPage reducer and grouped PlayWorkspace props
 
-Not started.
+PR: https://github.com/sloppitty/vessel/pull/187. The Plays editor's owner actions (save, status changes, review, Unresolved and
+Return to Open, open, delete) and the shell's open requests moved from `PlaysPage` into `usePlaySession`, backed by the
+`play-session.ts` reducer (busy work, dialog token, errors, epoch, the saved Play held). A response applies only while its
+ticket's epoch and Play are current; unmount and API replacement bump the epoch and abort the open request; a first save
+adopts the Play it created. The Play check is new: a late save for a Play the shell switched away from is now ignored.
+`PlayWorkspace`'s 42 props are 14 plain props plus `sizing`, `execution`, `chart`, `journal`, `review` and `plan` slots; no
+DOM or layout change. P6 in `frontend-review.md` is partly done (the manual-execution guard and the if-then rule keep their
+own guards). Verified by reducer tests and hook tests (late save after a Play switch, unmount abort, API replacement);
+the Play-switch test fails without the Play check. Only `Suggestions.test.tsx` changed, for the slot shape. Frontend
+typecheck, lint and build pass; the full test run passed (219 files, 4579 tests). Upgrade step: none.
 
 ## Final verification
 
