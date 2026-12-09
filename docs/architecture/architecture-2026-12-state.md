@@ -137,7 +137,18 @@ Not started.
 
 ### #186 Fill dedupe key without derived ContractId
 
-Not started.
+In review: [#185](https://github.com/sloppitty/vessel/pull/185). Imported fills are unique on `(OwnerId, AccountId,
+SourceFillId)`, in the index (migration `20261209192631_FillSourceIdentity`) and in both store paths. Every venue's
+trade ID is unique across the account's markets: Hyperliquid `tid` and Lighter `trade_id` are exchange-wide, and the
+RISEx `id` is derived from the maker and taker order IDs ([execution facts](execution-facts.md#fill-identity-december-9-2026)).
+A trade reported under another contract keeps its first copy and is a fill conflict on the new `contract` field. The
+migration refuses, changing nothing, when a trade ID is already stored twice in an account; the repair is the owner's
+(`deploy/README.md`, "Duplicate imported fills"). Verified by `FillSourceIdentityPostgresTests`: rename on refresh and
+backfill, per-venue scope, and the migration with and without duplicates. Verified on 2026-12-09 against
+`scripts/test-db.sh`: Release build 0 warnings; Unit 948 passed; UseCases 738 passed, 1 skipped; Venues 1079 passed,
+5 skipped; Api 428 passed (`PlayRequestLimitTests` flaked once under load on `[::]:8080`, then passed alone and in the
+full re-run); Integration 1593 passed, 2 skipped (S3). Frontend typecheck, lint and build pass; tests 216 files,
+4556 passed. Upgrade step: `migrate` applies `FillSourceIdentity`; no post-step.
 
 ### #187 Paper venue by capability and exact decimals
 
