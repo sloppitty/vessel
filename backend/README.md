@@ -62,7 +62,7 @@ unchanged:
 
 | Variable | Enables |
 | --- | --- |
-| `Vessel_TEST_POSTGRES` | PostgreSQL tests. A real, disposable server whose role may `CREATE DATABASE` and `CREATE SCHEMA` (`bash scripts/test-db.sh` provides one). Each test process migrates one `vessel_template_<uuid>` database, and each test that needs a fully migrated journal gets its own `vessel_test_<uuid>` copy of it (`CREATE DATABASE … TEMPLATE`), dropped afterwards; the template is dropped when the process exits. Tests that start from an earlier migration, and identity schemas, still migrate their own random schema in the named database and drop it afterwards. |
+| `Vessel_TEST_POSTGRES` | PostgreSQL tests. A real, disposable server whose role may `CREATE DATABASE` and `CREATE SCHEMA` (`bash scripts/test-db.sh` provides one). Each test process migrates one `vessel_template_<uuid>` database, and each test that needs a fully migrated journal gets its own `vessel_test_<uuid>` copy of it (`CREATE DATABASE … TEMPLATE`), dropped afterwards; the template is dropped when the process exits. Tests that start from an earlier migration, and identity schemas, still migrate their own random schema and drop it afterwards: in the named database, or in the journal's copy when a test passes one. A killed test process can leave `vessel_template_%` and `vessel_test_%` databases behind; drop them, or remove the throwaway server. |
 | `VESSEL_TEST_S3_ENDPOINT`, `VESSEL_TEST_S3_ACCESS_KEY`, `VESSEL_TEST_S3_SECRET_KEY` | S3-compatible evidence store tests. |
 | `Vessel_TEST_RISEX_ADDRESS`, `Vessel_TEST_LIGHTER_PUBLIC=1` | Live public venue reads. |
 
