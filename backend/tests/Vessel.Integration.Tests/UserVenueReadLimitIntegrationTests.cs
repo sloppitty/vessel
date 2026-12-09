@@ -75,11 +75,12 @@ public sealed class UserVenueReadLimitIntegrationTests : UserVenueReadLimitTests
         using (var rejected = await client.PutAsJsonAsync($"/api/accounts/{credentialAccount.Id}/credential", new { token = SecurityFixture.Token }))
             await LimitedAsync(rejected, 60);
 
-        // Public reads have their own backoff, not the account-read server deadline.
+        // trk #185: a rate-limited chart read answers the same wait notice with the venue's remaining time. The adapter
+        // stores the venue deadline for every port (VenueRequestBudgetPostgresTests); the use case never shortens one.
         await state.DeferVenueAsync("hyperliquid", SecurityFixture.Now.AddMinutes(5), SecurityFixture.Now, default);
-        (await client.GetAsync(candleUrl.Replace("interval=1h", "interval=5m", StringComparison.Ordinal))).EnsureSuccessStatusCode();
-        candles.Error = new VenueRateLimitException(SecurityFixture.Now.AddMinutes(10));
-        Assert.Equal(502, (int)(await client.GetAsync(candleUrl.Replace("interval=1h", "interval=15m", StringComparison.Ordinal))).StatusCode);
+        candles.Error = new VenueRateLimitException(SecurityFixture.Now.AddMinutes(10)) { ObservedAtUtc = SecurityFixture.Now };
+        using (var rejected = await client.GetAsync(candleUrl.Replace("interval=1h", "interval=15m", StringComparison.Ordinal)))
+            await LimitedAsync(rejected, 600);
         Assert.Equal(SecurityFixture.Now.AddMinutes(5), await state.VenueRetryAtAsync("hyperliquid", default));
     }
 

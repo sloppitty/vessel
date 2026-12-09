@@ -199,6 +199,8 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
     public async Task<bool> RunAsync(MonitorLease lease, CancellationToken ct)
     {
         if (lease.OwnerId != owner.OwnerId) throw new InvalidOperationException("A monitor lease belongs to another owner.");
+        // trk #185: every venue read of a run (check, Refresh, backfill, funding) may spend the monitor's reserve.
+        using var priority = VenueReadScope.Monitor();
         MonitorCapture? capture;
         MonitorAccount? before;
         try
@@ -294,7 +296,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                     log.Failed(lease, ex.GetType().Name);
                     orders = null;
                     if (ex is VenueRateLimitException limited)
-                        await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                        await DeferAsync(capture.Account.VenueId, limited);
                     credentialError = ex is VenueCredentialRejectedException or CredentialStorageException;
                     orderError = credentialError
                         ? "Public account data refreshed; order coverage is unavailable. Update the read-only credential."
@@ -316,7 +318,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         {
             log.Failed(lease, limited.GetType().Name);
             // A throttle is valid even when this account's lease or settings were superseded.
-            await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+            await DeferAsync(capture.Account.VenueId, limited);
             return await FailAsync(lease, capture, false, "The venue rate limit deferred the next account check.", ct, snapshotApplied);
         }
         catch (Exception ex) when (ex is not MonitorAdmissionException && !DatabaseBusy.Is(ex) &&
@@ -557,7 +559,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                 {
                     // The venue's deadline holds for every account; the backfill waits for a later run.
                     log.Failed(lease, limited.GetType().Name);
-                    await store.DeferVenueAsync(capture.Account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                    await DeferAsync(capture.Account.VenueId, limited);
                     return true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -624,7 +626,7 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
         catch (Exception ex) when (VenueFailures.IsReadFailure(ex, ct))
         {
             if (ex is VenueRateLimitException limited)
-                await store.DeferVenueAsync(account.VenueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
+                await DeferAsync(account.VenueId, limited);
             return (new([], to - settings.Lookback, to, false,
                 "Funding history could not be refreshed. Retained payments are unchanged; missing funding is not zero.")
             { WindowFromUtc = cursor?.LastAttemptFromUtc, WindowToUtc = cursor?.LastAttemptToUtc }, ex.GetType().Name, ex is VenueRateLimitException);
@@ -993,6 +995,13 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             }
             return SecondsUntil(deadline, now);
         }, ct), ct);
+
+    /// <summary>
+    /// A venue's 429 holds the venue for every port; the adapter has stored it already, and this keeps a reader that does not
+    /// go through it honest. A refusal by Vessel's own shared budget is not a venue deadline and is never stored (trk #185).
+    /// </summary>
+    private Task DeferAsync(string venueId, VenueRateLimitException limited) => limited.SharedBudget ? Task.CompletedTask :
+        store.DeferVenueAsync(venueId, limited.RetryAtUtc, time.GetUtcNow(), CancellationToken.None);
 
     private async Task<int> RetryAfterAsync(string venueId, MonitorAccount row, DateTimeOffset now, CancellationToken ct) =>
         Math.Max(row.RetryAfter(now), SecondsUntil(await store.VenueRetryAtAsync(venueId, ct), now));

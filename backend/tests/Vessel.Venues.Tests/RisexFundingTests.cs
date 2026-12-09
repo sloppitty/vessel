@@ -82,7 +82,7 @@ public sealed class RisexFundingTests
         var responses = new Responses(pages ?? (page => Page(page)));
         var time = new FixedTime();
         return (new RisexReader(new HttpClient(responses) { BaseAddress = new Uri("https://api.rise.trade/") },
-            time, new RisexCatalogueCache(time)), responses);
+            time, TestCollaborators.NoBudget(time), new RisexCatalogueCache(time)), responses);
     }
 
     [Fact]

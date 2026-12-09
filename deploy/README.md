@@ -92,6 +92,8 @@ does not pass it into a container.
 | `Vessel:Identity:Schema` | `identity` | Lower-case `[a-z_][a-z0-9_]{0,62}`. Only tests change it |
 | `Vessel:Monitor:WorkerConcurrency` | 2 | 1–64. Replaces the constant in `MonitorScheduler` (B2) |
 | `Vessel:Monitor:VenueReadConcurrency` | 4 | 1–64, server-wide per venue (B2) |
+| `Vessel:VenueBudget:WeightPerMinute:<venue>` | `hyperliquid` 780, `risex` 720, `lighter` and `lighter-rh` 38 | 1–1,000,000. Request weight per minute Vessel spends on the venue, shared by every API and worker process (see [Shared limits](#shared-limits)). Set the same value on the API and every worker |
+| `Vessel:VenueBudget:MonitorReservePercent` | 50 | 0–90. Share of each venue's budget only monitor reads (Check, Refresh, scheduled funding and backfill) may spend |
 | `Vessel:Events:MaxStreams` | 64 | 1–1024 event streams per API process, beside 4 per owner (A1) |
 
 Outside Development, origins must be HTTPS. Origins identify the exact public
@@ -241,12 +243,33 @@ also limits challenge 10/client/minute (300/process), verify/register
 20/client/minute (600/process), invitation attempts 10/client/hour, and separate
 step-up/link buckets of 10/session/10 minutes each. IPv6 clients share a /64.
 
-Monitor and account Refresh share PostgreSQL-backed, server-wide venue capacity
-(`VenueReadConcurrency`, default 4) and venue deadlines across all users and
-processes. This caps leased account runs, not every adapter HTTP request;
-discovery/credential verification honour deadlines but do not occupy those
-leases. Public market data retains its existing cache/backoff, not these
-deadlines. Lighter's adapter semaphore **remains per process**. Manual Check
+Every venue request, from any API or worker process, first takes its weight
+from one **shared request budget per venue** in PostgreSQL
+(`server_venue_budgets`): monitor checks, Refresh, funding, backfill, orders,
+candles, market context, catalogues, market sources, discovery, credential
+verification and Paper candle reads alike. The budget is a token bucket that
+refills at `Vessel:VenueBudget:WeightPerMinute:<venue>` and holds half a minute
+of it, so no rolling minute spends more than 1.5 times that value; the defaults
+keep this below each venue's documented limit (Hyperliquid 1,200 weight per
+minute per IP, RISEx 500 requests per 10 seconds, Lighter 60 requests per
+minute on a standard account). Each adapter declares the weight of every
+endpoint it calls; Hyperliquid's history and candle responses add their size
+weight to the next request. Only monitor reads may spend the last
+`MonitorReservePercent` (default 50) of the bucket, so chart browsing cannot
+starve protection checks. A chart or other interactive read waits at most 2
+seconds for its weight and then gets the usual wait notice (429 with
+`Retry-After`); a monitor read waits at most 15 seconds, and the wait never
+counts against the venue's 20-second read deadline. A refusal by this budget is
+never stored as a venue deadline. Lighter's per-process read gate is gone; the
+budget replaces it, also across replicas. To change a budget, set for example
+`Vessel__VenueBudget__WeightPerMinute__lighter=30` on the API and every worker
+service in an overlay; a lower value is the safe direction when other software
+reads the same venue from the same IP.
+
+Monitor and account Refresh also share PostgreSQL-backed, server-wide venue
+capacity (`VenueReadConcurrency`, default 4) and venue deadlines across all
+users and processes. That caps leased account runs; discovery and credential
+verification honour deadlines but do not occupy those leases. Manual Check
 queues even at capacity; the claim waits for capacity. `WorkerConcurrency`
 (default 2) bounds the worker process, not a deployment-wide venue total.
 
@@ -904,9 +927,10 @@ not return the newest stored fill still read the venue's full newest window.
 thirty days) is how long after an omitted execution is first recorded the monitor
 keeps reading the full window, so a row the venue fixes later is still imported.
 Venue HTTP 429 `Retry-After` deadlines are retained in PostgreSQL **per venue,
-server-wide across owners** (`server_venue_deadlines`). Monitor claims, Refresh,
-discovery and credential verification respect the longest deadline across API
-and worker instances; a shorter later response cannot shorten it. A missing
+server-wide across owners** (`server_venue_deadlines`). Every port stores the
+deadline of a 429 it meets, a chart read's included, and every venue request
+from any API or worker instance waits for the longest deadline; a shorter later
+response cannot shorten it. A missing
 or invalid `Retry-After` uses a sixty-second delay, and any deadline is clamped to
 at most one hour. The API exposes the effective
 manual deadline and returns it as `Retry-After` when admission is throttled.

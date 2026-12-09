@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -20,9 +19,8 @@ public sealed partial class LighterReader
     : IPerpetualVenueReader, IVenueOrderReader, ICandleReader, IVenueAccountDiscovery, IVenueCredentialVerifier, IVenueFundingReader
 {
     private const int PageSize = 100, MaxPages = 5, MaxMarkets = 2048, MaxCandles = 500;
-    // Bound parallel manual imports across scoped readers, per exchange: each has its own rate limits.
+    // Each exchange's requests spend its shared request budget (trk #185), which replaced a per-process gate.
     // No automatic retries or background polling here.
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
     private static IReadOnlyDictionary<string, long> Intervals => LighterExchange.Intervals;
 
     /// <summary>The mainnet descriptor; each exchange has its own (<see cref="LighterExchange.Descriptor"/>).</summary>
@@ -32,12 +30,11 @@ public sealed partial class LighterReader
     private readonly IAccountCredentialReader credentials;
     private readonly LighterExchange venue;
     private readonly StrictJson json;
-    private readonly SemaphoreSlim readSlots;
     private readonly LighterCatalogueCache catalogues;
     // One per reader: the reader owns the injected HttpClient for its own (scoped) lifetime.
     private readonly BoundedJsonHttp Http;
 
-    public LighterReader(HttpClient httpClient, TimeProvider timeProvider, IAccountCredentialReader credentials,
+    public LighterReader(HttpClient httpClient, TimeProvider timeProvider, VenueRequestBudget budget, IAccountCredentialReader credentials,
         LighterCatalogueCache catalogueCache, LighterExchange exchange)
     {
         venue = exchange;
@@ -47,9 +44,8 @@ public sealed partial class LighterReader
         this.timeProvider = timeProvider;
         this.credentials = credentials;
         json = venue.Json;
-        readSlots = Gates.GetOrAdd(venue.VenueId, _ => new SemaphoreSlim(2, 2));
         catalogues = catalogueCache;
-        Http = new(httpClient, timeProvider, json, venue.Unavailable, venue.TimedOut);
+        Http = new(httpClient, timeProvider, budget, venue.VenueId, json, venue.Unavailable, venue.TimedOut);
     }
 
     public string VenueId => venue.VenueId;
@@ -58,12 +54,7 @@ public sealed partial class LighterReader
     {
         try
         {
-            return await Http.ReadBoundedAsync(async bounded =>
-            {
-                await readSlots.WaitAsync(bounded);
-                try { return await read(bounded); }
-                finally { readSlots.Release(); }
-            }, ct);
+            return await Http.ReadBoundedAsync(read, ct);
         }
         catch (LighterAuthenticationException) { throw new VenueCredentialRejectedException(); }
         catch (FormatException) { throw json.Invalid(); }
@@ -79,7 +70,7 @@ public sealed partial class LighterReader
         // ro:... is the complete Authorization value, not a scheme/parameter pair.
         // Every caller has already validated it against TokenPattern, including absence of whitespace/CRLF.
         if (token is not null && !request.Headers.TryAddWithoutValidation("Authorization", token)) throw json.Invalid();
-        var document = await Http.SendAsync(request, ct);
+        var document = await Http.SendAsync(request, LighterExchange.RequestWeight, ct);
         try
         {
             var code = json.Integer(json.Property(document.RootElement, "code"));

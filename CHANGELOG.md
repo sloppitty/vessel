@@ -9,6 +9,12 @@
 
 ### Changed
 
+- Every venue request, from any API or worker process, now spends one shared request budget per
+  venue, kept below the venue's published limit. Monitoring keeps a reserved share, so browsing
+  charts can no longer starve protection checks, and a venue rate limit met by any read pauses
+  every read of that venue. A chart read over the budget gets the usual wait notice. New
+  settings: `Vessel:VenueBudget:WeightPerMinute:<venue>` and `MonitorReservePercent`; the upgrade
+  adds one table.
 - Candle requests within the same candle interval (at most one hour) share one cached venue
   read, and each user can start at most 30 candle venue reads per minute; further reads get
   a wait notice.

@@ -19,7 +19,7 @@ public sealed class BoundedJsonHttpBufferTests
     private static BoundedJsonHttp Http(Func<HttpResponseMessage> respond, out HttpClient client)
     {
         client = new HttpClient(new Handler(respond)) { BaseAddress = new Uri("https://venue.invalid/") };
-        return new BoundedJsonHttp(client, TimeProvider.System, Json, "synthetic unavailable", "synthetic timeout", Max, maxDepth: 8);
+        return new BoundedJsonHttp(client, TimeProvider.System, TestCollaborators.NoBudget(), "synthetic", Json, "synthetic unavailable", "synthetic timeout", Max, maxDepth: 8);
     }
 
     private static HttpResponseMessage Response(byte[] body, long? declaredLength, int chunk = 7, TaskCompletionSource? gate = null)
@@ -33,7 +33,7 @@ public sealed class BoundedJsonHttpBufferTests
         await http.ReadBoundedAsync(async bounded =>
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/data");
-            return await http.SendAsync(request, bounded);
+            return await http.SendAsync(request, 1, bounded);
         }, ct);
 
     private static byte[] Body(int targetBytes)

@@ -10,6 +10,7 @@ using Vessel.Infrastructure.Credentials;
 using Vessel.Infrastructure.Venues;
 using Vessel.Infrastructure.Venues.Lighter;
 using Vessel.Application.Credentials;
+using Vessel.Application.Monitoring;
 using Vessel.Application.Evidence;
 using Vessel.Application.MarketData;
 using Vessel.Application.Ownership;
@@ -27,10 +28,12 @@ public static class DependencyInjection
     {
         services.AddSingleton(TimeProvider.System);
         AddVenueHosts(services, config);
+        AddVenueBudget(services, config);
         // Venue modules register their descriptor and adapter ports; use cases find them by venue ID.
         // Catalogue caches hold public data only and outlive the scoped adapters.
         services.AddSingleton(VenueDescriptor.Manual);
         services.AddSingleton<HyperliquidCatalogueCache>();
+        services.AddSingleton(HyperliquidRequestWeights.Limit);
         services.AddVenueModule(HyperliquidPerpetualReader.Descriptor, (sp, client) =>
         {
             client.BaseAddress = Hosts(sp).BaseUri(nameof(VenueHostOptions.Hyperliquid));
@@ -38,6 +41,7 @@ public static class DependencyInjection
         }, (sp, client) => ActivatorUtilities.CreateInstance<HyperliquidPerpetualReader>(sp, client, true));
         // RISEx: public reads by address, no credential. The API's firewall rejects some default user agents.
         services.AddSingleton<RisexCatalogueCache>();
+        services.AddSingleton(RisexReader.Limit);
         services.AddVenueModule(RisexReader.Descriptor, (sp, client) =>
         {
             client.BaseAddress = Hosts(sp).BaseUri(nameof(VenueHostOptions.Risex));
@@ -51,11 +55,12 @@ public static class DependencyInjection
         {
             var id = exchange.VenueId;
             services.AddKeyedSingleton(id, (sp, _) => new LighterCatalogueCache(sp.GetRequiredService<TimeProvider>(), id));
+            services.AddSingleton(exchange.RequestLimit);
             services.AddVenueModule(exchange.Descriptor, (sp, client) =>
             {
                 client.BaseAddress = Hosts(sp).BaseUri(exchange.HostSection);
                 client.Timeout = TimeSpan.FromSeconds(20);
-            }, (sp, client) => new LighterReader(client, sp.GetRequiredService<TimeProvider>(),
+            }, (sp, client) => new LighterReader(client, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<VenueRequestBudget>(),
                 sp.GetRequiredService<IAccountCredentialReader>(), sp.GetRequiredKeyedService<LighterCatalogueCache>(id), exchange),
                 builder => builder.AddHttpMessageHandler(() => new LighterAuthenticationHandler(exchange.Name))
                     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }));
@@ -110,6 +115,42 @@ public static class DependencyInjection
     {
         services.AddOptions<VenueHostOptions>().Bind(config.GetSection(VenueHostOptions.Section)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<VenueHostOptions>, VenueHostValidation>();
+    }
+
+    /// <summary>
+    /// trk #185: <c>Vessel:VenueBudget</c>, validated at startup, and the one shared request budget every venue adapter
+    /// spends. Its buckets live in PostgreSQL (<see cref="IVenueBudgetStore"/>), so every replica spends the same budget.
+    /// </summary>
+    private static void AddVenueBudget(IServiceCollection services, IConfiguration config)
+    {
+        var options = new VenueBudgetOptions();
+        config.GetSection(VenueBudgetOptions.Section).Bind(options);
+        options.Validate();
+        services.TryAddSingleton(options);
+        // Venue adapters are built for database-free system metadata too; the stores open the database only when a request
+        // spends the budget.
+        services.TryAddSingleton(sp => new VenueRequestBudget(
+            new DeferredVenueBudgetStore(() => sp.GetRequiredService<IVenueBudgetStore>()),
+            new DeferredServerState(() => sp.GetRequiredService<IServerStateStore>()),
+            sp.GetServices<VenueRequestLimit>(), sp.GetRequiredService<VenueBudgetOptions>(), sp.GetRequiredService<TimeProvider>()));
+    }
+
+    private sealed class DeferredVenueBudgetStore(Func<IVenueBudgetStore> store) : IVenueBudgetStore
+    {
+        public Task<VenueBudgetTake> TakeAsync(string venueId, double capacity, double perSecond, double charge, double need,
+            double weight, double floor, DateTimeOffset now, CancellationToken ct) =>
+            store().TakeAsync(venueId, capacity, perSecond, charge, need, weight, floor, now, ct);
+    }
+
+    private sealed class DeferredServerState(Func<IServerStateStore> server) : IServerStateStore
+    {
+        public Task<DateTimeOffset?> VenueRetryAtAsync(string venueId, CancellationToken ct) => server().VenueRetryAtAsync(venueId, ct);
+        public Task<IReadOnlyDictionary<string, DateTimeOffset>> VenueRetriesAsync(CancellationToken ct) => server().VenueRetriesAsync(ct);
+        public Task DeferVenueAsync(string venueId, DateTimeOffset retryAtUtc, DateTimeOffset now, CancellationToken ct) =>
+            server().DeferVenueAsync(venueId, retryAtUtc, now, ct);
+        public Task<ServerMonitorHeartbeat?> HeartbeatAsync(CancellationToken ct) => server().HeartbeatAsync(ct);
+        public Task RecordHeartbeatAsync(string deployment, DateTimeOffset now, CancellationToken ct) =>
+            server().RecordHeartbeatAsync(deployment, now, ct);
     }
 
     private static VenueHostOptions Hosts(IServiceProvider sp) => sp.GetRequiredService<IOptions<VenueHostOptions>>().Value;

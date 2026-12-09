@@ -490,7 +490,8 @@ The API also projects `stale` when a `live` row's last success is older than twi
 - Owner Check and Refresh are refused with 429 and `Retry-After` while a run is pending or running, during the cooldown (`Vessel:Monitor:ManualCooldown`, from every completion including failures), or behind a venue deadline. Check answers 409 for an account without eligible work. The cooldown never gates scheduled or confirmation claims.
 - Check answers 503 "The monitor is offline; try again later." when the worker heartbeat is older than `HeartbeatTimeout` (the same signal as `workerOnline: false`), after the 409 and 429 checks; nothing is recorded. Refresh runs in the API and does not need the worker.
 - Pending (unclaimed, unleased) check work that has been due for `Lease` (5 minutes) plus `HeartbeatTimeout` no longer gates Check or Refresh admission: admission returns it to idle under the account and monitor locks. Its due time stays in the past, so a returning worker's next scheduled claim still runs it as a scheduled run under a new request. An expired owner Check completes its own request with `monitor.run-completed` `superseded`, appended in the admitting transaction just before the new request replaces it; a refused admission (429 or the offline 503) rolls back and records neither the release nor the event. Running or leased work and the cooldown are unchanged.
-- Venue 429 deadlines are server-wide in `server_venue_deadlines(venue_id, retry_after_until)`, through `IServerStateStore`, respected by account Refresh, monitor claims, discovery and credential verification across users/processes. They commit in an independent transaction even if the caller rolls back; public market-data cache/backoff is separate. A missing or invalid `Retry-After` counts as 60 s; every deadline is clamped to at most 1 hour; a shorter later deadline never shortens a longer one.
+- Venue 429 deadlines are server-wide in `server_venue_deadlines(venue_id, retry_after_until)`, through `IServerStateStore`. Since trk #185 the adapters' shared `BoundedJsonHttp` stores the deadline of every 429 it meets, from any port (candles, market context, catalogues and market sources included), and every venue request from any process waits for it; monitor claims, Refresh, discovery and credential verification also check it before they start. Deadlines commit in an independent transaction even if the caller rolls back. A missing or invalid `Retry-After` counts as 60 s; every deadline is clamped to at most 1 hour; a shorter later deadline never shortens a longer one.
+- **Shared request budget (trk #185).** Every venue request first takes its declared weight from one token bucket per venue in `server_venue_budgets(venue_id, tokens, available, refilled_at)` (`VenueRequestBudget`, `IVenueBudgetStore`), in one autocommit `INSERT … ON CONFLICT DO UPDATE … RETURNING` that refills the bucket, checks the venue deadline and takes the weight; the row lock lasts that statement only, so every API and worker replica spends the same budget. The bucket refills at `Vessel:VenueBudget:WeightPerMinute:<venue>` and holds 30 seconds of it. Monitor runs (`MonitorCoordinator.RunAsync`: Check, Refresh, scheduled funding, backfill) mark their flow with `VenueReadScope.Monitor()` and may spend the whole bucket; every other read (charts, market context, catalogues, market sources, discovery, verification, Paper) leaves `MonitorReservePercent` of it. A read waits for its weight at most 2 s (15 s for a monitor read) and pauses its 20 s read deadline meanwhile; past that it fails with `VenueRateLimitException { SharedBudget = true }`, which is never stored as a venue deadline: charts, market context and the instrument catalogue answer the usual 429 wait notice, Paper skips the venue until a later tick without recording a read failure, and a monitor run fails as it would on a 429. Weight a response adds for its size (Hyperliquid fills, orders and funding per 20 items, candles per 60) is charged with the next request from the same process. The read-capacity slots (`VenueReadConcurrency`) still cap concurrent account runs beside it.
 - A scheduled run that starts before an accepted Check covers it; duplicate or late wakes cannot start another run for the same request ID.
 
 ### Refresh versus check
@@ -751,6 +752,15 @@ Settings use `:` in JSON and `__` in environment variables. The API and every wo
 
 `VesselEventSettings.MonitorInterval` is bound from `Vessel:Monitor:Interval` for timeliness; do not set it under `Vessel:Events`.
 
+### `Vessel:VenueBudget` (`VenueBudgetOptions`, trk #185)
+
+| Setting | Default | Allowed | Meaning |
+|---|---|---|---|
+| `WeightPerMinute:<venue>` | adapter's: `hyperliquid` 780, `risex` 720, `lighter` and `lighter-rh` 38 | 1–1,000,000 | Request weight per minute the venue's shared bucket refills; it holds 30 seconds of it, so a rolling minute spends at most 1.5 times this |
+| `MonitorReservePercent` | `50` | 0–90 | Share of the bucket only monitor runs may spend |
+
+Every host binds and validates it at startup (`AddVesselInfrastructure`); set the same values on the API and every worker. A venue without an adapter limit or a setting has no bucket and only honours the venue deadline.
+
 ### `Vessel:Monitor` (`MonitorOptions`)
 
 | Setting | Default | Allowed | Meaning |
@@ -812,6 +822,7 @@ The API and the notifications worker validate the same section; `MonitorInterval
 | Scheduler tick 30 s; lease 5 minutes, renewed every minute; failure retries 1 and 3 minutes; superseded retry 1 minute; discovery page 500; two concurrent account reads per owner | `MonitorOptions`, `MonitorRunExecutor`, `MonitorCoordinator`, `MonitorStore` |
 | Confirmation at least 60 s later | `DiscrepancyLifecycle.ConfirmationDelay` |
 | Venue `Retry-After` default 60 s, at most 1 hour | `BoundedJsonHttp`, `VenueRateLimitException.MaxDelay` |
+| Venue budget burst 30 s of the per-minute weight; waits at most 2 s (15 s for a monitor run), the read deadline paused while waiting; endpoint weights per adapter | `VenueRequestBudget`, `HyperliquidRequestWeights`, `RisexReader.Limit`, `LighterExchange.RequestLimit` |
 | `credential.expiring` 14 days ahead | `MonitorCoordinator` |
 | Four streams per owner; event page 1–200 | `VesselEventEndpoints`, `VesselEventHistory` |
 | Admin retry `--limit` 1–1000 (default 100), `--attempts` default 3 | `MessagingCommands`, `EventReceiptAdmin` |

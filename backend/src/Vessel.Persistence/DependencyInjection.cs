@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.TryAddKeyedSingleton(DatabasePools.Dedicated, (_, _) => Create(pooled: false));
         services.TryAddSingleton<IJournalOwnerInventory, JournalOwnerInventory>();
         services.TryAddSingleton<Vessel.Application.Monitoring.IServerStateStore, ServerStateStore>();
+        services.TryAddSingleton<Vessel.Application.Venues.IVenueBudgetStore, VenueBudgetStore>();
         services.TryAddSingleton<Vessel.Application.Monitoring.ISystemMonitorStore, SystemMonitorStore>();
         // Resolve only when persistence is consumed. Metadata and liveness do not open a database.
         // The context borrows the registered journal pool, never one built from the connection string.

@@ -6,14 +6,18 @@ namespace Vessel.Infrastructure.Venues.Common;
 /// <summary>
 /// Bounded venue reads: one deadline for a whole multi-request read, a response size cap, strict parsing and
 /// duplicate-key rejection. Failures become <see cref="VenueReadException"/> with the venue's safe messages.
+/// Every request first takes its weight from the venue's shared <see cref="VenueRequestBudget"/> (trk #185); the read's
+/// deadline stops while it waits, so waiting for the budget never eats the time the venue has to answer. A 429 stores the
+/// venue's Retry-After deadline for every port and replica before it is thrown.
 /// Stateless apart from its constructor arguments and safe for concurrent use; an adapter creates one and keeps it
 /// for its own lifetime, never longer than the HttpClient it was given.
 /// </summary>
-public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProvider, StrictJson json,
-    string unavailable, string timedOut, int maxResponseBytes = 4 * 1024 * 1024, int maxDepth = 32)
+public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProvider, VenueRequestBudget budget, string venueId,
+    StrictJson json, string unavailable, string timedOut, int maxResponseBytes = 4 * 1024 * 1024, int maxDepth = 32)
 {
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(20);
     private const int InitialCapacity = 16384;
+    private static readonly AsyncLocal<ReadClock?> Clock = new();
 
     /// <summary>Runs <paramref name="read"/> under one deadline and maps transport and parse failures.</summary>
     public async Task<T> ReadBoundedAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken)
@@ -23,6 +27,8 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
         // Bound the entire operation, not each individual request.
         using var deadline = new CancellationTokenSource(Deadline, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        // Flows into this read's requests only; an enclosing read's clock stops with it.
+        Clock.Value = new ReadClock(deadline, timeProvider, Clock.Value);
         try
         {
             var result = await read(linked.Token);
@@ -55,9 +61,15 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
         }
     }
 
-    /// <summary>Sends <paramref name="request"/> and parses a bounded JSON body. The caller disposes the document.</summary>
-    public async Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Takes <paramref name="weight"/> from the venue's budget, sends <paramref name="request"/> and parses a bounded JSON
+    /// body. <paramref name="extraWeight"/> is the weight the venue adds for the size of the response, charged with the
+    /// next request. The caller disposes the document.
+    /// </summary>
+    public async Task<JsonDocument> SendAsync(HttpRequestMessage request, int weight, CancellationToken cancellationToken,
+        Func<JsonDocument, int>? extraWeight = null)
     {
+        await budget.AcquireAsync(venueId, weight, cancellationToken, Clock.Value);
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
@@ -66,8 +78,10 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
             var delta = retry?.Delta ?? TimeSpan.FromSeconds(60);
             var deadline = retry?.Date?.ToUniversalTime() ??
                 (delta > VenueRateLimitException.MaxDelay ? now + VenueRateLimitException.MaxDelay : now + delta);
-            // No response body, request URL or authorization information crosses the adapter boundary.
-            throw new VenueRateLimitException(VenueRateLimitException.Clamp(deadline, now));
+            // No response body, request URL or authorization information crosses the adapter boundary. The deadline holds
+            // every port on every replica, whichever read met it.
+            await budget.DeferAsync(venueId, deadline);
+            throw new VenueRateLimitException(VenueRateLimitException.Clamp(deadline, now)) { ObservedAtUtc = now };
         }
         if (!response.IsSuccessStatusCode)
             throw new VenueReadException(unavailable)
@@ -98,12 +112,61 @@ public sealed class BoundedJsonHttp(HttpClient httpClient, TimeProvider timeProv
         try
         {
             json.RejectDuplicateProperties(document.RootElement);
+            if (extraWeight is not null) budget.Charge(venueId, extraWeight(document));
             return document;
         }
         catch
         {
             document.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// One read's deadline, stopped while any of its requests waits for the budget and moved later by that wait. Stopping
+    /// a read also stops the reads that enclose it.
+    /// </summary>
+    private sealed class ReadClock(CancellationTokenSource deadline, TimeProvider time, ReadClock? parent) : IVenueReadDeadline
+    {
+        private readonly Lock gate = new();
+        private DateTimeOffset due = time.GetUtcNow() + Deadline;
+        private DateTimeOffset stoppedAt;
+        private int waiting;
+
+        public void Pause()
+        {
+            lock (gate)
+            {
+                if (waiting++ == 0)
+                {
+                    stoppedAt = time.GetUtcNow();
+                    Set(Timeout.InfiniteTimeSpan);
+                }
+            }
+            parent?.Pause();
+        }
+
+        public void Resume()
+        {
+            lock (gate)
+            {
+                if (--waiting == 0)
+                {
+                    var now = time.GetUtcNow();
+                    due += now - stoppedAt;
+                    var left = due - now;
+                    // A deadline that was already spent stays spent; CancelAfter does nothing once it has fired.
+                    Set(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                }
+            }
+            parent?.Resume();
+        }
+
+        private void Set(TimeSpan delay)
+        {
+            // A shared catalogue load can outlive the read that started it; that read's deadline is gone, not moved.
+            try { deadline.CancelAfter(delay); }
+            catch (ObjectDisposedException) { }
         }
     }
 }

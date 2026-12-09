@@ -161,7 +161,31 @@ venue-forced not forcing full reads. Upgrade step: none (no migration).
 
 ### #185 Shared per-venue request budget
 
-Not started.
+In review: branch `arch/185-venue-request-budget` (PR linked in trk #185). Every venue request takes its declared weight
+from one token bucket per venue in `server_venue_budgets` (migration `20261209223031_VenueRequestBudget`) before it is
+sent, in one autocommit `INSERT … ON CONFLICT DO UPDATE … RETURNING` that refills the bucket, checks
+`server_venue_deadlines` and takes the weight, so every API and worker replica spends one budget. `BoundedJsonHttp` is the
+single choke point: it takes the weight, stores every 429's clamped `Retry-After` for all ports, and charges size-based
+weight (Hyperliquid history per 20 items, candles per 60) with the next request. The bucket refills at
+`Vessel:VenueBudget:WeightPerMinute:<venue>` and holds 30 seconds of it; defaults Hyperliquid 780 (worst minute 1,170 of
+1,200), RISEx 720 (worst ten seconds 480 of 500), Lighter and Lighter RH 38 (worst minute 57 of 60). Monitor runs mark
+their flow (`VenueReadScope.Monitor()`) and may spend the last `MonitorReservePercent` (50) of the bucket; other reads may
+not. A read waits at most 2 s (monitor 15 s) with its 20 s read deadline paused, then fails as
+`VenueRateLimitException { SharedBudget }`, never stored as a venue deadline: charts, market context and the instrument
+catalogue answer the 429 wait notice (also for a venue 429, formerly 502), market sources and unrealized marks degrade as
+before, Paper skips the venue without a read failure. Lighter's per-process gate is removed. `VenueReadConcurrency` is
+unchanged. A ten-second burst was tried first and left chart reads about three Hyperliquid requests above the reserve.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 971 passed; UseCases 738
+passed, 1 skipped; Venues 1107 passed, 5 skipped (endpoint weights and the next-request charge, the reserve floor by
+priority, refusal without a request or stored deadline, the read deadline paused while waiting (fails with the pause
+removed), a 429 on one port holding another, the market-context wait notice); Api 428 passed (venue 429 on candles,
+market context and catalogue now the wait notice); Integration 1623 passed, 2 skipped (S3), including
+`VenueRequestBudgetPostgresTests` (chart reads stop at the reserve while monitor reads spend it, refill to the cap, two
+service providers on one database spending one bucket, a chart 429 holding the other process's monitor read and the
+reverse with Retry-After still clamped to one hour). `UserVenueReadLimitIntegrationTests` now expects the wait notice
+for a rate-limited candle read. Scripts 299 passed. Upgrade step: `migrate` applies `VenueRequestBudget` (creates the
+empty table; no backfill or post-step). New optional settings, the same on the API and every worker.
 
 ### #186 Fill dedupe key without derived ContractId
 

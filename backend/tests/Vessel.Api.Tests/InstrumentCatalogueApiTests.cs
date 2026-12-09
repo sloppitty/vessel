@@ -144,7 +144,7 @@ public sealed class InstrumentCatalogueApiTests
     [Theory]
     [InlineData("malformed")]
     [InlineData("http")]
-    public async Task Instrument_provider_failure_returns_safe_generic_502_without_recording_sync_failure(string failure)
+    public async Task Instrument_provider_failure_returns_a_safe_problem_without_recording_sync_failure(string failure)
     {
         var owner = Guid.NewGuid(); var store = new MemoryWorkspaceStore(owner);
         var account = new Account(Guid.NewGuid(), owner, "hyperliquid", "HL", TradingMode.Real); store.Accounts.Add(account);
@@ -155,6 +155,16 @@ public sealed class InstrumentCatalogueApiTests
         await using var factory = new CoreApiFactory(owner, store, reader: reader);
         using var client = factory.AuthorizedClient();
         var response = await client.GetAsync($"/api/accounts/{account.Id}/instruments");
+        if (failure == "http")
+        {
+            // trk #185: a venue 429 is the owner's wait notice with the venue's Retry-After, never a venue failure.
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.NotNull(response.Headers.RetryAfter);
+            Assert.DoesNotContain("private-secret", await response.Content.ReadAsStringAsync());
+            Assert.Single(handler.Requests);
+            Assert.Equal("not-synced", account.SyncStatus);
+            return;
+        }
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var text = await response.Content.ReadAsStringAsync();

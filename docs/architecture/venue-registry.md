@@ -100,6 +100,24 @@ nor known as out of scope or spot). A failed reload fails the read; stale mappin
 market. Hyperliquid's `spotMeta` stablecoin metadata is cached for five minutes beside the catalogue. Order, funding
 and fill-history reads still force a catalogue reload.
 
+## Request budget (#185, December 9, 2026)
+
+Every request an adapter sends goes through `BoundedJsonHttp.SendAsync(request, weight, …)`, which first takes the
+endpoint's weight from the venue's shared bucket in PostgreSQL (`VenueRequestBudget`; settings and mechanics in
+[messaging and workers](messaging-and-workers.md#vesselvenuebudget-venuebudgetoptions-trk-185)). Each module registers a
+`VenueRequestLimit` with its default and declares its weights:
+
+| Venue | Documented limit | Default per minute | Weights |
+| --- | --- | --- | --- |
+| Hyperliquid | 1,200 weight per minute per IP ([hyperliquid-capabilities-research.md](hyperliquid-capabilities-research.md#limits-and-execution-evidence)) | 780 | `clearinghouseState`, `spotClearinghouseState` 2; every other `/info` type 20; `userFills`, `userFillsByTime`, `historicalOrders`, `userFunding` add 1 per 20 returned items and `candleSnapshot` 1 per 60, charged with the next request (`HyperliquidRequestWeights`) |
+| RISEx | 500 requests per 10 seconds per IP ([risex-integration.md](risex-integration.md)) | 720 | every request 1 |
+| Lighter, Lighter · Robinhood | 60 requests per rolling minute, unweighted, on a standard account ([lighter-integration.md](lighter-integration.md#rate-limits)) | 38 each | every request 1 |
+
+The bucket holds 30 seconds of the per-minute weight, so the worst rolling minute is 1.5 times the default (Hyperliquid
+1,170, Lighter 57) and the worst ten seconds two thirds of it (RISEx 480). A 429 from any port stores the venue's
+`Retry-After` deadline, clamped to one hour, for every port and replica. The budget replaced Lighter's per-process gate of
+two concurrent reads. A new venue registers its limit beside its descriptor; without one it has no bucket.
+
 ## Behaviour that follows from the descriptor
 
 - **Creating an account:** the venue must be registered (`Choose manual, hyperliquid or … .` otherwise). A venue with an `evm-address` source requires a 42-character hexadecimal address, with the venue's name in the message.
@@ -118,7 +136,7 @@ and fill-history reads still force a catalogue reload.
 
 Venue hosts are configuration under `Vessel:Venues` (`Hyperliquid:BaseUrl`, `Hyperliquid:StreamUrl`, `Risex:BaseUrl`, `Lighter:BaseUrl`, `LighterRh:BaseUrl`), defaulting to the production hosts in `appsettings.json` and `VenueHostOptions`. `ValidateOnStart` requires absolute `https://` origins for REST (adapters send absolute request paths, so a base path would be silently dropped) and `wss://` for streams, with no user info, query or fragment; an origin without a trailing slash is normalized. Failures name the key, never the value. Tests override hosts through ordinary configuration. Operator settings are in [deploy/README.md](../../deploy/README.md#optional-venue-hosts).
 
-One module may register several venues. The Lighter module registers one instance per `LighterExchange` (`lighter`, `lighter-rh`): each has its own descriptor, named `HttpClient`, keyed catalogue cache, keyed scoped reader and read gate, and registers each port once, so the registry and the `SingleOrDefault(v => v.VenueId == …)` lookups for discovery and credential verification find exactly one adapter per venue ID. See [robinhood-lighter-integration.md](robinhood-lighter-integration.md#implementation-state).
+One module may register several venues. The Lighter module registers one instance per `LighterExchange` (`lighter`, `lighter-rh`): each has its own descriptor, named `HttpClient`, keyed catalogue cache, keyed scoped reader and request budget, and registers each port once, so the registry and the `SingleOrDefault(v => v.VenueId == …)` lookups for discovery and credential verification find exactly one adapter per venue ID. See [robinhood-lighter-integration.md](robinhood-lighter-integration.md#implementation-state).
 
 ## Tests
 

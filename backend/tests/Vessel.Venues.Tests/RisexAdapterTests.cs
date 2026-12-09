@@ -110,7 +110,7 @@ public sealed partial class RisexAdapterTests
         foreach (var (path, body) in extra ?? []) bodies[path] = body;
         var routes = new Routes(bodies);
         var time = new FixedTime(Now);
-        return (new RisexReader(new HttpClient(routes) { BaseAddress = new Uri("https://api.rise.trade/") }, time, cache ?? new RisexCatalogueCache(time)), routes);
+        return (new RisexReader(new HttpClient(routes) { BaseAddress = new Uri("https://api.rise.trade/") }, time, TestCollaborators.NoBudget(time), cache ?? new RisexCatalogueCache(time)), routes);
     }
 
     [Theory]

@@ -53,6 +53,14 @@ public sealed class LighterExchange
     /// </summary>
     public string NoticeName { get; }
     public VenueDescriptor Descriptor { get; }
+    /// <summary>
+    /// trk #185: standard Lighter accounts allow 60 requests per rolling minute per IP and per L1 address, unweighted
+    /// (https://apidocs.lighter.xyz/docs/rate-limits, recorded in docs/architecture/lighter-integration.md). Every
+    /// endpoint weighs 1 and Vessel spends 38 per minute on each exchange by default: with the budget's half-minute burst,
+    /// at most 57 in any rolling minute.
+    /// </summary>
+    public VenueRequestLimit RequestLimit => new(VenueId, 38, "https://apidocs.lighter.xyz/docs/rate-limits (60 requests per rolling minute)");
+    internal const int RequestWeight = 1;
 
     /// <summary>Lighter's asset ID for the exchange's collateral stablecoin (USDC on mainnet, USDG on Robinhood).</summary>
     public const string CollateralAssetId = "3";

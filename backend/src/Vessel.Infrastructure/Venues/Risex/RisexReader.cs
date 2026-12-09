@@ -14,7 +14,8 @@ namespace Vessel.Infrastructure.Venues.Risex;
 /// session key and never signs. Composition supplies an HttpClient with BaseAddress https://api.rise.trade/ and an
 /// explicit User-Agent (the API's firewall rejects some default client strings).
 /// </summary>
-public sealed partial class RisexReader(HttpClient httpClient, TimeProvider timeProvider, RisexCatalogueCache catalogueCache)
+public sealed partial class RisexReader(HttpClient httpClient, TimeProvider timeProvider, VenueRequestBudget budget,
+    RisexCatalogueCache catalogueCache)
     : IPerpetualVenueReader, IVenueOrderReader, ICandleReader, IMarketContextReader, IVenueFundingReader
 {
     // https://developer.rise.trade/llms.txt, checked October 5, 2026; shapes observed live the same day.
@@ -54,12 +55,22 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
     public string VenueId => Id;
 
     // One per reader: the reader owns the injected HttpClient for its own (scoped) lifetime.
-    private readonly BoundedJsonHttp Http = new(httpClient, timeProvider, Json, "RISEx is unavailable. Try again later.", "RISEx read timed out.");
+    private readonly BoundedJsonHttp Http = new(httpClient, timeProvider, budget, Id, Json, "RISEx is unavailable. Try again later.",
+        "RISEx read timed out.");
+
+    /// <summary>
+    /// trk #185: RISEx counts requests, not weights: 500 per ten seconds per IP (https://developer.rise.trade/reference/general-information.md,
+    /// recorded in docs/architecture/risex-integration.md). Every endpoint weighs 1, and Vessel spends 720 per minute by
+    /// default: with the budget's half-minute burst, at most 480 in any ten seconds.
+    /// </summary>
+    internal static readonly VenueRequestLimit Limit = new(Id, 720,
+        "https://developer.rise.trade/reference/general-information.md (500 requests per 10 seconds per IP)");
+    private const int RequestWeight = 1;
 
     private async Task<JsonDocument> GetAsync(string pathAndQuery, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
-        return await Http.SendAsync(request, ct);
+        return await Http.SendAsync(request, RequestWeight, ct);
     }
 
     private static JsonElement Data(JsonDocument document) => Json.Property(document.RootElement, "data");

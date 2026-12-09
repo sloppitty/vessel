@@ -130,6 +130,9 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Persistence/ServerStateStore.cs|ee73f5478e13936ed833caed3737b495efb924b2d70cbf4c9d46ca0f8ff1593a",
             "Vessel.Persistence/ServerStateStore.cs|c477ef386b9f9cae29887d69c0d3e2337b17906460cae10fdc8d2e989fd4b5dd",
             "Vessel.Persistence/ServerStateStore.cs|e6dc41ee45eddfeaad9785f33c42534223f79ae4627170351a604402d4b9f9fb",
+            // trk #185: the server-wide venue budget bucket, by a venue-ID parameter, and that venue's server deadline. No
+            // owner table or owner row; autocommit on the server-state pool, never an owner's transaction.
+            "Vessel.Persistence/VenueBudgetStore.cs|8c1c5ddbe626b6227230f044be03816c4c0845a3595b143efde18ff53b6e7ce4",
             // Reviewed outside the classifier's owner-safe subset (joins, subqueries, CTEs, OR inside AND-ed groups):
             // Run grouping: e.owner_id=@owner; cursor, subscription and sources join on e.owner_id (by run_id since #178).
             "Vessel.Persistence/Notifications/NotificationStore.cs|b3012ae18f7a50c1131baee4f1f15be7c20321a6014cd5271ed57965343bbb47",

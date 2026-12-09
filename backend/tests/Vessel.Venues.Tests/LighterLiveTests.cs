@@ -24,7 +24,7 @@ public sealed class LighterLiveTests
         {
             BaseAddress = new Uri("https://mainnet.zklighter.elliot.ai/"), Timeout = TimeSpan.FromSeconds(20)
         };
-        var reader = new LighterReader(client, TimeProvider.System, new NoCredential(),
+        var reader = new LighterReader(client, TimeProvider.System, TestCollaborators.NoBudget(), new NoCredential(),
             new LighterCatalogueCache(TimeProvider.System, LighterExchange.Mainnet.VenueId), LighterExchange.Mainnet);
         var catalogue = await reader.ReadInstrumentsAsync(default);
         Assert.Contains(catalogue, i => i.ContractId == "BTC" && i.PriceStep > 0);
@@ -51,7 +51,7 @@ public sealed class LighterLiveTests
         {
             BaseAddress = new Uri("https://api.rh.lighter.xyz/"), Timeout = TimeSpan.FromSeconds(20)
         };
-        var reader = new LighterReader(client, TimeProvider.System, new NoCredential(),
+        var reader = new LighterReader(client, TimeProvider.System, TestCollaborators.NoBudget(), new NoCredential(),
             new LighterCatalogueCache(TimeProvider.System, exchange.VenueId), exchange);
         var catalogue = await reader.ReadInstrumentsAsync(default);
         Assert.Contains(catalogue, i => i.ContractId == "BTC" && i.PriceStep > 0);
