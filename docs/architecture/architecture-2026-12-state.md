@@ -216,7 +216,7 @@ and through it Review and the journal search projection, now use it; the stores 
 on a linked order that is not stored (risk: missing executions; sizing/Review: silently no fills). It cannot occur: the
 link's foreign key to its order is `ON DELETE RESTRICT` with the same owner and account (a new database test shows the
 delete refused with 23001). The builder still treats it as incomplete everywhere. No existing result changed. Event
-drafting still re-reads its facts (#191); the Application-side copies in `PlaySettlement.Settle` (formerly `PlayExecutionService.Settle`, #192) and the
+drafting re-read its facts until #191 moved it onto the builder; the Application-side copies in `PlaySettlement.Settle` (formerly `PlayExecutionService.Settle`, #192) and the
 monitor's protection checks remain.
 
 Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 953 passed (5 new builder
@@ -233,15 +233,23 @@ claims (the claim set is unchanged), sequencing, dedup, the outbox and `run_id`.
 saved, now as the Application `OrderLinkChange`; the event JSON policy moved to Application (`VesselEventSerialization`), and
 `VesselEventJson` forwards to it. A status change's source time and closed result now use the ledger from one
 `PlayLedgerReader` read for every Play in the unit, built by `PlayLedgerBuilder`, instead of per-change reads of links, orders,
-fills and allocations; manual executions are read once. That is the same ledger: a link's order has the Play's account and
-contract (domain rule), cannot be deleted (restricting foreign key), and a linked link is unique per order, so a batched read
-adds no allocation that changes another Play's ledger. The store's constructor is unchanged.
+fills and allocations; manual executions are read once. That is the same ledger: a link's order is on the Play's account (the link takes the
+Play's account, and its foreign key to the order includes the account), and on the Play's contract, which Application enforces
+when a link is made (`ExecutionMatcher`, `PlayLinkCommands`, and the `PlayOrderLink` constructor) and which is fixed once the
+Play is planned; event capture relies on that, not on a database constraint. The order cannot be deleted (restricting foreign
+key), and a linked link is unique per order, so a batched read adds no allocation that changes another Play's ledger. The store's constructor is unchanged.
 
 Verified: no existing test changed, and every event test passed unchanged (event capture, fill capture batching including its
 2-command count, golden payloads, monitor end-to-end with its contract JSON, notifications, Unresolved, order identity, recorded
 API fixtures). New: 8 `VesselEventDrafterTests` (link, fill and status rules, open and close source times with backfilled and
 incomplete facts, the manual close) and a command-count test showing `PlayLedgerReader.ReadAsync` issues the same number of
-queries (at most 8) for one Play or two, with an allocation present.
+queries (at most 8) for one Play or two, with an allocation present. After review, a PostgreSQL event test
+(`FillAllocationEventTests`) has one unit close two Plays on one account that share an allocated sell, with one of them also
+opening in that unit: each `play.closed` carries its own Play's quantities and fee share, a null closed P&L (a split fill), and
+its own source time, and the opened event its first entry's time. It passes unchanged on `main`, and fails when the capture loop
+is made to swap the two Plays' ledgers. Within one save, status-change events follow the order capture sees the changes in
+(the change tracker's, here the reverse of the order they were added), so a Play opened and closed in one unit has its
+`play.closed` sequenced before its `play.opened`; that is unchanged from `main`, and the test pins it.
 
 Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 961 passed (8 new); UseCases 738
 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed (API fixtures unchanged); Integration 1605 passed, 2 skipped
