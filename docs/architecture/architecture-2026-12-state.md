@@ -211,7 +211,7 @@ tests); UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 p
 
 ### #191 Event drafting in Application
 
-PR: PR_URL. The lifecycle event rules moved from `VesselEventStore.Mutations` to the pure Application `VesselEventDrafter`: each
+PR: https://github.com/sloppitty/vessel/pull/188. The lifecycle event rules moved from `VesselEventStore.Mutations` to the pure Application `VesselEventDrafter`: each
 event's type, severity, dedup key (including the counted cumulative quantity of `execution.filled`), source time and whether it
 is history, relevance, timeliness, which newly claimed fills it announces (watched, at or after the baseline, not contradicting
 the link's role, not a retrospective Play) and the `play.closed` result. The store keeps the fact reads, the `event_fills`
