@@ -65,7 +65,7 @@ export const ticketOf = (state: PlaySessionState): PlaySessionTicket => ({ epoch
 /** The action moved the editor to `play` itself (a first save); its later steps still apply there. */
 export const adoptPlay = (ticket: PlaySessionTicket, play: string | null): PlaySessionTicket => ({ ...ticket, play })
 
-/** A response may change the editor only if nothing cancelled the session and it still holds the same Play. */
+/** A response may change the editor only if nothing cancelled the session and it still holds the same saved Play id. Switching between unsaved drafts (or A to B to A) is not detected here: the shared work lock prevents it. */
 export const isCurrent = (state: PlaySessionState, ticket: PlaySessionTicket) => state.epoch === ticket.epoch && state.play === ticket.play
 
 /** An action's error belongs in its dialog only while that dialog is still the one shown (History shows none). */
