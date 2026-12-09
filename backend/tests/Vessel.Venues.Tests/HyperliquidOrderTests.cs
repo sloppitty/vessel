@@ -38,7 +38,7 @@ public sealed partial class HyperliquidOrderTests
         """;
         var open = $"[{Order(2, "A", trigger: true, type: "Stop Market")}]";
         var handler = new Handler(Meta, history, open);
-        var reader = new HyperliquidPerpetualReader(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
+        var reader = TestCollaborators.Hyperliquid(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
         var result = await reader.ReadOrdersAsync(Address, default);
         var orders = result.Orders.ToDictionary(o => o.OrderId);
         Assert.Equal(["1", "2", "3"], orders.Keys.Order());
@@ -54,7 +54,7 @@ public sealed partial class HyperliquidOrderTests
     public async Task Malformed_orders_are_a_safe_venue_error()
     {
         var handler = new Handler(Meta, """[{"order":{"coin":"BTC","side":"X"},"status":"open","statusTimestamp":1}]""", "[]");
-        var reader = new HyperliquidPerpetualReader(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
+        var reader = TestCollaborators.Hyperliquid(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
         await Assert.ThrowsAsync<VenueReadException>(() => reader.ReadOrdersAsync(Address, default));
         await Assert.ThrowsAsync<VenueReadException>(() => reader.ReadOrdersAsync("0xnope", default));
     }

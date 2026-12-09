@@ -73,7 +73,7 @@ public sealed class HyperliquidBuilderMarketTests
     };
 
     private static HyperliquidPerpetualReader Reader(HttpMessageHandler handler, HttpClient? client = null, bool builders = true) =>
-        new(client ?? new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System, null, builders);
+        TestCollaborators.Hyperliquid(client ?? new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System, builders);
 
     [Fact]
     public async Task Catalogue_adds_usdc_builder_markets_with_labels_and_skips_other_collateral_and_bad_rows()

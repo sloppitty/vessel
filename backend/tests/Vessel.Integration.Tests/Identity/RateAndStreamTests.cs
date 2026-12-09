@@ -173,7 +173,7 @@ public sealed class StreamRevalidationTests : StreamRevalidationTestsSupport
         store.Accounts.Add(account);
         var source = new FakeMarketStream();
         var limiter = new MarketStreamLimiter();
-        var service = new MarketStreamService(store, TestVenues.With(source), limiter, TimeProvider.System);
+        var service = new MarketStreamService(store, TestVenues.With(source), limiter, TimeProvider.System, TestCollaborators.NoOwner);
         var clock = new ManualTime(DateTimeOffset.UtcNow);
         var validity = new InvalidPrincipal();
         await using var provider = new ServiceCollection().AddSingleton<IPrincipalValidity>(validity)

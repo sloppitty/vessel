@@ -210,7 +210,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = new FixtureHandler((index, _) => Task.FromResult(index == failing
             ? new HttpResponseMessage(HttpStatusCode.InternalServerError) : Json(responses[index])));
         using var client = Client(handler);
-        var result = await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        var result = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(12345.678901234567890123m, result.Snapshot.AccountValueUsd);
         Assert.Single(result.Snapshot.Positions);
         Assert.Single(result.Fills);
@@ -235,7 +235,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
                 ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{", Encoding.UTF8, "application/json") })
                 : Task.FromException<HttpResponseMessage>(new HttpRequestException("The connection was reset.")));
         using var client = Client(handler);
-        var result = await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        var result = await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(12345.678901234567890123m, result.Snapshot.AccountValueUsd);
         Assert.Single(result.Fills);
         Assert.Null(result.Snapshot.StablecoinWallet);
@@ -259,7 +259,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) : Json(responses[index])));
         using var client = Client(handler);
         await Assert.ThrowsAsync<VenueRateLimitException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
     }
 
     [Theory]
@@ -345,7 +345,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             return Task.FromResult(Json(responses[index]));
         });
         using var client = Client(handler);
-        var result = await new HyperliquidPerpetualReader(client, clock).ReadAsync(Address, CancellationToken.None);
+        var result = await TestCollaborators.Hyperliquid(client, clock).ReadAsync(Address, CancellationToken.None);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(StateTime), result.Snapshot.ObservedAtUtc);
         Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(StateTime).AddSeconds(6),
             result.Snapshot.StablecoinWallet!.ObservedAtUtc);
@@ -375,7 +375,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             });
         });
         using var client = Client(handler);
-        var operation = new HyperliquidPerpetualReader(client, clock).ReadAsync(Address, caller.Token);
+        var operation = TestCollaborators.Hyperliquid(client, clock).ReadAsync(Address, caller.Token);
         if (callerCancels)
         {
             var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
@@ -405,7 +405,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             }
             : Json(responses[index])));
         using var client = Client(handler);
-        await Invalid(() => new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
+        await Invalid(() => TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None));
         Assert.Equal(stage + 1, handler.Requests.Count);
     }
 
@@ -417,6 +417,6 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
     {
         using var handler = Fixtures(WalletResponses(mode, meta, state));
         using var client = Client(handler);
-        return await new HyperliquidPerpetualReader(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
+        return await TestCollaborators.Hyperliquid(client, new TestClock()).ReadAsync(Address, CancellationToken.None);
     }
 }

@@ -18,7 +18,7 @@ public sealed class ReviewPositionRegressionTests : ReviewPositionRegressionTest
 
     private static ReviewService Service(ReviewFixture f, ActivityFacts facts, MemorySizingStore? sizing = null) =>
         new(f, new ReviewClock(), TestVenues.With(), new ActivityReviewPositions(
-            new ActivityService(new ActivityFactsStore(facts), new MemoryWorkspaceStore(f.Owner), new ReviewClock()),
+            TestCollaborators.Activity(new ActivityFactsStore(facts), new MemoryWorkspaceStore(f.Owner), new ReviewClock()),
             sizing ?? new MemorySizingStore()));
 
     [Fact]

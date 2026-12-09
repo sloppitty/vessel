@@ -33,7 +33,7 @@ public sealed class MarketContextApiTests : MarketContextApiTestsSupport
     }
 
     private static HyperliquidPerpetualReader ReaderFor(Handler handler) =>
-        new(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
+        TestCollaborators.Hyperliquid(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
 
     [Fact]
     public async Task Requires_authentication()

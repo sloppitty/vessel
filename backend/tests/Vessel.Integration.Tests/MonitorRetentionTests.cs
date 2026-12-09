@@ -47,9 +47,9 @@ public sealed partial class MonitorPostgresTests
         var options = new MonitorOptions();
         var store = MonitorTestPaths.Store(db, work, options);
         var evaluator = new CountingEvaluator();
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work), new Importer(),
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
             TestVenues.With(reader, new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner), options,
-            clock, evaluator);
+            clock, evaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
 
         // Without a Play or the opt-in there is nothing to check.
         Assert.False(await store.EligibleAsync(id, clock.Now, default));
@@ -121,8 +121,8 @@ public sealed partial class MonitorPostgresTests
         var options = new MonitorOptions { VenueReadConcurrency = 2, ProtectionHeadroom = 1 };
         var work = TestUnitOfWork.For(db);
         var store = MonitorTestPaths.Store(db, work, options);
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work), new Importer(),
-            TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner), options, clock);
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
+            TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         await coordinator.DiscoverAsync(["hyperliquid"], clock.Now, default);
 
         // One kept-history read runs; the second would take the owner's last slot, so it waits.
@@ -153,8 +153,8 @@ public sealed partial class MonitorPostgresTests
         var options = new MonitorOptions { VenueReadConcurrency = 1 };
         var work = TestUnitOfWork.For(db);
         var store = MonitorTestPaths.Store(db, work, options);
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work), new Importer(),
-            TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner), options, clock);
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(store, clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
+            TestVenues.With(new Reader(), new Orders()), new Credentials(), work, new EventSink(), new Commands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         await coordinator.DiscoverAsync(["hyperliquid"], clock.Now, default);
         // A protection-only claim leaves it due, untouched.
         Assert.Null(await store.ClaimAsync(id, null, "worker", clock.Now, default, protectionOnly: true));

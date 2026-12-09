@@ -100,7 +100,7 @@ public sealed class PaperExitActivationIntegrationTests(ITestOutputHelper output
     {
         public CoreDatabase Db = database; public Guid OwnerId = owner; public Guid Account = account; public Clock Clock = new();
         private PaperTradingService Paper(VesselDbContext db) => new(new PaperStore(db, TestUnitOfWork.For(db)), TestUnitOfWork.For(db), new ConfiguredOwnerDirectory(OwnerId), TestVenues.With(), Clock);
-        private PlayService Plays(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), Clock, TestUnitOfWork.For(db), Paper(db));
+        private PlayService Plays(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), Clock, TestUnitOfWork.For(db), Paper(db));
         public static async Task<Fixture> CreateAsync()
         {
             var database = await CoreDatabase.CreateAsync(); var owner = Guid.NewGuid();

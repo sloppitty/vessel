@@ -125,7 +125,7 @@ public static class WorkerHost
             builder.Services.AddVesselInfrastructure(builder.Configuration);
             Vessel.Identity.DependencyInjection.AddVesselIdentityDirectory(builder.Services, builder.Configuration);
             builder.Services.AddVesselPersistence(builder.Configuration);
-            builder.Services.AddVesselApplication();
+            builder.Services.AddVesselApplication(builder.Configuration);
             builder.Services.AddPaperTrading();
             builder.Services.AddSingleton(PaperWorkerOptions.From(builder.Configuration));
             builder.Services.AddHostedService<PaperScheduler>();
@@ -138,8 +138,10 @@ public static class WorkerHost
         builder.Services.AddVesselInfrastructure(builder.Configuration);
         Vessel.Identity.DependencyInjection.AddVesselIdentityDirectory(builder.Services, builder.Configuration);
         builder.Services.AddVesselPersistence(builder.Configuration);
-        // The same use-case registrations as the API; module-specific use cases follow per selected module.
-        builder.Services.AddVesselApplication();
+        // The same use-case registrations as the API (Paper's use cases included, which Plays and exports depend on);
+        // module-specific use cases follow per selected module.
+        builder.Services.AddVesselApplication(builder.Configuration);
+        builder.Services.AddPaperTrading();
         foreach (var module in modules) WorkerModules.AddHostedServices(module.Name, builder.Services, builder.Configuration);
         builder.AddVesselMessaging(worker.Deployment!, modules.Select(m => m.Name));
         // Every worker runs catch-up for the subscriptions it hosts and retention for all retained owners. Both are
@@ -167,7 +169,7 @@ public static class WorkerModules
         switch (module)
         {
             case MonitorModule.ModuleName:
-                services.AddVesselMonitoring(configuration);
+                services.AddVesselMonitoring();
                 services.AddSingleton<MonitorWakeup>();
                 services.AddSingleton<IMonitorWakeup>(sp => sp.GetRequiredService<MonitorWakeup>());
                 services.AddHostedService<MonitorScheduler>();

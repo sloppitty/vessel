@@ -51,7 +51,7 @@ public sealed class MarketStreamLimiter
     }
 }
 
-public sealed class MarketStreamService(IWorkspaceStore store, IVenueRegistry venues, MarketStreamLimiter limiter, TimeProvider time, IJournalOwnerContext? owner = null)
+public sealed class MarketStreamService(IWorkspaceStore store, IVenueRegistry venues, MarketStreamLimiter limiter, TimeProvider time, IJournalOwnerContext owner)
 {
     public static readonly TimeSpan MaxLifetime = TimeSpan.FromHours(1);
     public static readonly TimeSpan KeepaliveInterval = TimeSpan.FromSeconds(15);
@@ -71,7 +71,7 @@ public sealed class MarketStreamService(IWorkspaceStore store, IVenueRegistry ve
             throw new ProblemException(502, VenueFailure);
         ct.ThrowIfCancellationRequested();
 
-        var lease = limiter.TryAcquire(owner?.OwnerId ?? Guid.Empty) ?? throw new ProblemException(429, Busy, code: "rate-limited", retryAfterSeconds: 5);
+        var lease = limiter.TryAcquire(owner.OwnerId) ?? throw new ProblemException(429, Busy, code: "rate-limited", retryAfterSeconds: 5);
         try
         {
             var subscription = stream.Subscribe(instrument, validInterval);

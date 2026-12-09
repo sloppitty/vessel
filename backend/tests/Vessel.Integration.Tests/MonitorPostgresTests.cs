@@ -461,7 +461,7 @@ public sealed partial class MonitorPostgresTests
         await using (var updating = database.Context(owner))
         {
             var work = TestUnitOfWork.For(updating);
-            await work.ExecuteAsync(() => new WorkspaceStore(updating, work).WithAccountLockAsync(id, async account =>
+            await work.ExecuteAsync(() => new WorkspaceStore(updating, work, TimeProvider.System).WithAccountLockAsync(id, async account =>
             {
                 account.UpdateSettings("Disabled during read", null, false);
                 await work.SaveChangesAsync(default);
@@ -1181,9 +1181,9 @@ public sealed partial class MonitorPostgresTests
     {
         var work = TestUnitOfWork.For(db);
         options ??= new MonitorOptions();
-        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), clock ?? TimeProvider.System), new WorkspaceStore(db, work), importer ?? new Importer(), TestVenues.With(reader, orders ?? new Orders()),
+        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), clock ?? TimeProvider.System), new WorkspaceStore(db, work, TimeProvider.System), importer ?? new Importer(), TestVenues.With(reader, orders ?? new Orders()),
             new Credentials(), work, sink ?? new EventSink(), new Commands(), new CoreOwner(owner),
-            options, clock ?? TimeProvider.System, log: log);
+            options, clock ?? TimeProvider.System, log: log ?? TestCollaborators.NoRunLog, evaluator: TestCollaborators.NoEvaluator, funding: new Vessel.Application.Monitoring.FundingOptions());
     }
 
     private sealed class Reader : IPerpetualVenueReader

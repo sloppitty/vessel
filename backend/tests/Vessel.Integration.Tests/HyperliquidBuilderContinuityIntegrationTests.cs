@@ -29,7 +29,7 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
         using var client = Client(handler);
         var clock = new TestClock();
         // Production explicitly enables builder markets in DependencyInjection.AddInfrastructure.
-        var reader = new HyperliquidPerpetualReader(client, clock, builderMarkets: true);
+        var reader = TestCollaborators.Hyperliquid(client, clock, builderMarkets: true);
         await MonitorTestPaths.RefreshAsync(db, owner, TestVenues.With(reader), account.Id, time: clock);
 
         db.ChangeTracker.Clear();
@@ -74,7 +74,7 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
         using var handler = new BuilderHistoryHandler(metadataAvailable: false);
         using var client = Client(handler);
         var clock = new TestClock();
-        var reader = new HyperliquidPerpetualReader(client, clock, builderMarkets: true);
+        var reader = TestCollaborators.Hyperliquid(client, clock, builderMarkets: true);
         var coordinator = MonitorTestPaths.Coordinator(db, owner, TestVenues.With(reader), time: clock);
         var started = await coordinator.StartBackfillAsync(account.Id, gap.Id, default);
         var store = MonitorTestPaths.Store(db, TestUnitOfWork.For(db));
@@ -112,7 +112,7 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
         using var handler = new BuilderHistoryHandler(metadataAvailable: false);
         using var client = Client(handler);
         var clock = new TestClock();
-        var reader = new HyperliquidPerpetualReader(client, clock, builderMarkets: true);
+        var reader = TestCollaborators.Hyperliquid(client, clock, builderMarkets: true);
         var coordinator = MonitorTestPaths.Coordinator(db, owner, TestVenues.With(reader), time: clock);
         var request = await coordinator.RequestAsync(account.Id, default);
         var store = MonitorTestPaths.Store(db, TestUnitOfWork.For(db));
@@ -144,7 +144,7 @@ public sealed class HyperliquidBuilderContinuityIntegrationTests : HyperliquidAd
         using var handler = new BuilderHistoryHandler(metadataAvailable: false);
         using var client = Client(handler);
         var clock = new TestClock();
-        var reader = new HyperliquidPerpetualReader(client, clock, builderMarkets: true);
+        var reader = TestCollaborators.Hyperliquid(client, clock, builderMarkets: true);
         var venues = TestVenues.With(reader);
         await MonitorTestPaths.RefreshAsync(db, owner, venues, account.Id, time: clock);
         Assert.Empty(await db.Fills.ToListAsync());

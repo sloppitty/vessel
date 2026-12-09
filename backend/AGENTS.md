@@ -27,6 +27,9 @@ contract that holds the detail.
 - Shared strict JSON and bounded HTTP helpers live in `Venues/Common`; each venue
   registers its HTTP clients under its own names.
 - .NET packages restore from the NuGet lockfiles (`--locked-mode`).
+- Services take required constructor dependencies, never `= null` defaults. A host
+  that legitimately lacks a collaborator registers an explicit null object; tests
+  use the TestKit stand-ins ([backend guide][guide]).
 
 ## Venues, instruments and balances
 
@@ -172,6 +175,7 @@ contract that holds the detail.
   release notes.
 
 [msg]: ../docs/architecture/messaging-and-workers.md
+[guide]: ../docs/architecture/backend-guide.md
 [inst]: ../docs/architecture/venue-instruments.md
 [wallet]: ../docs/architecture/stablecoin-wallet.md
 [acct]: ../docs/architecture/account-management-contract.md

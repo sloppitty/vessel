@@ -115,8 +115,8 @@ public sealed class LighterRobinhoodFundingTests
     {
         exchange ??= Rh;
         var host = exchange == Rh ? "https://api.rh.lighter.xyz/" : "https://mainnet.zklighter.elliot.ai/";
-        return new(new HttpClient(new LighterAuthenticationHandler(exchange.Name) { InnerHandler = handler })
-            { BaseAddress = new Uri(host) }, new Clock(), credentials, exchange: exchange);
+        return TestCollaborators.Lighter(new HttpClient(new LighterAuthenticationHandler(exchange.Name) { InnerHandler = handler })
+            { BaseAddress = new Uri(host) }, new Clock(), credentials, exchange);
     }
 
     private static IReadOnlyList<VenueFundingPayment> Parse(string page, string? catalogue = null,

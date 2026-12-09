@@ -21,10 +21,10 @@ public sealed class ManagedStopPostgresTests
         public VesselDbContext Db => db;
         public FixtureReader Reader => reader;
         public FakeOrderReader Orders => orders;
-        public WorkspaceService Workspace { get; } = new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
-        public PlayService Plays { get; } = new(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db));
-        public PlayExecutionService Execution => new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-            TestVenues.With(orders), TimeProvider.System, TestUnitOfWork.For(db));
+        public WorkspaceService Workspace { get; } = new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
+        public PlayService Plays { get; } = new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoPaper);
+        public PlayExecutionService Execution => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
+            TestVenues.With(orders), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
         public Task<PlayExecutionDto> CheckAsync(Guid playId) => MonitorTestPaths.CheckAsync(db, owner,
             TestVenues.With(MonitorTestPaths.Advancing(reader), orders), playId);
         public SizingStore Sizing => new(db, TestUnitOfWork.For(db));
@@ -260,8 +260,7 @@ public sealed class ManagedStopPostgresTests
         await using (var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
             .AddInterceptors(fail).Options, new CoreOwner(h.Db.CurrentOwnerId)))
         {
-            var failing = new PlayExecutionService(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-                TestVenues.With(h.Orders), TimeProvider.System, TestUnitOfWork.For(db));
+            var failing = TestCollaborators.Execution(db, TestVenues.With(h.Orders));
             await Assert.ThrowsAnyAsync<Exception>(() => failing.RebindAsync(play.Summary.Id, stop.Id,
                 new(play.Summary.Version, "new-stop", "96", "Replaced at the venue"), default));
         }

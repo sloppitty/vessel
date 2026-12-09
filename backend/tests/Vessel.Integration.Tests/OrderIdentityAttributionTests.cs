@@ -113,7 +113,7 @@ public sealed class OrderIdentityAttributionTests
         var sizing = Assert.Single(await new SizingStore(db, TestUnitOfWork.For(db)).ClosedPlaysAsync(TradingMode.Real, default));
         Assert.Equal(btcFills.Order(), sizing.Fills.Select(f => f.Fill.Id).Order());
         Assert.Empty(sizing.IncompleteOrders ?? []);
-        var review = await new ReviewService(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), TimeProvider.System)
+        var review = await TestCollaborators.Review(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), TimeProvider.System)
             .GetAsync(new(Period: "all"), default);
         var scored = Assert.Single(review.Plays);
         Assert.Equal((play.Id, "9.895"), (scored.Id, scored.Net));
@@ -174,8 +174,7 @@ public sealed class OrderIdentityAttributionTests
         }
 
         await using var db = database.Context(owner);
-        var execution = await new PlayExecutionService(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-            TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db)).GetAsync(open.Id, default);
+        var execution = await TestCollaborators.Execution(db, TestVenues.With()).GetAsync(open.Id, default);
         Assert.Equal("1", execution.Totals.EnteredQuantity);
         Assert.Contains("Order 7 is filled at the venue, but not all of its executions are retained yet.", execution.Issues);
 
@@ -372,8 +371,8 @@ public sealed class OrderIdentityAttributionTests
         await scope.Work.ExecuteAsync(() => { scope.Db.Fills.AddRange(fills); return Task.FromResult(true); }, default);
     }
 
-    private static PlayExecutionService Execution(Scope scope) => new(new PlayStore(scope.Db, scope.Unit),
-        new ExecutionStore(scope.Db, scope.Unit), TestVenues.With(), TimeProvider.System, scope.Unit);
+    private static PlayExecutionService Execution(Scope scope) => new(new PlayStore(scope.Db, scope.Unit, TimeProvider.System),
+        new ExecutionStore(scope.Db, scope.Unit), TestVenues.With(), TimeProvider.System, scope.Unit, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private static async Task Reconcile(CoreDatabase database, Guid owner, Account account)
     {
@@ -404,7 +403,7 @@ public sealed class OrderIdentityAttributionTests
             Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                 .AddInterceptors(capture).Options, new CoreOwner(owner));
             Store = new(Db, capture, new NullOutbox(), Options.Create(new VesselEventSettings()));
-            Unit = new(Db, [Store]);
+            Unit = new(Db, [Store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         }
         public ValueTask DisposeAsync() => Db.DisposeAsync();
     }

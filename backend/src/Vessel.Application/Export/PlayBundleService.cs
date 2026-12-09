@@ -27,7 +27,7 @@ namespace Vessel.Application.Export;
 /// </para>
 /// </summary>
 public sealed partial class PlayBundleService(PlayService plays, PlayExecutionService executions, DiaryService diary, EvidenceService evidence,
-    IVenueRegistry venues, TimeProvider time, IUnitOfWork unitOfWork, PaperTradingService? paper = null)
+    IVenueRegistry venues, TimeProvider time, IUnitOfWork unitOfWork, PaperTradingService paper)
 {
     /// <summary>Bundles built at once in this process; later downloads wait their turn.</summary>
     private static readonly SemaphoreSlim Builds = new(2, 2);
@@ -46,7 +46,7 @@ public sealed partial class PlayBundleService(PlayService plays, PlayExecutionSe
             var summary = play.Summary;
             var manual = venues.Descriptor(summary.VenueId)?.Capabilities.ManualExecutions == true;
             var isPaper = summary.TradingMode == TradingMode.Paper;
-            object? facts = isPaper ? paper is null ? null : await paper.ExportAsync(playId, ct)
+            object? facts = isPaper ? await paper.ExportAsync(playId, ct)
                 : manual ? await diary.ManualRecordAsync(playId, ct)
                 : new { Execution = await executions.GetAsync(playId, ct), Links = await executions.LinkRecordAsync(playId, ct) };
             return (play, await plays.HistoryAsync(playId, ct), await plays.NotesAsync(playId, ct), await evidence.ListAsync(playId, ct),

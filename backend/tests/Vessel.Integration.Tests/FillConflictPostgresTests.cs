@@ -28,7 +28,7 @@ public sealed class FillConflictPostgresTests
     private static async Task SaveAsync(VesselDbContext db, Guid accountId, PerpetualVenueReadResult read)
     {
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(accountId, async locked =>
         {
             await store.SaveRefreshAsync(locked, read, default);
@@ -61,7 +61,7 @@ public sealed class FillConflictPostgresTests
         var kept = await db.Fills.AsNoTracking().SingleAsync();
         Assert.Equal((100m, 0.05m, Start.AddMinutes(1)), (kept.Price, kept.Fee, kept.OccurredAtUtc));
 
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
         var read = await service.FillConflictsAsync(account.Id, TradingMode.Real, default);
         Assert.Equal(1, read.Total);
         var listed = Assert.Single(read.Recent);
@@ -72,7 +72,7 @@ public sealed class FillConflictPostgresTests
         // Deleting the account removes them with its other retained facts.
         await TestUnitOfWork.For(db).ExecuteAsync(async () =>
         {
-            await new WorkspaceStore(db, TestUnitOfWork.For(db)).DeleteAccountAsync(account, default);
+            await new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System).DeleteAccountAsync(account, default);
             return true;
         }, default);
         Assert.Empty(await db.FillImportConflicts.ToListAsync());
@@ -101,7 +101,7 @@ public sealed class FillConflictPostgresTests
         var second = await db.FillImportConflicts.AsNoTracking().SingleAsync();
         Assert.Equal(("direction,price", 2), (second.Fields, second.Reports));
 
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
         Assert.Equal(1, (await service.FillConflictsAsync(account.Id, TradingMode.Real, default)).Total);
         account.UpdateSettings(account.Name, null, false);
         await db.SaveChangesAsync();
@@ -120,7 +120,7 @@ public sealed class FillConflictPostgresTests
         paper.Configure(portfolio.Id, null, null);
         db.AddRange(portfolio, paper);
         await db.SaveChangesAsync();
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
         await Assert.ThrowsAsync<DomainRuleException>(() => service.FillConflictsAsync(paper.Id, TradingMode.Paper, default));
         Assert.Equal(404, (await Assert.ThrowsAsync<ProblemException>(() => service.FillConflictsAsync(Guid.NewGuid(), TradingMode.Real, default))).StatusCode);
     }

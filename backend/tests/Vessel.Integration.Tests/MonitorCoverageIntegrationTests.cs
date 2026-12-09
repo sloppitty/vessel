@@ -222,8 +222,8 @@ public sealed class MonitorCoveragePostgresTests
         var monitor = MonitorTestPaths.Store(scope.Db, scope.Work);
         var venues = new VenueRegistry([VenueDescriptor.Manual, HyperliquidPerpetualReader.Descriptor with { Capabilities = capabilities }],
             [new Reader(f)], [new Orders(f)], [], [], [], [], []);
-        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work), new NoImporter(), venues, new NoCredentials(),
-            scope.Work, scope.Events, new NoCommands(), new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service));
+        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new NoImporter(), venues, new NoCredentials(),
+            scope.Work, scope.Events, new NoCommands(), new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions()));
     }
 
     private static async Task CheckAsync(MonitorCoordinator coordinator, MonitorStore store, DiscrepancyFixture f)

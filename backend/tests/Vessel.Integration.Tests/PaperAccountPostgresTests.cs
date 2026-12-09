@@ -16,7 +16,7 @@ namespace Vessel.Tests;
 public sealed class PaperAccountPostgresTests
 {
     private static WorkspaceService Service(VesselDbContext db, Guid owner) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner),
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner),
             TestVenues.With(new FixtureReader()), TestUnitOfWork.For(db));
 
     private static async Task<AccountDto> PaperAccount(VesselDbContext db, Guid owner, string? capital = null)
@@ -262,14 +262,14 @@ public sealed class PaperAccountPostgresTests
             .UseNpgsql(database.ConnectionString).AddInterceptors(interleave).Options, new CoreOwner(owner));
         // Existing read-committed transactions must be safe too: no new RR transaction can be substituted.
         var balances = await TestUnitOfWork.For(reader).ExecuteAsync(() =>
-            new WorkspaceStore(reader, TestUnitOfWork.For(reader)).PaperBalancesAsync([accountId], default), default);
+            new WorkspaceStore(reader, TestUnitOfWork.For(reader), TimeProvider.System).PaperBalancesAsync([accountId], default), default);
         Assert.True(interleave.Committed);
         Assert.Equal("3800", balances[accountId].AvailableMarginUsd);
         Assert.Equal("4000", balances[accountId].CashUsd);
         await using var verify = database.Context(owner);
         Assert.Empty(await verify.PaperReservations.ToListAsync());
         Assert.Equal(200m, (await verify.PaperExecutions.SingleAsync()).MarginUsd);
-        Assert.Equal("3800", (await new WorkspaceStore(verify, TestUnitOfWork.For(verify))
+        Assert.Equal("3800", (await new WorkspaceStore(verify, TestUnitOfWork.For(verify), TimeProvider.System)
             .PaperBalancesAsync([accountId], default))[accountId].AvailableMarginUsd);
     }
 

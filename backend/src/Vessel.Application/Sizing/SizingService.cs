@@ -19,7 +19,7 @@ namespace Vessel.Application.Sizing;
 /// neither mode borrows the other's record or exposure ladder.
 /// </summary>
 public sealed class SizingService(ISizingStore store, IJournalOwnerContext owner, TimeProvider time, IUnitOfWork unitOfWork,
-    ActivityService? activity = null, IVenueRegistry? venues = null)
+    ActivityService activity, IVenueRegistry venues)
 {
     public const string SourcePlays = "plays", SourceActivity = "activity", SourceNone = "none", SourcePaper = "paper";
     private const string PaperNotice = "Simulated paper Plays only. Full touched allocations at their defined price, zero fees and zero slippage. " +
@@ -89,7 +89,7 @@ public sealed class SizingService(ISizingStore store, IJournalOwnerContext owner
         var notAllocated = closed.Count(f => f.Paper is null && f.Play.Origin != PlayOrigin.Retrospective && f.Fills.Any(x => x.Allocated) &&
             ExecutionIntegrity.Settled(f));
         SizingDto Counted(SizingDto dto) => dto with { Record = dto.Record with { NotAllocated = notAllocated } };
-        if (plays.Any(x => x.Outcome.Kind != PlayOutcomeKind.Scratch) || activity is null) return Counted(ToDto(risk, plays, SourcePlays, TradingMode.Real));
+        if (plays.Any(x => x.Outcome.Kind != PlayOutcomeKind.Scratch) ) return Counted(ToDto(risk, plays, SourcePlays, TradingMode.Real));
         // Only with no decided Play outcome; the two sources are never mixed.
         var operations = await ActivityRecordAsync(activity, ct);
         return Counted(operations.Any(x => x.Outcome.Kind != PlayOutcomeKind.Scratch) ? ToDto(risk, operations, SourceActivity, TradingMode.Real) : ToDto(risk, plays, SourceNone, TradingMode.Real));

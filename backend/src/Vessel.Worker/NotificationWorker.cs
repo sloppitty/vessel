@@ -14,7 +14,7 @@ namespace Vessel.Worker;
 /// touches the monitor's, so a healthy notifications worker cannot make a stopped monitor look online.
 /// </summary>
 public sealed class NotificationHeartbeat(NotificationWorkerState state, WorkerSettings worker,
-    NotificationOptions options, TimeProvider time, WorkerProgress? progress = null) : IMaintenanceHeartbeat
+    NotificationOptions options, TimeProvider time, WorkerProgress progress) : IMaintenanceHeartbeat
 {
     public async Task BeatAsync(CancellationToken cancellationToken)
     {
@@ -24,7 +24,7 @@ public sealed class NotificationHeartbeat(NotificationWorkerState state, WorkerS
             var now = time.GetUtcNow();
             await HeartbeatFile.WriteAsync(file, now, options.HeartbeatTimeout, cancellationToken);
             await state.RecordAsync(worker.Deployment!, now, cancellationToken);
-            progress?.Advance(Vessel.Messaging.Modules.Notifications.NotificationsModule.ModuleName);
+            progress.Advance(Vessel.Messaging.Modules.Notifications.NotificationsModule.ModuleName);
         }
         catch
         {

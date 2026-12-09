@@ -18,7 +18,7 @@ internal sealed class ReviewFixture : IReviewStoreDefaults
     public List<EndedPlayFacts> Cancelled { get; } = [];
     public List<UnresolvedPlayFacts> Unresolved { get; } = [];
     /// <summary>With the Hyperliquid descriptor, so Play-local results know the venue's quote asset.</summary>
-    public ReviewService Service => new(this, new ReviewClock(), TestVenues.With());
+    public ReviewService Service => TestCollaborators.Review(this, new ReviewClock(), TestVenues.With());
     public ReviewQuery? LastQuery { get; private set; }
     public Task<IReadOnlyList<string>> MistakeTagsAsync(int limit, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
     /// <summary>The owner's reporting setting (Phase 2, item 2); null reads as UTC and Monday.</summary>

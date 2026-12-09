@@ -41,6 +41,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         await using var database = await CoreDatabase.CreateAsync();
         var owner = Guid.NewGuid();
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddSingleton<IJournalOwnerContext>(new CoreOwner(owner));
         services.AddVesselPersistence(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -90,8 +91,8 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var transactions = new Transactions();
         await using var db = Context(database, owner, transactions);
         var work = TestUnitOfWork.For(db);
-        var plays = new PlayService(new PlayStore(db, work), new MemoryObjectStore(), TimeProvider.System, work);
-        var accounts = new WorkspaceService(new WorkspaceStore(db, work), new CoreOwner(owner),
+        var plays = new PlayService(new PlayStore(db, work, TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, work, TestCollaborators.NoPaper);
+        var accounts = new WorkspaceService(new WorkspaceStore(db, work, TimeProvider.System), new CoreOwner(owner),
             TestVenues.With(new FixtureReader()), work);
         var executions = new ExecutionStore(db, work);
         var play = await work.ExecuteAsync(async () =>
@@ -133,7 +134,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var accounts = new WorkspaceStore(db, work);
+        var accounts = new WorkspaceStore(db, work, TimeProvider.System);
         var executions = new ExecutionStore(db, work);
         var account = Account(owner);
         var first = Snapshot(1, 10);
@@ -185,7 +186,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(async () =>
         {
             try
@@ -211,7 +212,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(async () =>
         {
             try
@@ -280,8 +281,8 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         await using var database = await CoreDatabase.CreateAsync();
         await using var db = database.Context(Guid.NewGuid());
         var work = TestUnitOfWork.For(db);
-        var accounts = new WorkspaceStore(db, work);
-        var plays = new PlayStore(db, work);
+        var accounts = new WorkspaceStore(db, work, TimeProvider.System);
+        var plays = new PlayStore(db, work, TimeProvider.System);
         var executions = new ExecutionStore(db, work);
         var diary = new DiaryStore(db, work);
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.SaveChangesAsync(default));
@@ -397,7 +398,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var plays = new PlayStore(db, work);
+        var plays = new PlayStore(db, work, TimeProvider.System);
         var release = Signal();
         Task? dangling = null;
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(() =>
@@ -534,7 +535,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         db.Accounts.Add(account);
         await db.SaveChangesAsync();
         var work = TestUnitOfWork.For(db);
-        var plays = new PlayService(new PlayStore(db, work), new MemoryObjectStore(), TimeProvider.System, work);
+        var plays = new PlayService(new PlayStore(db, work, TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, work, TestCollaborators.NoPaper);
         var read = await work.ExecuteAsync(async () =>
         {
             var created = await plays.CreateAsync(new CreatePlayRequest(account.Id, "BTC", "manual", "Nested", TestPlays.Plan()), TradingMode.Real, default);
@@ -628,7 +629,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         await using (var seed = database.Context(owner)) { seed.Accounts.Add(account); await seed.SaveChangesAsync(); }
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         using var vault = SecurityFixture.Vault();
         await SecurityFixture.Service(owner, store, new AccountCredentialStore(db, work), vault, unitOfWork: work)
             .PutAsync(account.Id, new() { Token = SecurityFixture.Token }, default);
@@ -664,7 +665,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         await using var db = database.Context(owner);
         var work = TestUnitOfWork.For(db);
         var evidence = new EvidenceStore(db, work);
-        var sizing = new Vessel.Application.Sizing.SizingService(new SizingStore(db, work), new CoreOwner(owner), TimeProvider.System, work);
+        var sizing = TestCollaborators.Sizing(new SizingStore(db, work), new CoreOwner(owner), TimeProvider.System, work);
         PlayEvidence Image() => new(Guid.NewGuid(), db.Plays.Single(), $"{owner:N}/{play.Id:N}/{Guid.NewGuid():N}.png", "image/png", 12,
             new string('a', 64), EvidenceSource.Upload, "", DateTimeOffset.UtcNow);
         await Assert.ThrowsAsync<InvalidOperationException>(() => evidence.AddAsync(Image(), 3, default));
@@ -702,7 +703,7 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         var objects = new TransactionRecordingObjectStore(db);
         var evidence = new Vessel.Application.Evidence.EvidenceService(new EvidenceStore(db, work), objects,
             Vessel.Application.Evidence.EvidenceLimits.Default, new CoreOwner(owner), TimeProvider.System, work);
-        var plays = new PlayService(new PlayStore(db, work), objects, TimeProvider.System, work);
+        var plays = new PlayService(new PlayStore(db, work, TimeProvider.System), objects, TimeProvider.System, work, TestCollaborators.NoPaper);
         Task<Vessel.Application.Evidence.EvidenceDto> Upload() =>
             evidence.UploadAsync(play.Id, new MemoryStream(EvidenceFixtures.Png), "", "upload", null, default);
         var kept = await Upload();
@@ -770,11 +771,11 @@ public sealed class UnitOfWorkTests : UnitOfWorkTestsSupport
         async Task RefusedInside(string kind, Func<VesselDbContext, UnitOfWork, Func<Task>, Task> enclose)
         {
             await using var db = database.Context(owner);
-            var work = new UnitOfWork(db);
+            var work = new UnitOfWork(db, [], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
             var recording = new TransactionRecordingObjectStore(db);
             var evidence = new Vessel.Application.Evidence.EvidenceService(new EvidenceStore(db, work), recording,
                 Vessel.Application.Evidence.EvidenceLimits.Default, new CoreOwner(owner), TimeProvider.System, work);
-            var plays = new PlayService(new PlayStore(db, work), recording, TimeProvider.System, work);
+            var plays = new PlayService(new PlayStore(db, work, TimeProvider.System), recording, TimeProvider.System, work, TestCollaborators.NoPaper);
             var refused = 0;
             await enclose(db, work, async () =>
             {

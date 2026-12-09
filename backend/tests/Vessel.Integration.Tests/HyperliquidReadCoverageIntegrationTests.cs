@@ -24,7 +24,7 @@ public sealed partial class HyperliquidAdapterIntegrationTests : HyperliquidAdap
         var unknown = Mutate(Fill, node => { node["coin"] = "SOL"; node["tid"] = "42"; });
         using var handler = Fixtures(Meta, Mutate(State, node => node["assetPositions"] = new JsonArray()), $"[{Fill},{unknown}]");
         using var client = Client(handler);
-        var venues = TestVenues.With(new HyperliquidPerpetualReader(client, new TestClock()), new CompleteOrders());
+        var venues = TestVenues.With(TestCollaborators.Hyperliquid(client, new TestClock()), new CompleteOrders());
         await MonitorTestPaths.CheckAsync(db, owner, venues, play.Id);
         db.ChangeTracker.Clear();
         var monitor = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(

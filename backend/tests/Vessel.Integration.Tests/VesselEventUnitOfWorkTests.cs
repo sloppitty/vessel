@@ -46,7 +46,7 @@ public sealed class VesselEventUnitOfWorkTests
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var probe = new Probe();
-        var work = new UnitOfWork(db, [probe]);
+        var work = new UnitOfWork(db, [probe], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         probe.Before = async () =>
         {
             await work.SaveChangesAsync(default);

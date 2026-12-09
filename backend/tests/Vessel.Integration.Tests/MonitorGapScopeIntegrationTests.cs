@@ -64,9 +64,9 @@ public sealed class MonitorGapScopeIntegrationTests
     private static (MonitorStore, MonitorCoordinator) Create(DiscrepancyDatabaseScope scope, DiscrepancyFixture f, IMonitorEvaluator evaluation)
     {
         var monitor = MonitorTestPaths.Store(scope.Db, scope.Work);
-        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work), new NoImporter(),
+        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new NoImporter(),
             TestVenues.With(new Reader(f), new Orders(f)), new NoCredentials(), scope.Work, scope.Events, new NoCommands(),
-            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, evaluation));
+            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, evaluation, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions()));
     }
     /// <summary>A bounded read that reaches no cap: it neither finds nor closes a gap.</summary>
     private sealed class Reader(DiscrepancyFixture f) : IPerpetualVenueReader

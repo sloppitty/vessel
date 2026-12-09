@@ -87,7 +87,7 @@ public sealed class ResultBasisReviewTests
         Assert.Equal((1, 1, 0), (metrics.Losses, metrics.FeeOnlyLosses, metrics.UnknownGrossLosses));
         var store = new MemorySizingStore();
         store.Closed.Add(facts);
-        var record = (await new SizingService(store, new CoreOwner(f.Owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With())
+        var record = (await TestCollaborators.Sizing(store, new CoreOwner(f.Owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With())
             .GetAsync(TradingMode.Real, default)).Record;
         Assert.Equal((1, 1, 0), (record.Losses, record.FeeOnlyLosses, record.UnknownGrossLosses));
     }
@@ -105,7 +105,7 @@ public sealed class ResultBasisReviewTests
     public async Task Without_a_venue_quote_the_local_result_is_unknown_with_its_reason()
     {
         Add("long", (OrderLinkRole.Entry, "buy", 1, 100, 0, 0, "USDC", Gross), (OrderLinkRole.Exit, "sell", 1, 105, 5, 0, "USDC", Gross));
-        var report = await new Vessel.Application.Review.ReviewService(f, new ReviewClock()).GetAsync(new(), default);
+        var report = await TestCollaborators.Review(f, new ReviewClock()).GetAsync(new(), default);
         var local = Assert.Single(report.Plays).Local!;
         Assert.Equal((null, false), (local.NetUsd, local.SignDiffers));
         Assert.Contains("quote", local.Reason);
@@ -144,7 +144,7 @@ public sealed class ResultBasisSizingTests
     private static readonly DateTimeOffset Planned = DateTimeOffset.Parse("2026-10-01T10:00:00Z");
     private readonly Guid owner = Guid.NewGuid();
     private readonly MemorySizingStore store = new();
-    private SizingService Service => new(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With());
+    private SizingService Service => TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With());
 
     /// <summary>A long that enters at <paramref name="entry"/> and exits <paramref name="minutes"/> after planning.</summary>
     private ClosedPlayFacts Closed(decimal entry, decimal exit, decimal pnl, int minutes, decimal fee = 0, string token = "USDC")
@@ -210,7 +210,7 @@ public sealed class ResultBasisExecutionTests
         store = new MemoryExecutionStore(plays);
     }
 
-    private PlayExecutionService Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None);
+    private PlayExecutionService Service => new(plays, store, TestVenues.With(), TimeProvider.System, TestUnitOfWork.None, TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     private Play Planned(string entry)
     {
@@ -299,7 +299,7 @@ public sealed class ResultBasisUnknownEffectTests
         sizing.Closed.Add(facts);
 
         // Sizing: a venue win whose own fills lost 2.
-        var record = (await new SizingService(sizing, new CoreOwner(review.Owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With())
+        var record = (await TestCollaborators.Sizing(sizing, new CoreOwner(review.Owner), TimeProvider.System, TestUnitOfWork.None, null, TestVenues.With())
             .GetAsync(TradingMode.Real, default)).Record;
         Assert.Equal((SizingService.SourcePlays, 1, 0), (record.Source, record.Wins, record.Losses));
         Assert.Equal((1, 0), (record.LocalSignChanges, record.LocalUnknown));

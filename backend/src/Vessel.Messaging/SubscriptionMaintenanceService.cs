@@ -15,7 +15,7 @@ namespace Vessel.Messaging;
 /// </summary>
 public sealed class SubscriptionMaintenanceService(MessagingHost host, IOwnerScopeFactory scopes,
     IJournalOwnerDirectory owners, SystemEventSubscriptionStore store, TimeProvider time,
-    ILogger<SubscriptionMaintenanceService> logger, IEnumerable<IMaintenanceHeartbeat>? heartbeats = null) : BackgroundService
+    ILogger<SubscriptionMaintenanceService> logger, IEnumerable<IMaintenanceHeartbeat> heartbeats) : BackgroundService
 {
     private readonly Dictionary<string, Guid?> continuations = new(StringComparer.Ordinal);
     private static readonly TimeSpan RetentionInterval = TimeSpan.FromHours(1);
@@ -66,7 +66,7 @@ public sealed class SubscriptionMaintenanceService(MessagingHost host, IOwnerSco
         // Deployment health survives one owner's failure, but never an entirely failed pass.
         var productive = succeeded > 0 || failed == 0;
         if (productive)
-            foreach (var heartbeat in heartbeats ?? [])
+            foreach (var heartbeat in heartbeats)
             {
                 try { await heartbeat.BeatAsync(ct); }
                 catch (Exception error) when (!ct.IsCancellationRequested)

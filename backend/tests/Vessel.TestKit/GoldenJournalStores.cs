@@ -25,12 +25,12 @@ internal sealed record GoldenJournalScreens(ActivityService Activity, OverviewSu
         var clock = new GoldenClock();
         var venues = GoldenJournal.Venues();
         var owner = new CoreOwner(GoldenJournal.Owner);
-        var activity = new ActivityService(activityStore, workspaceStore, clock, venues, marks: new MarketContextCache(clock), pages: pages);
+        var activity = TestCollaborators.Activity(activityStore, workspaceStore, clock, venues, marks: new MarketContextCache(clock), pages: pages);
         var workspace = new WorkspaceService(workspaceStore, owner, venues, unitOfWork);
         return new(activity, new OverviewSummaryService(workspaceStore, workspace, activity, sizingStore, clock),
-            new ReviewService(reviewStore, clock, venues, new ActivityReviewPositions(activity, sizingStore)),
-            new SizingService(sizingStore, owner, clock, unitOfWork, activity, venues),
-            new OpenRiskService(riskStore, workspaceStore, workspace, venues, owner, clock, unitOfWork));
+            TestCollaborators.Review(reviewStore, clock, venues, new ActivityReviewPositions(activity, sizingStore)),
+            TestCollaborators.Sizing(sizingStore, owner, clock, unitOfWork, activity, venues),
+            new OpenRiskService(riskStore, workspaceStore, workspace, venues, owner, clock, unitOfWork, new Vessel.Application.Monitoring.MonitorOptions()));
     }
 
     /// <summary>The screens over in-memory stores that read the dataset by the same rules as the database stores.</summary>

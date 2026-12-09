@@ -151,9 +151,9 @@ public sealed class MonitorDiscrepancyRound5IntegrationTests : MonitorDiscrepanc
     {
         var evaluator = new MonitorDiscrepancyService(scope.Store, scope.Work, new CoreOwner(f.Account.OwnerId), scope.Events, options, f.Clock);
         var monitor = MonitorTestPaths.Store(scope.Db, scope.Work);
-        return (evaluator, monitor, new MonitorCoordinator(monitor, new WorkspaceStore(scope.Db, scope.Work), new NoImporter(),
+        return (evaluator, monitor, new MonitorCoordinator(monitor, new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new NoImporter(),
             TestVenues.With(new FixedReader(f), new FixedOrders(f)), new NoCredentials(), scope.Work, scope.Events, new NoCommands(),
-            new CoreOwner(f.Account.OwnerId), options, f.Clock, evaluator));
+            new CoreOwner(f.Account.OwnerId), options, f.Clock, evaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions()));
     }
 
     private sealed class FixedReader(DiscrepancyFixture f) : IPerpetualVenueReader

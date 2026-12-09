@@ -49,7 +49,7 @@ public sealed class ActivityLeverageTests
         var facts = new ActivityFacts([account], fills, snapshots, new Dictionary<Guid, Guid>()) { LeverageObservations = observed ?? [] };
         var workspace = new MemoryWorkspaceStore(Owner);
         workspace.Accounts.Add(account);
-        return new ActivityService(new Store(facts), workspace, new Clock(Now)).PageAsync(new(PageSize: "100"), default);
+        return TestCollaborators.Activity(new Store(facts), workspace, new Clock(Now)).PageAsync(new(PageSize: "100"), default);
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class ActivityLeverageTests
         var account = new Account(AccountId, Owner, "manual", "Fixture", TradingMode.Real);
         var workspace = new MemoryWorkspaceStore(Owner);
         workspace.Accounts.Add(account);
-        var service = new ActivityService(new Store(new ActivityFacts([account], fills, [], new Dictionary<Guid, Guid>()) { LeverageObservations = observed }),
+        var service = TestCollaborators.Activity(new Store(new ActivityFacts([account], fills, [], new Dictionary<Guid, Guid>()) { LeverageObservations = observed }),
             workspace, new Clock(Now));
         var ops = new List<ActivityOperationSummaryDto>();
         for (var page = 1; page <= 20; page++)

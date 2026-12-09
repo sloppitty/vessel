@@ -29,13 +29,13 @@ public sealed class JournalSearchPostgresTests
 
     /// <summary>A unit of work that projects, as every host composes it.</summary>
     private static UnitOfWork Projected(VesselDbContext db, params IUnitOfWorkParticipant[] after) =>
-        new(db, [new PlaySearchProjector(db), .. after]);
+        new(db, [new PlaySearchProjector(db, TimeProvider.System), .. after], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
 
     private static PlayService Service(VesselDbContext db, UnitOfWork unit) =>
-        new(new PlayStore(db, unit), new MemoryObjectStore(), TimeProvider.System, unit);
+        new(new PlayStore(db, unit, TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, unit, TestCollaborators.NoPaper);
 
     private static async Task<int> RebuildAsync(VesselDbContext db, bool apply = true, bool all = false) =>
-        (await new PlaySearchRebuild(db, Projected(db)).RunAsync(apply, all, 2, default)).Projected;
+        (await new PlaySearchRebuild(db, Projected(db), TimeProvider.System).RunAsync(apply, all, 2, default)).Projected;
 
     private static async Task<JsonElement> Search(HttpClient client, string q, string mode = "real")
     {
@@ -280,15 +280,15 @@ public sealed class JournalSearchPostgresTests
         await SeedVenuePlayAsync(database, owner, "filled", ("f-entry", "o-entry", "buy", ExecutionFacts.Open, 100, 0, T.AddMinutes(2)),
             ("f-exit", "o-exit", "sell", ExecutionFacts.Close, 110, 10, T.AddMinutes(32)));
         await using var db = database.Context(owner);
-        var unit = new UnitOfWork(db, [new PlaySearchProjector(db, clock)]);
+        var unit = new UnitOfWork(db, [new PlaySearchProjector(db, clock)], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         Assert.Equal(1, (await new PlaySearchRebuild(db, unit, clock).RunAsync(true, false, 10, default)).Projected);
         async Task<(PlayOutcomeSummaryDto Outcome, Vessel.Application.Review.ReviewDto Review)> Read()
         {
             await using var read = database.Context(owner);
             var none = TestUnitOfWork.For(read);
-            var list = await new PlayService(new PlayStore(read, none, clock), new MemoryObjectStore(), clock, none)
+            var list = await new PlayService(new PlayStore(read, none, clock), new MemoryObjectStore(), clock, none, TestCollaborators.NoPaper)
                 .ListAsync("closed", null, null, null, null, TradingMode.Real, default);
-            var review = await new Vessel.Application.Review.ReviewService(new ReviewStore(read, new SizingStore(read, none)), clock)
+            var review = await TestCollaborators.Review(new ReviewStore(read, new SizingStore(read, none)), clock)
                 .GetAsync(new(Period: "all"), default);
             return (Assert.Single(list.Plays).Outcome!, review);
         }
@@ -338,7 +338,7 @@ public sealed class JournalSearchPostgresTests
         var gate = new Gate("FROM play_notes");
         await using var rebuildDb = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
             .AddInterceptors(gate).Options, new CoreOwner(owner));
-        var rebuild = Task.Run(() => new PlaySearchRebuild(rebuildDb, Projected(rebuildDb)).RunAsync(true, false, 10, default));
+        var rebuild = Task.Run(() => new PlaySearchRebuild(rebuildDb, Projected(rebuildDb), TimeProvider.System).RunAsync(true, false, 10, default));
         await gate.Reached.Task;
         await using var deleteDb = database.Context(owner);
         await deleteDb.Database.OpenConnectionAsync();

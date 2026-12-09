@@ -101,7 +101,7 @@ public sealed class PlayOutcomeNotionalPrecisionTests
     public async Task Sizing_leaves_an_unrepresentable_entry_notional_out_of_the_record()
     {
         Closed(Tiny, 1.5m * Tiny, Unit);
-        var service = new SizingService(sizing, new CoreOwner(review.Owner), TimeProvider.System, TestUnitOfWork.None);
+        var service = TestCollaborators.Sizing(sizing, new CoreOwner(review.Owner), TimeProvider.System, TestUnitOfWork.None);
 
         var excluded = await service.GetAsync(TradingMode.Real, default);
         Assert.Equal(0, excluded.Record.ClosedPlays);

@@ -14,9 +14,9 @@ using Vessel.Domain.Common;
 namespace Vessel.Persistence;
 
 public sealed class MonitorStore(VesselDbContext db, UnitOfWork unitOfWork, IServerStateStore server,
-    IJournalOwnerDirectory owners, MonitorOptions? options = null) : IMonitorStore
+    IJournalOwnerDirectory owners, MonitorOptions options) : IMonitorStore
 {
-    private readonly MonitorOptions settings = options ?? new();
+    private readonly MonitorOptions settings = options;
     private IQueryable<MonitorAccount> Rows => db.Set<MonitorAccount>();
     private IQueryable<MonitorExitWatch> Exits => db.Set<MonitorExitWatch>();
 

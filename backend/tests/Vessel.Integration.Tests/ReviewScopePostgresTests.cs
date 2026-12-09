@@ -150,7 +150,7 @@ public sealed class ReviewScopePostgresTests
             new(Period: "all", Portfolio: "unassigned", AccountId: s.Main.Id), new(Period: "all", Week: ReviewService.CurrentWeek),
         };
         var stores = new ISizingStore[] { sizing, new InMemoryScope(sizing), new Unscoped(sizing) };
-        var all = await new ReviewService(new ReviewStore(db, sizing), new ReviewClock(), TestVenues.With()).GetAsync(new(Period: "all"), default);
+        var all = await TestCollaborators.Review(new ReviewStore(db, sizing), new ReviewClock(), TestVenues.With()).GetAsync(new(Period: "all"), default);
         Assert.Equal(["BTC", "ETH", "SOLX", "btc"], all.Options.Instruments.Order(StringComparer.Ordinal).ToList());
         Assert.Equal((5, 6), (all.Plays.Count, all.Coverage.UnassignedFills));
         foreach (var query in queries)
@@ -158,7 +158,7 @@ public sealed class ReviewScopePostgresTests
             var results = new List<string>();
             foreach (var store in stores)
             {
-                var service = new ReviewService(new ReviewStore(db, store), new ReviewClock(), TestVenues.With());
+                var service = TestCollaborators.Review(new ReviewStore(db, store), new ReviewClock(), TestVenues.With());
                 var report = await service.GetAsync(query, default);
                 // The instrument filter still offers every closed Play's instrument, whatever the scope.
                 Assert.Equal(all.Options.Instruments, report.Options.Instruments);
@@ -185,7 +185,7 @@ public sealed class ReviewScopePostgresTests
         await using var database = await CoreDatabase.CreateAsync();
         var s = await SeedAsync(database);
         await using var db = database.Context(s.Owner);
-        var service = new ReviewService(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), new ReviewClock(), TestVenues.With());
+        var service = TestCollaborators.Review(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), new ReviewClock(), TestVenues.With());
         var enabled = new[] { s.Main.Id, s.Second.Id, s.Loose.Id };
         var cases = new (ReviewQuery Query, Guid[] Ids, string? Instrument, int Expected)[]
         {

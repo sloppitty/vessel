@@ -152,7 +152,7 @@ internal static class PlaySearchProjection
 /// Plays the unit's saves touched, from the database state of that same transaction, so the projection commits or rolls
 /// back with the change.
 /// </summary>
-public sealed class PlaySearchProjector(VesselDbContext db, TimeProvider? time = null) : IUnitOfWorkParticipant
+public sealed class PlaySearchProjector(VesselDbContext db, TimeProvider time) : IUnitOfWorkParticipant
 {
     public async Task BeforeCommitAsync(CancellationToken cancellationToken)
     {
@@ -162,7 +162,7 @@ public sealed class PlaySearchProjector(VesselDbContext db, TimeProvider? time =
         var touched = db.SearchCapture.Take();
         var ids = touched.Plays.ToHashSet();
         ids.UnionWith(await PlaySearchProjection.LinkedPlaysAsync(db, touched, cancellationToken));
-        await PlaySearchProjection.ProjectAsync(db, ids, (time ?? TimeProvider.System).GetUtcNow(), cancellationToken);
+        await PlaySearchProjection.ProjectAsync(db, ids, time.GetUtcNow(), cancellationToken);
     }
 
     public Task AfterCommitAsync(CancellationToken cancellationToken) => Task.CompletedTask;

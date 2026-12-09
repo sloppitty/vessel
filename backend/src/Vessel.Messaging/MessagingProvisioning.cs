@@ -73,7 +73,8 @@ public static class MessagingProvisioning
         return total;
     }
 
-    private static ServiceProvider RegistrationServices(IConfiguration configuration)
+    /// <summary>The provisioning and admin commands' container: the offline stores and event subscriptions only.</summary>
+    public static ServiceProvider RegistrationServices(IConfiguration configuration)
     {
         var services = new ServiceCollection();
         services.AddLogging();

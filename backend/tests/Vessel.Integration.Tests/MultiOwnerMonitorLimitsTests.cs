@@ -177,7 +177,7 @@ public sealed class MultiOwnerMonitorLimitsTests
         await using (var db = database.Context(owners[0]))
         {
             var work = TestUnitOfWork.For(db);
-            var service = new AccountCredentialService(new WorkspaceStore(db, work), new AccountCredentialStore(db, work), new CoreOwner(owners[0]),
+            var service = new AccountCredentialService(new WorkspaceStore(db, work, TimeProvider.System), new AccountCredentialStore(db, work), new CoreOwner(owners[0]),
                 SecurityFixture.Registry(verifier), vault, SecurityFixture.Clock, work, MonitorServerState.Reads(db, SecurityFixture.Clock));
             var error = await Assert.ThrowsAsync<ProblemException>(() => service.PutAsync(ids[0], new() { Token = SecurityFixture.Token }, default));
             Assert.Equal(429, error.StatusCode); Assert.Equal(90, error.RetryAfterSeconds);
@@ -189,11 +189,11 @@ public sealed class MultiOwnerMonitorLimitsTests
             var untouched = new SecurityVerifier();
             var reads = MonitorServerState.Reads(db, SecurityFixture.Clock);
             var registry = SecurityFixture.Registry(untouched, new SecurityDiscovery([]));
-            var service = new AccountCredentialService(new WorkspaceStore(db, work), new AccountCredentialStore(db, work), new CoreOwner(owners[1]),
+            var service = new AccountCredentialService(new WorkspaceStore(db, work, TimeProvider.System), new AccountCredentialStore(db, work), new CoreOwner(owners[1]),
                 registry, vault, SecurityFixture.Clock, work, reads);
             Assert.Equal(429, (await Assert.ThrowsAsync<ProblemException>(() => service.PutAsync(ids[1], new() { Token = SecurityFixture.Token }, default))).StatusCode);
             Assert.Null(untouched.ReceivedToken);
-            var discovery = new AccountDiscoveryService(new WorkspaceStore(db, work), new CoreOwner(owners[1]), registry, reads);
+            var discovery = new AccountDiscoveryService(new WorkspaceStore(db, work, TimeProvider.System), new CoreOwner(owners[1]), registry, reads);
             var error = await Assert.ThrowsAsync<ProblemException>(() => discovery.DiscoverAsync(SecurityFixture.Venue.Id, SecurityFixture.Address, default));
             Assert.Equal(429, error.StatusCode); Assert.Equal(90, error.RetryAfterSeconds);
             Assert.Equal(deadline, await MonitorServerState.For(db).VenueRetryAtAsync(SecurityFixture.Venue.Id, default));

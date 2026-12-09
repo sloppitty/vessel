@@ -44,8 +44,8 @@ public sealed class SizingActivityFallbackTests
         var facts = new ActivityFacts(accounts, fills, [], new Dictionary<Guid, Guid>());
         var workspace = new MemoryWorkspaceStore(owner);
         workspace.Accounts.AddRange(accounts);
-        var activity = new ActivityService(new Store(facts), workspace, TimeProvider.System);
-        return new SizingService(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None, activity);
+        var activity = TestCollaborators.Activity(new Store(facts), workspace, TimeProvider.System);
+        return TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None, activity);
     }
 
     [Fact]
@@ -236,13 +236,6 @@ public sealed class SizingActivityFallbackTests
         var result = await Service().GetAsync(TradingMode.Real, default);
         Assert.Equal(SizingService.SourceActivity, result.Record.Source);
         Assert.Equal(1, result.Record.Wins);
-    }
-
-    [Fact]
-    public async Task Without_activity_the_existing_play_record_is_unchanged()
-    {
-        var result = await new SizingService(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
-        Assert.Equal((SizingService.SourcePlays, 0), (result.Record.Source, result.Record.ClosedPlays));
     }
 
     private ClosedPlayFacts ClosedPlay(bool win, bool retrospective = false)

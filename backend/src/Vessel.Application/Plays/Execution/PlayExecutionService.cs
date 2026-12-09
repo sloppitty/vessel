@@ -21,14 +21,13 @@ namespace Vessel.Application.Plays.Execution;
 /// Unambiguous orders link automatically; ambiguous ones become suggestions for the owner. Read-only at the venue.
 /// </summary>
 public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore store,
-    IVenueRegistry venues, TimeProvider time, IUnitOfWork unitOfWork, IAccountCredentialReader? credentials = null,
-    PlayExecutionOptions? executionOptions = null, Activity.ActivityService? activity = null, IDiaryStore? diary = null) : IMonitorImporter
+    IVenueRegistry venues, TimeProvider time, IUnitOfWork unitOfWork, IAccountCredentialReader credentials,
+    PlayExecutionOptions executionOptions, Activity.ActivityService activity, IDiaryStore diary) : IMonitorImporter
 {
     private const int MaxUnlinkedOrders = 20;
     /// <summary>Earlier orders checked for compatibility, newest first, bounding the fills read for them.</summary>
     private const int MaxEarlierScan = 200;
     private static readonly OrderLinkRole[] OfferedRoles = [OrderLinkRole.Entry, OrderLinkRole.Stop, OrderLinkRole.Target, OrderLinkRole.Exit];
-    private static readonly PlayExecutionOptions DefaultOptions = new();
     private const string Notice = "Orders and fills come from the venue and link to this play by order ID. " +
         "Price touches are never treated as fills. Quantities are base units from linked fills; closed PnL and fees are as the venue reports them.";
 
@@ -71,7 +70,7 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
         var mineOrders = mine.Select(l => l.ImportedOrderId).ToHashSet();
         // This Play's linked and suggested orders (on any contract), plus its contract's orders placed since a bounded lookback
         // before it was created: the earlier ones are only offered to the owner (Phase 2, item 4), never matched.
-        var earliest = play.CreatedAtUtc - (executionOptions ?? DefaultOptions).EarlierOrderLookback;
+        var earliest = play.CreatedAtUtc - executionOptions.EarlierOrderLookback;
         var loaded = await store.OrdersAsync(play.AccountId, mineOrders, play.ContractId is null
             ? new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal)
             : new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal) { [play.ContractId] = earliest }, ct);
@@ -183,7 +182,7 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
     /// </summary>
     private async Task<PlayFundingDto?> FundingAsync(Play play, PlayPlanDocument plan, Settlement settlement, Account? account, CancellationToken ct)
     {
-        if (activity is null || !PlayFunding.Applies(play, plan, settlement.All)) return null;
+        if (!PlayFunding.Applies(play, plan, settlement.All)) return null;
         if (venues.Funding(play.VenueId) is null) return PlayFunding.NotRead;
         if (account is not { IsEnabled: true }) return PlayFunding.Disabled;
         // Phase 2, item 11: a Play with a part of an allocated fill shared that position, whatever Activity's links say. A
@@ -621,7 +620,7 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
         }).ToList();
         var play = await plays.FindAsync(playId, ct) ?? throw new ProblemException(404, "Play not found.");
         play.RequireReal("Paper Plays use explicit simulated executions, not actual fills.");
-        var requests = diary ?? throw new InvalidOperationException("Allocation requests need the diary request store.");
+        var requests = diary;
         await unitOfWork.ExecuteAsync(() => requests.WithRequestLockAsync(request.RequestId, async () =>
         {
             var hash = Hash(new { playId, request });
@@ -1021,7 +1020,7 @@ public sealed class PlayExecutionService(IPlayStore plays, IPlayExecutionStore s
     /// <summary>The status path checks credential metadata only, without the account lock or decryption.</summary>
     private async Task<string?> CredentialReasonAsync(Account account, CancellationToken ct) =>
         venues.Descriptor(account.VenueId)?.Capabilities.ReadOnlyCredential == true &&
-        (credentials is null || !await credentials.IsUsableAsync(account, ct))
+        !await credentials.IsUsableAsync(account, ct)
             ? "Add or renew a read-only token to track orders." : null;
 
     /// <summary>The basis shared by every fill, "mixed" if they differ, or gross when there are none.</summary>

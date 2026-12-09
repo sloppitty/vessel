@@ -49,7 +49,7 @@ public sealed class ActivityUnrealizedTests
         var workspace = new MemoryWorkspaceStore(Owner);
         workspace.Accounts.Add(account);
         var clock = new Clock(Now);
-        return (await new ActivityService(new Store(facts), workspace, clock, new Registry(reader), marks: new MarketContextCache(clock))
+        return (await TestCollaborators.Activity(new Store(facts), workspace, clock, new Registry(reader), marks: new MarketContextCache(clock))
             .PageAsync(new(PageSize: "100"), default)).Operations;
     }
 
@@ -218,7 +218,7 @@ public sealed class ActivityUnrealizedTests
         workspace.Accounts.Add(paper.Account);
         workspace.Portfolios.Add(paper.Portfolio);
         var clock = new Clock(Now);
-        var row = Assert.Single((await new ActivityService(new Store(activity), workspace, clock,
+        var row = Assert.Single((await TestCollaborators.Activity(new Store(activity), workspace, clock,
                 new Registry(new Reader("hyperliquid", Mark("BTC", "130"))), marks: new MarketContextCache(clock))
             .PageAsync(new(PageSize: "100", TradingMode: "paper"), default)).Operations);
         Assert.Equal(("open", "200"), (row.Status, row.UnrealizedPnlUsd));

@@ -37,9 +37,9 @@ public sealed class ExecutionQuantityPrecisionIntegrationTests : ExecutionQuanti
             var reviewStore = new ReviewStore(db, store);
             var coverage = await reviewStore.ReadAsync(new("all"), ReviewClock.Now, default);
             Assert.Contains(f.Play.Id, coverage.IncompleteOrderPlayIds!);
-            var review = new ReviewService(reviewStore, new ReviewClock());
+            var review = TestCollaborators.Review(reviewStore, new ReviewClock());
             var report = await review.GetAsync(new("all"), default);
-            var record = await new SizingService(store, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.For(db)).GetAsync(TradingMode.Real, default);
+            var record = await TestCollaborators.Sizing(store, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.For(db)).GetAsync(TradingMode.Real, default);
             var exclusions = await review.ExclusionsAsync(new("all"), default);
 
             Assert.Equal((0, 1), (report.Metrics.Count, report.Coverage.IncompleteExecutions));
@@ -76,10 +76,10 @@ public sealed class ExecutionQuantityPrecisionIntegrationTests : ExecutionQuanti
             var facts = Assert.Single(await store.ClosedPlaysAsync(TradingMode.Real, default));
             Assert.Empty(facts.IncompleteOrders!);
             Assert.False(ExecutionIntegrity.Settled(facts));
-            var review = new ReviewService(new ReviewStore(db, store), new ReviewClock());
+            var review = TestCollaborators.Review(new ReviewStore(db, store), new ReviewClock());
             var report = await review.GetAsync(new("all"), default);
             var exclusions = await review.ExclusionsAsync(new("all"), default);
-            var record = await new SizingService(store, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.For(db)).GetAsync(TradingMode.Real, default);
+            var record = await TestCollaborators.Sizing(store, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.For(db)).GetAsync(TradingMode.Real, default);
 
             Assert.Equal((0, 1), (report.Metrics.Count, report.Coverage.IncompleteExecutions));
             Assert.Equal(0, record.Record.ClosedPlays);

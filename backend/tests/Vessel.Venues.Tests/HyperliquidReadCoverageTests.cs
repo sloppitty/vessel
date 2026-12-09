@@ -120,7 +120,7 @@ public sealed partial class HyperliquidOrderTests
     {
         using var handler = new Handler(Meta, history, book);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") };
-        return await new HyperliquidPerpetualReader(client, TimeProvider.System).ReadOrdersAsync(Address, default);
+        return await TestCollaborators.Hyperliquid(client, TimeProvider.System).ReadOrdersAsync(Address, default);
     }
 
     [Theory]

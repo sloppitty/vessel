@@ -40,7 +40,7 @@ public sealed class PaperEnginePostgresTests
         Assert.Equal(PlayStatus.Closed, (await db.Plays.FindAsync(a))!.Status);
         Assert.Equal("ready", (await db.PaperSimulations.FindAsync(sibling))!.State);
         var unit = TestUnitOfWork.For(db);
-        var workspace = new WorkspaceService(new WorkspaceStore(db, unit), new CoreOwner(f.Owner), TestVenues.With(), unit);
+        var workspace = new WorkspaceService(new WorkspaceStore(db, unit, TimeProvider.System), new CoreOwner(f.Owner), TestVenues.With(), unit);
         Assert.Equal("4071.942446043164", Assert.Single(await workspace.AccountsAsync(TradingMode.Paper, default)).BalanceUsd);
         Assert.Equal("4071.942446043164", Assert.Single(await workspace.PortfoliosAsync(TradingMode.Paper, default)).BalanceUsd);
         Assert.Equal("4071.942446043164", (await workspace.OverviewAsync(TradingMode.Paper, default)).Totals.TotalBalanceUsd);
@@ -167,7 +167,7 @@ public sealed class PaperEnginePostgresTests
         await using var db = f.Db.Context(f.Owner);
         var unit = TestUnitOfWork.For(db);
         Assert.Equal(expected, (await new PaperStore(db, unit).TimelineCapitalAsync(f.AccountId, [], default)).CashUsd.ToString());
-        var workspace = new WorkspaceService(new WorkspaceStore(db, unit), new CoreOwner(f.Owner), TestVenues.With(), unit);
+        var workspace = new WorkspaceService(new WorkspaceStore(db, unit, TimeProvider.System), new CoreOwner(f.Owner), TestVenues.With(), unit);
         Assert.Equal(expected, Assert.Single(await workspace.AccountsAsync(TradingMode.Paper, default)).BalanceUsd);
         Assert.Equal(expected, Assert.Single(await workspace.PortfoliosAsync(TradingMode.Paper, default)).BalanceUsd);
         Assert.Equal(expected, (await workspace.OverviewAsync(TradingMode.Paper, default)).Totals.TotalBalanceUsd);

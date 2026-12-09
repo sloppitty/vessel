@@ -115,7 +115,7 @@ public sealed class PlayPostgresTests
         }
         await using (var db = database.Context(owner))
         {
-            var store = new Vessel.Persistence.PlayStore(db, TestUnitOfWork.For(db));
+            var store = new Vessel.Persistence.PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System);
             Assert.Equal(["k/a.png"], await TestUnitOfWork.For(db).ExecuteAsync(async () => await store.DeleteAsync((await store.FindAsync(play.Id, default))!, default), default));
         }
         await using (var db = database.Context(owner))

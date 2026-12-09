@@ -342,7 +342,7 @@ public sealed class PaperWorkerPostgresTests
             { SearchPath = "paper_deliberately_unmigrated" }.ConnectionString);
         using var broken = new PaperScheduler(f.Services.GetRequiredService<IOwnerScopeFactory>(), f.Directory, data,
             f.Services.GetRequiredService<IServerStateStore>(), new() { HeartbeatFile = missing }, f.Clock,
-            NullLogger<PaperScheduler>.Instance);
+            NullLogger<PaperScheduler>.Instance, new Vessel.Worker.WorkerProgress(TimeProvider.System));
         await broken.StartAsync(default);
         try
         {
@@ -482,6 +482,8 @@ public sealed class PaperWorkerPostgresTests
             services.AddScoped<IVenueRegistry>(_ => TestVenues.With(reader));
             services.AddVesselPersistence(config);
             services.AddPaperTrading();
+            // The monitor store (venue capacity reads) takes the default monitor settings, as a host binds them.
+            services.AddSingleton(new Vessel.Application.Monitoring.MonitorOptions());
             if (failFirstOwnerCapital)
                 services.AddScoped<IPaperStore>(scope =>
                 {

@@ -132,9 +132,9 @@ public sealed class PaperReportingPostgresTests
         var unit = TestUnitOfWork.For(db);
         var store = new SizingStore(db, unit);
         var clock = new PaperReportingTestsSupport.Clock();
-        var review = new ReviewService(new ReviewStore(db, store), clock);
-        var sizing = new SizingService(store, new CoreOwner(owner), clock, unit,
-            new ActivityService(new ActivityStore(db), new WorkspaceStore(db, unit), clock));
+        var review = TestCollaborators.Review(new ReviewStore(db, store), clock);
+        var sizing = TestCollaborators.Sizing(store, new CoreOwner(owner), clock, unit,
+            TestCollaborators.Activity(new ActivityStore(db), new WorkspaceStore(db, unit, TimeProvider.System), clock));
         Assert.Empty((await review.GetAsync(new(Period: "all", TradingMode: "paper"), default)).Plays);
         Assert.Contains(Assert.Single((await review.ExclusionsAsync(new(Period: "all", TradingMode: "paper"), default)).Items)
             .Reasons, r => r.Contains("suspended", StringComparison.OrdinalIgnoreCase));
@@ -178,13 +178,13 @@ public sealed class PaperReportingPostgresTests
             return true;
         }, default);
 
-        var workspaceStore = new WorkspaceStore(db, unit);
+        var workspaceStore = new WorkspaceStore(db, unit, TimeProvider.System);
         var workspace = new WorkspaceService(workspaceStore, new CoreOwner(owner), TestVenues.With(), unit);
         var clock = new PaperReportingTestsSupport.Clock();
-        var activity = new ActivityService(new ActivityStore(db), workspaceStore, clock);
+        var activity = TestCollaborators.Activity(new ActivityStore(db), workspaceStore, clock);
         var sizingStore = new SizingStore(db, unit);
-        var sizing = new SizingService(sizingStore, new CoreOwner(owner), clock, unit, activity);
-        var review = new ReviewService(new ReviewStore(db, sizingStore), clock);
+        var sizing = TestCollaborators.Sizing(sizingStore, new CoreOwner(owner), clock, unit, activity);
+        var review = TestCollaborators.Review(new ReviewStore(db, sizingStore), clock);
         var overview = new OverviewSummaryService(workspaceStore, workspace, activity, sizingStore, clock);
 
         var realActivity = await activity.PageAsync(new(), default);

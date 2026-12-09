@@ -34,8 +34,8 @@ public sealed class EarlierOrderCandidateTests
     };
 
     private static PlayExecutionService Service(VesselDbContext db, PlayExecutionOptions? options = null) =>
-        new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System,
-            TestUnitOfWork.For(db), executionOptions: options);
+        new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(), TimeProvider.System,
+            TestUnitOfWork.For(db), executionOptions: options ?? new PlayExecutionOptions(), credentials: TestCollaborators.NoCredentials, activity: TestCollaborators.NoActivity(TimeProvider.System), diary: TestCollaborators.NoDiary);
 
     /// <summary>A Play created at noon and planned a minute later, with orders on its entry level placed around it.</summary>
     private static async Task<(CoreDatabase Database, Guid Owner, Account Account, Guid Play)> Seed()

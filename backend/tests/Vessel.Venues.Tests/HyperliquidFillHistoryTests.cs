@@ -24,7 +24,7 @@ public sealed partial class HyperliquidAdapterTests
         var responses = new[] { Meta, $"[{spot},{Fill}]" };
         using var handler = new FixtureHandler((index, _) => Task.FromResult(Json(responses[index])));
         using var client = Client(handler);
-        IVenueFillHistoryReader reader = new HyperliquidPerpetualReader(client, new TestClock());
+        IVenueFillHistoryReader reader = TestCollaborators.Hyperliquid(client, new TestClock());
         Assert.Equal((2000, 10_000), (reader.PageLimit, reader.Reach));
         var from = DateTimeOffset.FromUnixTimeMilliseconds(at - 1000);
         var to = DateTimeOffset.FromUnixTimeMilliseconds(at);
@@ -48,7 +48,7 @@ public sealed partial class HyperliquidAdapterTests
         var responses = new[] { Meta, $"[{Fill}]" };
         using var handler = new FixtureHandler((index, _) => Task.FromResult(Json(responses[index])));
         using var client = Client(handler);
-        IVenueFillHistoryReader reader = new HyperliquidPerpetualReader(client, new TestClock());
+        IVenueFillHistoryReader reader = TestCollaborators.Hyperliquid(client, new TestClock());
         // The fill sits one millisecond after this window's end.
         var outside = await Assert.ThrowsAsync<VenueReadException>(() => reader.ReadFillPageAsync(FillHistoryAccount(),
             DateTimeOffset.FromUnixTimeMilliseconds(at - 10), DateTimeOffset.FromUnixTimeMilliseconds(at - 1), default));
@@ -57,7 +57,7 @@ public sealed partial class HyperliquidAdapterTests
         var anonymous = Mutate(Fill, node => { node["coin"] = "@107"; node.AsObject().Remove("tid"); });
         using (var unnamed = new FixtureHandler((index, _) => Task.FromResult(Json(new[] { Meta, $"[{anonymous}]" }[index]))))
         using (var unnamedClient = Client(unnamed))
-            await Assert.ThrowsAsync<VenueReadException>(() => new HyperliquidPerpetualReader(unnamedClient, new TestClock()).ReadFillPageAsync(
+            await Assert.ThrowsAsync<VenueReadException>(() => TestCollaborators.Hyperliquid(unnamedClient, new TestClock()).ReadFillPageAsync(
                 FillHistoryAccount(), DateTimeOffset.FromUnixTimeMilliseconds(at - 10), DateTimeOffset.FromUnixTimeMilliseconds(at), default));
         foreach (var (from, to) in new[] { (DateTimeOffset.FromUnixTimeMilliseconds(at).AddTicks(1), DateTimeOffset.FromUnixTimeMilliseconds(at + 1)),
                      (DateTimeOffset.FromUnixTimeMilliseconds(at), DateTimeOffset.FromUnixTimeMilliseconds(at - 1)),

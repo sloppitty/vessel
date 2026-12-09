@@ -8,7 +8,7 @@ using Vessel.Domain.Common;
 
 namespace Vessel.Persistence;
 
-public sealed class PlayStore(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider? time = null) : IPlayStore
+public sealed class PlayStore(VesselDbContext db, UnitOfWork unitOfWork, TimeProvider time) : IPlayStore
 {
     public Task<bool> ScopeExistsAsync(ListScope scope, TradingMode tradingMode, CancellationToken ct) => scope.Kind switch
     {
@@ -43,7 +43,7 @@ public sealed class PlayStore(VesselDbContext db, UnitOfWork unitOfWork, TimePro
         var ids = rows.Select(r => r.Id).ToList();
         var outcomes = await db.PlaySearch.Where(s => ids.Contains(s.PlayId) && s.Version == JournalSearch.Version).AsNoTracking()
             .ToDictionaryAsync(s => s.PlayId, s => new PlayOutcomeFacts(s.State, s.ExitAtUtc, s.ResultUsd, s.EstimatedR, s.RReason, s.RecheckAtUtc), ct);
-        var now = (time ?? TimeProvider.System).GetUtcNow();
+        var now = time.GetUtcNow();
         var expired = outcomes.Where(o => o.Value.RecheckAtUtc <= now).Select(o => o.Key).ToList();
         if (expired.Count > 0)
             foreach (var (id, live) in await Search.PlaySearchProjection.LiveOutcomesAsync(db, expired, now, ct)) outcomes[id] = live;
@@ -226,7 +226,7 @@ public sealed class PlayStore(VesselDbContext db, UnitOfWork unitOfWork, TimePro
             // Reuse the management key before either account row to avoid destination FK key-share deadlocks.
             var key = "vessel-management:" + db.CurrentOwnerId;
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
-            await new WorkspaceStore(db, unitOfWork).WithAccountLockAsync(destination, _ => Task.FromResult(true), ct);
+            await new WorkspaceStore(db, unitOfWork, time).WithAccountLockAsync(destination, _ => Task.FromResult(true), ct);
         }
         // Lock order is account row -> Play row everywhere.
         await new ExecutionStore(db, unitOfWork).WithAccountLockAsync(accountId, () => Task.FromResult(true), ct);

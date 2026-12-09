@@ -127,7 +127,7 @@ public sealed class OmissionMarkerPostgresTests
         var before = await Revision();
         await work.ExecuteAsync(async () =>
         {
-            await new WorkspaceStore(db, work).SaveRefreshAsync(account, Read(At, new VenueOmission("t9", ExecutionOmission.Fee, "fee-bearing or unverified fee",
+            await new WorkspaceStore(db, work, TimeProvider.System).SaveRefreshAsync(account, Read(At, new VenueOmission("t9", ExecutionOmission.Fee, "fee-bearing or unverified fee",
                 "BTC", null, "o9", At.AddMinutes(-5))), default);
             return true;
         }, default);

@@ -30,6 +30,16 @@ public static class PlaySearchCommand
         return await RunAsync(args, configuration, output, ct);
     }
 
+    /// <summary>The command's container: the offline stores only, per assigned owner.</summary>
+    public static ServiceProvider Services(IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
+        services.AddVesselOfflinePersistence(configuration);
+        return services.BuildServiceProvider();
+    }
+
     public static async Task<int> RunAsync(string[] args, IConfiguration configuration, TextWriter output, CancellationToken ct = default)
     {
         if (!Options(args, out var apply, out var all, out var batch))
@@ -44,11 +54,7 @@ public static class PlaySearchCommand
         }
         try
         {
-            var services = new ServiceCollection();
-            services.AddLogging();
-            services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
-            services.AddVesselOfflinePersistence(configuration);
-            await using var provider = services.BuildServiceProvider();
+            await using var provider = Services(configuration);
             var inventory = provider.GetRequiredService<IJournalOwnerInventory>();
             var scopes = provider.GetRequiredService<IOwnerScopeFactory>();
             int owners = 0, plays = 0, pending = 0, projected = 0;

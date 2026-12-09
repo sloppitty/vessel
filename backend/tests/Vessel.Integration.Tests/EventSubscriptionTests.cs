@@ -559,7 +559,7 @@ public sealed partial class EventSubscriptionTests
             var work = scope.ServiceProvider.GetRequiredService<UnitOfWork>();
             await work.ExecuteAsync(async () =>
             {
-                await new WorkspaceStore(db, work).DeleteAccountAsync(await db.Accounts.SingleAsync(a => a.Id == account.Id), default);
+                await new WorkspaceStore(db, work, TimeProvider.System).DeleteAccountAsync(await db.Accounts.SingleAsync(a => a.Id == account.Id), default);
                 return true;
             }, default);
         }

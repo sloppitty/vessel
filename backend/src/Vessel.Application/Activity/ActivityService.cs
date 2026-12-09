@@ -14,8 +14,8 @@ using Vessel.Domain.Numerics;
 
 namespace Vessel.Application.Activity;
 
-public sealed class ActivityService(IActivityStore store, IWorkspaceStore workspace, TimeProvider time, IVenueRegistry? venues = null,
-    IActivitySummaryReader? summaries = null, MarketContextCache? marks = null, IActivityPageReader? pages = null)
+public sealed class ActivityService(IActivityStore store, IWorkspaceStore workspace, TimeProvider time, IVenueRegistry venues,
+    IActivitySummaryReader summaries, MarketContextCache marks, IActivityPageReader pages)
 {
     /// <summary>Retrospective preview limit; whole-order attribution beyond it is refused.</summary>
     public const int MaxFillsPerOperation = 200;
@@ -51,7 +51,7 @@ public sealed class ActivityService(IActivityStore store, IWorkspaceStore worksp
         var members = accounts.Where(a => scope.Includes(a.Id, a.PortfolioId, a.IsEnabled) && (query.AccountId is null || a.Id == query.AccountId))
             .Select(a => a.Id).ToHashSet();
         // Issue #108: real Activity pages, filters and counts come from the per-account read model in SQL when it is enabled.
-        if (pages is not null && mode == TradingMode.Real && members.Count > 0 &&
+        if (mode == TradingMode.Real && members.Count > 0 &&
             await pages.PageAsync(members, filter, page, pageSize, ct) is { } projected)
         {
             var shown = await OperationUnrealized.ApplyAsync(projected.Rows, projected.Observed, venues, marks, ct);
@@ -188,8 +188,7 @@ public sealed class ActivityService(IActivityStore store, IWorkspaceStore worksp
         tradingMode = TradingModes.Validate(tradingMode);
         if (accountId == Guid.Empty) throw new ProblemException(400, "Choose a valid account.");
         if (accountIds is { Count: 0 }) return new([], [], new([], [], [], new Dictionary<Guid, Guid>()));
-        if (summaries is not null) return await summaries.ReadAsync(accountId, tradingMode, ct, accountIds);
-        return Aggregate(await store.ReadAsync(accountId, tradingMode, ct, accountIds), tradingMode, accountId, accountIds, venues);
+        return await summaries.ReadAsync(accountId, tradingMode, ct, accountIds);
     }
 
     public static ActivitySummaries Aggregate(ActivityFacts facts, TradingMode tradingMode, Guid? accountId = null,

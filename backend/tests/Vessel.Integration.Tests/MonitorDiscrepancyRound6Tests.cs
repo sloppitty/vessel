@@ -123,9 +123,9 @@ public sealed class MonitorDiscrepancyRound6Tests : MonitorDiscrepancyRound6Test
     private static (MonitorStore, MonitorCoordinator) Create(DiscrepancyDatabaseScope scope, DiscrepancyFixture f, Reader reader)
     {
         var monitor = MonitorTestPaths.Store(scope.Db, scope.Work);
-        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work), new NoImporter(),
+        return (monitor, new(monitor, new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new NoImporter(),
             TestVenues.With(reader, new Orders(f)), new NoCredentials(), scope.Work, scope.Events, new NoCommands(),
-            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service));
+            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions()));
     }
     private sealed class Reader(DiscrepancyFixture f) : IPerpetualVenueReader
     {

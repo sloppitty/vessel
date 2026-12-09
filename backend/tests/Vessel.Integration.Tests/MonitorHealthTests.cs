@@ -16,7 +16,7 @@ public sealed class MonitorHealthTests
         var state = new FailingState();
         using var scheduler = new MonitorScheduler(new NoScopes(), new MutableOwnerDirectory(), TimeProvider.System,
             new() { HeartbeatFile = file }, new(), NullLogger<MonitorScheduler>.Instance, new Candidates(recordFailure), state,
-            new() { Deployment = "monitor", Modules = ["monitor"] });
+            new() { Deployment = "monitor", Modules = ["monitor"] }, new Vessel.Worker.WorkerProgress(TimeProvider.System));
         try
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => scheduler.TickAsync(default));
@@ -36,7 +36,7 @@ public sealed class MonitorHealthTests
         var pages = new EndlessCandidates(owner);
         using var scheduler = new MonitorScheduler(new NoScopes(), directory, TimeProvider.System,
             new() { HeartbeatFile = file }, new(), NullLogger<MonitorScheduler>.Instance, pages, new RecordingState(),
-            new() { Deployment = "monitor", Modules = ["monitor"] });
+            new() { Deployment = "monitor", Modules = ["monitor"] }, new Vessel.Worker.WorkerProgress(TimeProvider.System));
         try
         {
             await scheduler.TickAsync(default);

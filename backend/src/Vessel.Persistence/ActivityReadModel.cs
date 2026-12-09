@@ -50,7 +50,7 @@ public sealed record ActivityVerifyResult(int Accounts, int Operations, int Stal
 /// rebuilds the parts that are not current, then pages, filters and counts in SQL; a monitor check that only moves an
 /// observation time therefore rewrites nothing.
 /// </summary>
-public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry? venues = null)
+public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry venues)
     : IActivityPageReader
 {
     // A read that keeps finding history changed under it falls back to the in-memory aggregate rather than wait.
