@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Vessel.Api;
 using Vessel.Application.Activity;
@@ -41,7 +42,7 @@ public sealed partial class ActivityReadModelPostgresTests
             Memory = TestCollaborators.Activity(new ActivityStore(memory), new WorkspaceStore(memory, TestUnitOfWork.For(memory), TimeProvider.System), clock, venues,
                 marks: new MarketContextCache(clock));
             var model = Context();
-            Model = new ActivityReadModel(model, new ActivityStore(model), state ?? new ActivityReadModelState(), venues);
+            Model = new ActivityReadModel(model, new ActivityStore(model), state ?? new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance);
             var projected = Context();
             Projected = TestCollaborators.Activity(new ActivityStore(projected), new WorkspaceStore(projected, TestUnitOfWork.For(projected), TimeProvider.System), clock,
                 venues, marks: new MarketContextCache(clock), pages: Model);
@@ -102,7 +103,7 @@ public sealed partial class ActivityReadModelPostgresTests
     private static async Task<ActivityVerifyResult> VerifyAsync(CoreDatabase database, Guid owner, IVenueRegistry venues)
     {
         await using var db = database.Context(owner);
-        return await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues).VerifyAsync(default);
+        return await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance).VerifyAsync(default);
     }
 
     private static void Verified(ActivityVerifyResult result)
@@ -457,7 +458,7 @@ public sealed partial class ActivityReadModelPostgresTests
         });
         await using (var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                          .AddInterceptors(interceptor).Options, new CoreOwner(seed.Owner)))
-            Verified(await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues).VerifyAsync(default));
+            Verified(await new ActivityReadModel(db, new ActivityStore(db), new ActivityReadModelState(), venues, NullLogger<ActivityReadModel>.Instance).VerifyAsync(default));
         Assert.True(interceptor.Fired > 0);
         // The change did land: the next verify reads it.
         var after = await VerifyAsync(database, seed.Owner, venues);

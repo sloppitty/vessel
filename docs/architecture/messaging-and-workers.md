@@ -158,7 +158,7 @@ Field-level payloads and the decision history are in the [plan's event contract]
 |---|---|---|---|
 | `vessel.events:<schema>` | `<ownerId> <eventId> <type>` (UUIDs as `D`) | every appended event | every host that runs a subscription |
 | `vessel.monitor.wake:<schema>` | none (empty) | `IMonitorWakeSignal.WakeOnCommitAsync` (accepted Check) | hosts that run the `monitor` module |
-| `vessel.activity.rebuild:<schema>` | none (empty) | an Activity read that served an out-of-date part (`ActivityReadModel`, on the read's own transaction; issue #182) | hosts that run the `monitor` module |
+| `vessel.activity.rebuild:<schema>` | none (empty) | an Activity read that served an out-of-date part because another builder held it or its rebuild failed (`ActivityReadModel`, on the read's own transaction; issue #182) | hosts that run the `monitor` module |
 
 `<schema>` is `current_schema()` of the connection, and the whole name is cut to PostgreSQL's 63-character identifier limit. Journals in separate schemas of one database (tests, or two installations) never wake each other. Publisher and listener must therefore use the same connection string. A payload is at most a few hundred bytes, far below PostgreSQL's 8,000-byte limit.
 
@@ -411,16 +411,19 @@ The monitor module also runs `ActivityRebuilder`, which keeps the Activity read 
 [Activity operations](activity-operations.md#december-9-2026-rebuilt-by-the-worker-182) for what is built). It uses the
 scheduler's loop: one sweep at start, one every `Vessel:Activity:RebuildInterval` (default 15 s), and one early, coalesced,
 when `ActivityRebuildWakeup` is signalled by an `activity.rebuild` notification. An API read sends that notification,
-payload-less, when it serves an account whose part is out of date; nothing else is needed, because the sweep finds such
-accounts itself.
+payload-less, when it serves an account whose part is out of date (another builder held it, or the read's own rebuild
+failed); nothing else is needed, because the sweep finds such accounts itself.
 
 1. A sweep pages the active owners (`IJournalOwnerDirectory`), rechecks each one's status and opens an assigned owner scope.
 2. In it, `ActivityReadModel.StaleAsync` lists the enabled real accounts whose part is not current, and
    `TryRefreshAsync` rebuilds each one under its claim (transaction advisory lock `vessel.activity-projection:{account}`,
    taken without waiting). An account another replica, the API or `activity-rebuild` holds is skipped until the next sweep.
-3. One owner's failure is logged with the exception type and does not stop later owners.
-4. Progress (`WorkerProgress`, name `activity`) advances after each owner swept, and after a sweep that found no active
-   owner. The watchdog watches it with `StaleExitAfter` whenever the monitor module runs with `Vessel:Activity:ReadModel`
+3. An account whose build fails is logged with its ID and the exception type and left to the next sweep; the owner's
+   other accounts are still rebuilt. A transient database error (an outage) fails the whole owner instead, which is
+   logged and does not stop later owners.
+4. Progress (`WorkerProgress`, name `activity`) advances after each owner swept, also when some of its accounts failed,
+   and after a sweep that found no active owner. A sweep in which every owner hit an outage is not progress, so a worker
+   cut off from PostgreSQL still exits for a restart. The watchdog watches it with `StaleExitAfter` whenever the monitor module runs with `Vessel:Activity:ReadModel`
    `Projection`.
 
 With `Vessel:Activity:ReadModel=Memory` the loop does nothing. Replicas need no coordination beyond the claim; the
@@ -807,7 +810,7 @@ The owner Refresh reads settled funding in resumable windows (Phase 2, item 9a),
 | Setting | Default | Allowed | Meaning |
 |---|---|---|---|
 | `ReadModel` | `Projection` | `Projection`, `Memory` | Activity pages from the read model or the in-memory aggregate (API); the worker rebuilds only under `Projection`. Set it the same on the API and the monitor worker |
-| `RebuildInterval` | `00:00:15` | 1 second–10 minutes | Period of the monitor worker's Activity rebuild sweep (issue #182); a read of an out-of-date account wakes it early |
+| `RebuildInterval` | `00:00:15` | 1 second–10 minutes | Period of the monitor worker's Activity rebuild sweep (issue #182); a read that serves an out-of-date account wakes it early. Compose: `VESSEL_ACTIVITY_REBUILD_INTERVAL` (worker) and `VESSEL_ACTIVITY_READ_MODEL` (API and worker) |
 
 ### `Vessel:Worker` (`WorkerSettings`)
 

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -37,7 +38,9 @@ public sealed class ActivityRebuildWakeup : WakeSignal, IActivityRebuildWakeup;
 /// read served an out-of-date part). A sweep walks the active owners, finds each one's enabled real accounts whose part is
 /// not current (history revision, observation key or snapshot window) and rebuilds each through
 /// <see cref="ActivityReadModel.TryRefreshAsync"/>, whose claim is a PostgreSQL advisory lock: replicas and the API skip or
-/// wait for an account another one is building, never build it twice at once. Progress advances per owner swept.
+/// wait for an account another one is building, never build it twice at once. An account whose build fails is logged and
+/// left to the next sweep while the owner's other accounts are still rebuilt; progress advances per owner swept, also when
+/// some of its accounts failed. A database outage (a transient connection error) fails the owner and is not progress.
 /// </summary>
 public sealed class ActivityRebuilder(IOwnerScopeFactory scopes, IJournalOwnerDirectory owners, TimeProvider time,
     ActivityRebuildOptions options, ActivityRebuildWakeup wakeup, WorkerProgress progress, ILogger<ActivityRebuilder> logger)
@@ -72,7 +75,18 @@ public sealed class ActivityRebuilder(IOwnerScopeFactory scopes, IJournalOwnerDi
                     var model = scope.Services.GetRequiredService<ActivityReadModel>();
                     var (_, stale) = await model.StaleAsync(ct);
                     foreach (var account in stale)
-                        if (await model.TryRefreshAsync(account, ct) == ActivityRefreshOutcome.Rebuilt) rebuilt++;
+                    {
+                        try
+                        {
+                            if (await model.TryRefreshAsync(account, ct) == ActivityRefreshOutcome.Rebuilt) rebuilt++;
+                        }
+                        catch (Exception error) when (error is not OperationCanceledException && !Outage(error))
+                        {
+                            Failures++;
+                            logger.LogWarning("The Activity rebuild of account {AccountId} failed with {ErrorType}. " +
+                                "It is retried on the next sweep; the owner's other accounts are still rebuilt.", account, error.GetType().Name);
+                        }
+                    }
                     swept = true;
                     progress.Advance(ProgressName);
                 }
@@ -88,5 +102,16 @@ public sealed class ActivityRebuilder(IOwnerScopeFactory scopes, IJournalOwnerDi
         // No active owner is a healthy sweep; a sweep in which every owner failed is not progress.
         if (!swept && !failed) progress.Advance(ProgressName);
         return rebuilt;
+    }
+
+    /// <summary>Accounts whose rebuild failed since this rebuilder started (diagnostics and tests).</summary>
+    public int Failures { get; private set; }
+
+    /// <summary>A database outage rather than one account's failure: a transient database or connection error, at any depth.</summary>
+    private static bool Outage(Exception error)
+    {
+        for (Exception? e = error; e is not null; e = e.InnerException)
+            if (e is DbException { IsTransient: true } or TimeoutException or System.Net.Sockets.SocketException or IOException) return true;
+        return false;
     }
 }

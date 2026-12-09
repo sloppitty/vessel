@@ -311,7 +311,8 @@ unchanged.
   settlement, leverage observation, omission bound or funding coverage bound, widened by a millisecond).
 - **Reads.** A page reads the scoped accounts' observations and parts in one repeatable-read snapshot, builds the
   parts that are missing (one account per transaction, its facts and revision read in one snapshot; an older build
-  never replaces a newer one; since #182 a part that exists but is not current is served as last built, see below), and
+  never replaces a newer one; since #182 a part that exists but is not current is rebuilt only if its claim is free,
+  see below), and
   then counts, filters, orders and pages in SQL, in Activity's order (latest execution
   descending, then account ID and operation ID, both ordinal), then reads the page's rows by key. Account and portfolio
   filters become an account set from the same observation read. Forced-event rows, funding coverage notices and the
@@ -336,7 +337,7 @@ unchanged.
 
 ### December 9, 2026: rebuilt by the worker (#182)
 
-Reads no longer rebuild parts that are out of date.
+The worker rebuilds out-of-date parts ahead of reads; a read never waits for it.
 
 - **Worker.** The monitor module's `ActivityRebuilder` sweeps every active owner once at start, then every
   `Vessel:Activity:RebuildInterval` (default 15 s), and early when an `activity.rebuild` notification arrives. It finds
@@ -353,12 +354,19 @@ Reads no longer rebuild parts that are out of date.
   rows already equal the new build are left alone, changed ones are upserted by operation ID, vanished ones deleted, and the
   part's own row moves to a new build number. A part of another owner, or a change touching more than half of the
   account's operations, is replaced whole as before. An incremental rebuild stores exactly what a full rebuild stores
-  (tests: a new fill on one contract, a new order, a new link and a removed link).
-- **Reads.** A read builds only an account that has no part yet (a new account, or a database after the upgrade). A part
-  that exists but is out of date is served from its last build, with the coverage notice "Activity for this account is
-  being updated with newer history or positions; the rows shown are from its last update. Reload in a moment." for that
-  account, and the read sends `activity.rebuild` to wake the worker. The notice is added after the version is computed,
-  so the version remains the hash of the rows served; it changes once the worker's build differs.
+  (tests: a new fill on one contract, a new order, a new link and a removed link; and the two forced replacements).
+- **Reads.** A read builds an account that has no part yet (a new account, or a database after the upgrade), waiting for
+  another builder if one holds it. For a part that exists but is out of date it tries the same rebuild once without
+  waiting, so the owner's own change (a linked order, a Play created from a row) shows on the next read even before the
+  worker's sweep. Only when another builder holds the claim (the worker is building that account now) or the rebuild fails
+  is the part served from its last build, with the coverage notice "Activity for this account is being updated with newer
+  history or positions; the rows shown are from its last update. Reload in a moment." for that account, and the read sends
+  `activity.rebuild` to wake the worker. The notice is added after the version is computed, so the version remains the
+  hash of the rows served; it changes once the worker's build differs. A failed rebuild is logged with the account ID and
+  exception type.
+- **Failures.** The worker catches a failed build per account: it logs it, leaves the account to the next sweep and goes
+  on with the owner's other accounts; the owner still counts as swept for the watchdog. A transient database error (an
+  outage) fails the owner instead and is not progress.
 - **Unchanged.** The in-memory fallback after three attempts that cannot settle, `Vessel:Activity:ReadModel=Memory`,
   `activity-rebuild` and `activity-verify`, and Paper Activity (never stored).
 

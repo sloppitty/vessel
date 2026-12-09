@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 using Vessel.Application.Activity;
@@ -60,12 +61,13 @@ public enum ActivityRefreshOutcome
 /// and its operations (<c>activity_operations</c>), built by <see cref="ActivityService.Aggregate"/> over that account's facts.
 /// A part is current while the account's history revision (moved by commit triggers on the same facts as the execution
 /// revision) and its observation key are unchanged and its snapshot time stays inside the window it was built in. Issue #182:
-/// the worker rebuilds parts that are not current ahead of reads (<see cref="TryRefreshAsync"/>); a read builds only an
-/// account that has never been built, and otherwise serves the last build with a notice. Pages, filters and counts run in SQL;
-/// a monitor check that only moves an observation time rewrites nothing.
+/// the worker rebuilds parts that are not current ahead of reads (<see cref="TryRefreshAsync"/>). A read builds an account
+/// that has never been built (waiting for another builder), and tries once, without waiting, to rebuild an out-of-date part;
+/// only when another builder holds that account or the rebuild fails does it serve the last build with a notice. Pages,
+/// filters and counts run in SQL; a monitor check that only moves an observation time rewrites nothing.
 /// </summary>
-public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry venues)
-    : IActivityPageReader
+public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, ActivityReadModelState state, IVenueRegistry venues,
+    ILogger<ActivityReadModel> logger) : IActivityPageReader
 {
     // A read that keeps finding history changed under it falls back to the in-memory aggregate rather than wait.
     private const int Attempts = 3;
@@ -86,16 +88,19 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
         CancellationToken ct)
     {
         var scope = accountIds.ToHashSet();
+        var tried = new HashSet<Guid>();
         for (var attempt = 0; attempt < Attempts; attempt++)
         {
-            List<Guid> missing;
+            List<Guid> missing, outdated;
             await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct))
             {
                 var (observed, parts, stale) = await CurrentAsync(scope, ct);
-                // Issue #182: a read builds only an account that has no part yet. A part that is out of date is served as last
-                // built, with a notice, and the worker is woken to rebuild it; it already sweeps for such parts.
+                // Issue #182: a read builds an account that has no part yet, and tries each out-of-date part once without
+                // waiting, so the owner's own change shows on the next read. A part another builder holds (the worker is building
+                // it now) or whose rebuild failed is served as last built, with a notice, and the worker is woken for it.
                 missing = stale.Where(id => !parts.ContainsKey(id)).ToList();
-                if (missing.Count == 0)
+                outdated = stale.Where(id => parts.ContainsKey(id) && !tried.Contains(id)).ToList();
+                if (missing.Count == 0 && outdated.Count == 0)
                 {
                     var result = await ReadPageAsync(observed, parts, filter, page, pageSize, ct, stale);
                     if (stale.Count > 0)
@@ -107,8 +112,27 @@ public sealed class ActivityReadModel(VesselDbContext db, IActivityStore store, 
                 await transaction.CommitAsync(ct);
             }
             foreach (var id in missing) await RefreshAsync(id, ct);
+            foreach (var id in outdated)
+            {
+                tried.Add(id);
+                await TryRefreshOnceAsync(id, ct);
+            }
         }
         return null;
+    }
+
+    /// <summary>
+    /// Issue #182: a read's one non-waiting rebuild of an out-of-date part. A failed build leaves the last build to be served
+    /// with the notice (the worker retries it); a cancelled read still stops.
+    /// </summary>
+    private async Task TryRefreshOnceAsync(Guid accountId, CancellationToken ct)
+    {
+        try { await TryRefreshAsync(accountId, ct); }
+        catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("The Activity rebuild of account {AccountId} during a read failed with {ErrorType}; its last build is served.",
+                accountId, error.GetType().Name);
+        }
     }
 
     /// <summary>The scoped enabled real accounts' observations and parts, and the accounts whose part is not current.</summary>

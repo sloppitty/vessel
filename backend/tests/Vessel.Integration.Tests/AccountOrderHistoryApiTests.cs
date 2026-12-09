@@ -29,8 +29,6 @@ public sealed class AccountOrderHistoryApiTests
             services.AddSingleton<IVenueRegistry>(AccountHistoryOrders.Registry(reader, orders));
             if (credential is not null) services.AddSingleton(credential);
             if (clock is not null) services.AddSingleton(clock);
-            // No monitor worker runs here: Activity reads as it does once the worker has rebuilt what a sync changed.
-            CaughtUpActivityPages.Register(services);
         });
 
     private sealed class RefreshClock : TimeProvider

@@ -258,6 +258,25 @@ public abstract class ReadModelIsolationCases(IsolationHost api)
         Isolated.NoLeak(await b.GetText("/api/plays?view=all"), a.Play, a.Account, a.Operation);
     }
 
+    /// <summary>
+    /// Issue #182: no monitor worker runs in this host. An Activity part built before the owner links an order is out of date
+    /// right after the link; the next read rebuilds it (its claim is free) and shows the row linked, without the notice.
+    /// </summary>
+    [PostgresFact]
+    public async Task Activity_shows_an_order_linked_through_the_API_on_the_next_read_without_a_worker()
+    {
+        var owner = await api.Owner();
+        var account = (await owner.SyncedVenueAccount(Isolated.Marker("venue"))).GetProperty("id").GetGuid();
+        var before = Assert.Single((await owner.GetJson("/api/activity")).GetProperty("operations").EnumerateArray());
+        Assert.NotEqual("linked", before.GetProperty("playAssociation").GetString());
+        var play = await owner.ClosedPlay(account, Isolated.Marker("planned"));
+        var after = await owner.GetJson("/api/activity");
+        var row = Assert.Single(after.GetProperty("operations").EnumerateArray());
+        Assert.Equal(("linked", play), (row.GetProperty("playAssociation").GetString(), row.GetProperty("playId").GetGuid()));
+        Assert.DoesNotContain(after.GetProperty("coverage").EnumerateArray(),
+            c => c.GetProperty("notice").GetString() == Vessel.Persistence.ActivityReadModel.OutdatedNotice);
+    }
+
     [PostgresFact]
     [Covers("PUT", "/api/sizing/settings")]
     public async Task Sizing_settings_are_per_owner()
