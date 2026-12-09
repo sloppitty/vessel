@@ -45,7 +45,7 @@ under load; the class passed 3 of 3 times alone and in the other full runs. Upgr
 
 ### #178 Indexed run id for notification run grouping
 
-PR: see trk #178 (branch `arch/178-run-id-index`). `events.run_id uuid NULL` is written with every event from its
+PR [#180](https://github.com/sloppitty/vessel/pull/180). `events.run_id uuid NULL` is written with every event from its
 typed `RunId` (the store's only insert). Migration `20261209114557_EventRunId` backfills retained rows in one `UPDATE`
 from `payload->>'runId'` where it is a canonical UUID (malformed, missing, numeric or null stay null), creates
 `ix_events_run_sequence (owner_id, run_id, sequence) WHERE run_id IS NOT NULL` and drops `ix_events_run`, the
