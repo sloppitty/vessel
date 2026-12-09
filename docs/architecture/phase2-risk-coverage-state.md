@@ -1359,7 +1359,8 @@ October 21, 2026.
   - It is recorded in `fill_import_conflicts` (migration `20261021180627_FillImportConflicts`), one row
     per fill, with the differing field names only, first and last seen, and a report count.
   - The venue's direction wording is compared. Vessel's own readings are not: canonical label,
-    position effect and bases.
+    position effect and bases. Since issue #186 the canonical contract is compared too, because the
+    fill identity uses the native market instead ([execution facts](execution-facts.md#fill-identity-december-9-2026)).
   - A changed later copy within one read is compared with the copy stored from it, and RISEx
     collapses only identical copies.
   - A venue contract or leverage newly stated where none was is not a change.

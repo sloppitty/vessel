@@ -10,7 +10,7 @@ Imported orders and fills already have internal `Guid` keys, but every relations
 - Fills are attributed to links and orders by `(AccountId, OrderId)` in Activity, Diary, Sizing/Review, the execution lifecycle, event capture and monitor discrepancies.
 - `imported_orders` is unique on `(OwnerId, AccountId, OrderId)`; the upsert overwrites `ContractId` when the same venue ID arrives for another instrument.
 
-No supported venue reuses an order ID across instruments today (Hyperliquid `oid` is exchange-wide, Lighter `order_index` encodes the market, RISEx IDs are composite), so this is latent. But attribution correctness rests on an unenforced venue assumption, and two consumers (Review, the unassigned count) already filter by contract while the rest do not.
+No supported venue reuses an order ID across instruments today (Hyperliquid `oid` is exchange-wide, Lighter `order_index` encodes the market, RISEx IDs are composite but can repeat on another market, see `RisexOrderIdentityTests`), so this is latent. But attribution correctness rests on an unenforced venue assumption, and two consumers (Review, the unassigned count) already filter by contract while the rest do not.
 
 ## Decision
 
@@ -19,7 +19,7 @@ Status changed to **agreed for implementation** after a Sol and an Opus challeng
 | Entity | Internal ID | External identity (unique) |
 | --- | --- | --- |
 | Imported order | `ImportedOrder.Id` | `(OwnerId, AccountId, ContractId, ExternalOrderId)` |
-| Imported fill | `ImportedFill.Id` | `(OwnerId, AccountId, ContractId, SourceFillId)` (unchanged) |
+| Imported fill | `ImportedFill.Id` | `(OwnerId, AccountId, NativeContractId, SourceFillId)` since issue #186 (December 9, 2026), where `NativeContractId` is the generated `COALESCE(VenueContractId, ContractId)`; earlier `(OwnerId, AccountId, ContractId, SourceFillId)`. See [execution facts](execution-facts.md#fill-identity-december-9-2026) |
 | Play order link | `PlayOrderLink.Id` | — (references `ImportedOrderId`) |
 
 - `ImportedOrder.OrderId` and `ImportedFill.OrderId` are renamed `ExternalOrderId` (column `"ExternalOrderId"`, keeping the existing quoted PascalCase convention).

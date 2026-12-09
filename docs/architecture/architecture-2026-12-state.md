@@ -137,7 +137,21 @@ Not started.
 
 ### #186 Fill dedupe key without derived ContractId
 
-Not started.
+In review: [#185](https://github.com/sloppitty/vessel/pull/185). Imported fills are unique on `(OwnerId, AccountId,
+NativeContractId, SourceFillId)`, where `NativeContractId` is the stored generated `COALESCE(VenueContractId,
+ContractId)` (migration `20261209200540_FillSourceIdentity`), and both store paths use the same identity
+(`FillIdentity.SameTrade`, which also matches a copy without a venue contract under the same canonical contract). The
+derived canonical name is out of the key, so a changed mapping is a fill conflict on the new `contract` field, not a
+second fill. The native market stays in because RISEx trade IDs have no in-repo evidence of uniqueness across markets
+(first review round; [execution facts](execution-facts.md#fill-identity-december-9-2026) has the per-venue evidence).
+RISEx and Lighter have set `VenueContractId` on every fill since their first commit; Hyperliquid leaves it null only
+where `ContractId` is the native coin. The migration refuses, changing nothing, when a trade is already stored twice
+on one native market of an account, and its rollback refuses when a trade ID sits on two native markets of one
+contract; the repair is the owner's (`deploy/README.md`, "Duplicate imported fills"). Verified by
+`FillSourceIdentityPostgresTests` (mapping change on refresh and backfill, one RISEx ID on two markets through refresh,
+backfill and one read, the database refusal both ways round, the migration with and without duplicates and its
+guarded rollback), `FillConflictPostgresTests` and `FillIdentityTests`. Verified on 2026-12-09 against `scripts/test-db.sh`, merged with `main` at `3dde4200`: Release build 0 warnings; Unit 961 passed; UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1611 passed, 2 skipped (S3). Frontend typecheck, lint and build pass; tests 4566 of 4567 passed, the one failure being `PaperSettings.test.tsx` (known flake, trk #195), which then passed alone three times. Upgrade step: `migrate`
+applies `FillSourceIdentity`, which rewrites `imported_fills` once for the generated column; no post-step.
 
 ### #187 Paper venue by capability and exact decimals
 

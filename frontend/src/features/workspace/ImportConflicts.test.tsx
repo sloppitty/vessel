@@ -23,4 +23,11 @@ describe('Import conflicts (Phase 2, item 14c)', () => {
     await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Import conflicts' })).toBeNull())
     expect(importConflicts).toHaveBeenCalledTimes(2)
   })
+
+  it('names a trade reported again under another contract (issue #186)', async () => {
+    const renamed: FillConflicts = { ...conflicts, recent: [{ ...conflicts.recent[0]!, contractId: 'kPEPE', fields: ['contract', 'venueContract'] }] }
+    render(<ImportConflicts api={{ importConflicts: vi.fn().mockResolvedValue(renamed) }} accountId="a" reloadKey="1" />)
+    expect(await screen.findByText('contract, venue market')).toBeVisible()
+    expect(screen.getByText('kPEPE')).toBeVisible()
+  })
 })
