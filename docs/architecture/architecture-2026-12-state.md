@@ -37,7 +37,7 @@ Not started.
 
 ### #180 Opt-in migrate in Compose
 
-PR pending. `migrate` has the `migrate` Compose profile and nothing depends on it: api and the
+PR [#179](https://github.com/sloppitty/vessel/pull/179). `migrate` has the `migrate` Compose profile and nothing depends on it: api and the
 workers (paper and both storage overlays included) depend on `postgres: service_healthy`, so `up`
 never migrates. A stale schema stays blocked: `/health/ready` is 503 until `SchemaCompatibility`
 finds every migration applied (so web, which waits for a healthy API, does not start), and
