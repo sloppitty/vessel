@@ -86,6 +86,40 @@ public sealed partial class ExecutionPostgresTests
     }
 
     [PostgresFact]
+    public async Task The_ledger_reader_returns_each_Play_s_facts_and_PostgreSQL_keeps_every_linked_order()
+    {
+        // trk #190: one owner-scoped read feeds the Application ledger builder; open risk and sizing read Plays through it.
+        var (database, h, account) = await SetUp();
+        await using var _ = database;
+        var (a, b, fill) = await SharedExitAsync(h, account);
+
+        var facts = await new PlayLedgerReader(h.Db).ReadAsync([a, b], default);
+        Assert.Equal(3, facts.Links.Count);
+        Assert.Equal(["21", "22", "23"], facts.Orders.Select(o => o.ExternalOrderId).Order(StringComparer.Ordinal));
+        Assert.Equal(["e1", "e2", "x1"], facts.Fills.Select(f => f.SourceFillId).Order(StringComparer.Ordinal));
+        Assert.Empty(facts.Allocations);
+        var ledgers = PlayLedgerBuilder.Build([a, b], facts);
+        Assert.True(ledgers[a].Complete && ledgers[b].Complete);
+        Assert.Equal(["e1", "x1"], ledgers[a].Ledger.All.Select(f => f.Fill.SourceFillId).Order(StringComparer.Ordinal));
+        Assert.Equal(["e2"], ledgers[b].Ledger.All.Select(f => f.Fill.SourceFillId));
+        // Another owner reads nothing of them.
+        await using (var foreign = database.Context(Guid.NewGuid()))
+        {
+            var none = await new PlayLedgerReader(foreign).ReadAsync([a, b], default);
+            Assert.Empty(none.Links);
+            Assert.Empty(none.Orders);
+        }
+
+        // A link's order cannot be deleted while the link exists (a restricting foreign key), so the builder's
+        // not-stored order is a guard, never an expected state.
+        var order = facts.Links.Single(l => l.PlayId == b).ImportedOrderId;
+        var error = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            h.Db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM imported_orders WHERE \"Id\" = {order}"));
+        Assert.Equal(Npgsql.PostgresErrorCodes.RestrictViolation, error.SqlState);
+        Assert.Equal(fill, (await h.Db.Fills.SingleAsync(f => f.SourceFillId == "x1")).Id);
+    }
+
+    [PostgresFact]
     public async Task A_shared_exit_allocated_by_quantity_closes_both_Plays_unscored_with_their_Play_local_results()
     {
         var (database, h, account) = await SetUp();

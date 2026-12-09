@@ -195,7 +195,19 @@ unchanged: `notifications.ts` rejects extra keys, the other guards accept them. 
 
 ### #190 Application ledger builder
 
-Not started.
+PR: https://github.com/sloppitty/vessel/pull/184. `IPlayLedgerReader` (Application port, `Persistence/PlayLedgerReader`) reads a set of Plays' linked links,
+orders, retained fills and allocations in at most eight owner-scoped queries; `PlayLedgerBuilder` (Application) builds
+each ledger with `FillAllocations.Ledger` and its completeness. `RiskStore` (through `OpenRiskLedger`) and `SizingStore`,
+and through it Review and the journal search projection, now use it; the stores only select Plays and load facts. The copies disagreed
+on a linked order that is not stored (risk: missing executions; sizing/Review: silently no fills). It cannot occur: the
+link's foreign key to its order is `ON DELETE RESTRICT` with the same owner and account (a new database test shows the
+delete refused with 23001). The builder still treats it as incomplete everywhere. No existing result changed. Event
+drafting still re-reads its facts (#191); the Application-side copies in `PlayExecutionService.Settle` (#192) and the
+monitor's protection checks remain.
+
+Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 953 passed (5 new builder
+tests); UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1603 passed, 2 skipped
+(S3), 1 failed under load (`MultiOwnerWorkerTests…funding_read…`, passed alone). Upgrade step: none.
 
 ### #191 Event drafting in Application
 
