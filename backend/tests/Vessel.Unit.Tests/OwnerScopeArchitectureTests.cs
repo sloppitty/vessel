@@ -85,13 +85,11 @@ public sealed class OwnerScopeArchitectureTests
             "Vessel.Worker/PaperScheduler.cs|836ebdb2b79c67541fb7174785661d0bb001697ceeee2ce7e06a2a15ca0b2f5b",
             "Vessel.Worker/PaperScheduler.cs|5553fefce46ca5daf07aa5e90a20bae242e0cf92c34cbaec98217b8b48a581d1",
             "Vessel.Worker/PaperScheduler.cs|977d0760f4aac902b870946f7815ec72dd13e5590886281f3dbf0dc207acf752",
-            // Shared venue admission: the same server-wide advisory key as the real monitor; only a global lease count is read.
-            "Vessel.Worker/PaperScheduler.cs|2e6d3566b15d1febae42a7bb464483d062e02708eeb0f7b7113a41fe28ed2428",
-            "Vessel.Worker/PaperScheduler.cs|0bd82837aabbbd4c1ff5587c1b31d0a7c2f139b7b41ec238ba794e40b6c872b9",
-            "Vessel.Worker/PaperScheduler.cs|e83477b56188aca19b8fe5b167e717c77061df36b5e9555b425734927803888f",
-            // The paper read's server-wide venue key: acquire and release only, held over one public candle read; no rows.
-            "Vessel.Worker/PaperScheduler.cs|88055e92c7f435359b65a77af10dd600e54e8ec9b98298c144ec2963c4b5812d",
-            "Vessel.Worker/PaperScheduler.cs|fd08065ab0e263658e8c64488299b5d7f396a8f4029df4c334c08d40000e293a",
+            // Shared venue admission (trk #187: keyed by the account's venue): the same server-wide advisory keys as the real
+            // monitor, try-locked and released by a venue-ID parameter with no rows; only a global lease count per venue is read.
+            "Vessel.Worker/PaperScheduler.cs|49036c57010a11d2f48763d7135bce0faaff29e47238303883074844cddf1664",
+            "Vessel.Worker/PaperScheduler.cs|3e48c1aee4dff395c2739669872090d4d0d5951f1f3a28a4a36d04f86177b10d",
+            "Vessel.Worker/PaperScheduler.cs|8568711d4ad98425fd25254d37c0559825c18611ac08a51404071d286dc1cf70",
             // System discovery returns owner IDs only, including every notification table and suspended owners.
             "Vessel.Persistence/JournalOwnerInventory.cs|5b331c2e2976398122197f9609eb633e348703851c0d1c70e635bb2a344a75cd",
             // Notification paging assembles both statements with the constant `visible` fragment, which

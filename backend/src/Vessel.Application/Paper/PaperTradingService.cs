@@ -240,8 +240,11 @@ public sealed class PaperTradingService(IPaperStore store, IUnitOfWork work, IJo
     }
 
     /// <summary>Discovery uses bounded keyset reads but includes every active sibling, even when not yet due.</summary>
+    /// <remarks>The set carries the account's own venue; a missing or non-paper account yields no Plays.</remarks>
     public async Task<PaperAccountCandidate> PrepareAccountAsync(Guid accountId, CancellationToken ct) =>
-        new(store.OwnerId, accountId, await AccountCandidatesAsync(accountId, ct));
+        await store.AccountAsync(accountId, ct) is { TradingMode: TradingMode.Paper } account
+            ? new(store.OwnerId, accountId, account.VenueId, await AccountCandidatesAsync(accountId, ct))
+            : new(store.OwnerId, accountId, "", []);
 
     private async Task<List<PaperDuePlay>> AccountCandidatesAsync(Guid accountId, CancellationToken ct)
     {

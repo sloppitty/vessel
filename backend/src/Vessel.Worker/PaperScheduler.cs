@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +10,7 @@ using Vessel.Application.Monitoring;
 using Vessel.Application.Ownership;
 using Vessel.Application.Paper;
 using Vessel.Application.Venues;
+using Vessel.Domain.Numerics;
 using Vessel.Persistence;
 
 namespace Vessel.Worker;
@@ -128,85 +128,107 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                 }
                 if (playBudget >= options.MaxPlaysPerTick) break;
             }
-            if (accounts.Count == 0 || await server.VenueRetryAtAsync("hyperliquid", ct) is { } retry && retry > now) return;
-            // A failed account must not pin other owners to its oldest batch. Share only the same bounded
-            // request, including failures, and fetch every needed symbol before entering an account transaction.
-            var cache = new Dictionary<(string Contract, DateTimeOffset From, DateTimeOffset Through),
-                (IReadOnlyList<PaperCandle>? Candles, Exception? Failure)>();
-            foreach (var account in accounts)
-            {
-                if (await owners.StatusAsync(account.OwnerId, ct) != JournalOwnerStatus.Active) continue;
-                var from = account.Plays.Min(p => p.FromUtc);
-                var through = new[] { settledThrough, from.AddMinutes(options.MaxCandlesPerRead) }.Min();
-                if (through <= from) continue;
-                var shared = new Dictionary<string, IReadOnlyList<PaperCandle>>(StringComparer.Ordinal);
-                var failed = false;
-                var deterministic = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var group in account.Plays.Where(p => p.FromUtc < through).GroupBy(p => p.ContractId, StringComparer.Ordinal))
-                {
-                    var key = (Contract: group.Key, From: group.Min(p => p.FromUtc), Through: through);
-                    if (!cache.TryGetValue(key, out var window))
-                    {
-                        await using var readScope = scopes.Create(account.OwnerId);
-                        var reader = readScope.Services.GetRequiredService<IVenueRegistry>().Candles("hyperliquid")
-                            ?? throw new InvalidOperationException("Paper public candle reader is unavailable.");
-                        try
-                        {
-                            var raw = await ReadWithinVenueCapacityAsync(connection, reader, key.Contract, key.From, through, ct);
-                            if (raw is null) return;
-                            if (raw.Count > options.MaxCandlesPerRead + 1)
-                                throw new FormatException("Paper candle read exceeded its bound.");
-                            window = (raw.Where(x => x.OpenTime >= key.From.ToUnixTimeMilliseconds() &&
-                                    x.OpenTime < through.ToUnixTimeMilliseconds())
-                                .Select(ParseCandle).OrderBy(x => x.OpenAtUtc).ToArray(), null);
-                        }
-                        catch (Exception error) when (error is VenueReadException or HttpRequestException or FormatException or OverflowException ||
-                            error is OperationCanceledException && !ct.IsCancellationRequested)
-                        {
-                            window = (null, error);
-                            // Only a genuine venue rate limit changes the server-wide deadline.
-                            if (error is VenueRateLimitException limited)
-                                await server.DeferVenueAsync("hyperliquid", limited.RetryAtUtc, now, ct);
-                            logger.LogWarning("Paper public candle read failed with {ErrorType}; account checkpoints were retained.", error.GetType().Name);
-                        }
-                        cache.Add(key, window);
-                        // A tick reads one bounded window after another (each within the 20-second venue read deadline):
-                        // a finished read, failed or not, is progress for the stale-worker watchdog, not for health.
-                        progress.Advance("paper");
-                    }
-                    if (window.Candles is { } candles) shared.Add(key.Contract, candles);
-                    else
-                    {
-                        failed = true;
-                        if (window.Failure is FormatException or OverflowException or VenueReadException { IsDeterministicSourceFailure: true })
-                            deterministic.Add(key.Contract);
-                    }
-                    if (window.Failure is VenueRateLimitException) break;
-                }
-                if (failed)
-                {
-                    await RecordAccountFailureAsync(account, readFailure: true, ct, deterministic);
-                    if (await server.VenueRetryAtAsync("hyperliquid", ct) is { } deadline && deadline > now) break;
-                    continue;
-                }
-                try
-                {
-                    await using var scope = scopes.Create(account.OwnerId);
-                    await scope.Services.GetRequiredService<PaperTradingService>().EvaluateAccountAsync(account, shared, through, ct);
-                }
-                catch (Exception error) when (AccountDataFailure(error))
-                {
-                    logger.LogWarning("Paper account evaluation failed with {ErrorType}; other accounts remain eligible.", error.GetType().Name);
-                    // The failed unit was rolled back. A fresh scope records retry health without reusing tracked mutations.
-                    await RecordAccountFailureAsync(account, readFailure: false, ct);
-                }
-            }
+            // Each account reads its own venue's public candles, under that venue's backoff and read budget. Venues are
+            // independent: one in backoff or at capacity never holds another's accounts, and none share candle reads.
+            var misconfigured = new List<string>();
+            foreach (var venue in accounts.GroupBy(a => a.VenueId, StringComparer.Ordinal))
+                await EvaluateVenueAsync(connection, venue.Key, venue.ToList(), now, settledThrough, misconfigured, ct);
+            // A venue without its reader or capability is a server configuration fault, not an account one: the other
+            // venues still ran, but health must fail (no heartbeat) so operators and the watchdog see it.
+            if (misconfigured.Count > 0)
+                throw new InvalidOperationException("Paper venues without a public candle reader with paper execution: " +
+                    string.Join(", ", misconfigured) + ".");
         }
         finally
         {
             // Explicit unlock before returning the physical connection to the pool, including cancellation.
             await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-paper-scheduler',0))", connection);
             await release.ExecuteScalarAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task EvaluateVenueAsync(NpgsqlConnection connection, string venueId, IReadOnlyList<PaperAccountCandidate> accounts,
+        DateTimeOffset now, DateTimeOffset settledThrough, List<string> misconfigured, CancellationToken ct)
+    {
+        if (await server.VenueRetryAtAsync(venueId, ct) is { } retry && retry > now) return;
+        // A failed account must not pin other owners to its oldest batch. Share only the same bounded
+        // request, including failures, and fetch every needed symbol before entering an account transaction.
+        var cache = new Dictionary<(string Contract, DateTimeOffset From, DateTimeOffset Through),
+            (IReadOnlyList<PaperCandle>? Candles, Exception? Failure)>();
+        foreach (var account in accounts)
+        {
+            if (await owners.StatusAsync(account.OwnerId, ct) != JournalOwnerStatus.Active) continue;
+            var from = account.Plays.Min(p => p.FromUtc);
+            var through = new[] { settledThrough, from.AddMinutes(options.MaxCandlesPerRead) }.Min();
+            if (through <= from) continue;
+            var shared = new Dictionary<string, IReadOnlyList<PaperCandle>>(StringComparer.Ordinal);
+            var failed = false;
+            var deterministic = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var group in account.Plays.Where(p => p.FromUtc < through).GroupBy(p => p.ContractId, StringComparer.Ordinal))
+            {
+                var key = (Contract: group.Key, From: group.Min(p => p.FromUtc), Through: through);
+                if (!cache.TryGetValue(key, out var window))
+                {
+                    await using var readScope = scopes.Create(account.OwnerId);
+                    var registry = readScope.Services.GetRequiredService<IVenueRegistry>();
+                    // Creation and arming check the capability; a venue that has since lost it, or its reader, is skipped
+                    // with its checkpoints retained, so it cannot hold the other venues' accounts. The tick still fails.
+                    if (registry.Descriptor(venueId)?.Capabilities.PaperExecution != true || registry.Candles(venueId) is not { } reader)
+                    {
+                        logger.LogWarning("Paper venue {VenueId} has no public candle reader with paper execution; its accounts were skipped.", venueId);
+                        misconfigured.Add(venueId);
+                        return;
+                    }
+                    try
+                    {
+                        var raw = await ReadWithinVenueCapacityAsync(connection, reader, venueId, key.Contract, key.From, through, ct);
+                        if (raw is null) return;
+                        if (raw.Count > options.MaxCandlesPerRead + 1)
+                            throw new FormatException("Paper candle read exceeded its bound.");
+                        window = (raw.Where(x => x.OpenTime >= key.From.ToUnixTimeMilliseconds() &&
+                                x.OpenTime < through.ToUnixTimeMilliseconds())
+                            .Select(ParseCandle).OrderBy(x => x.OpenAtUtc).ToArray(), null);
+                    }
+                    catch (Exception error) when (error is VenueReadException or HttpRequestException or FormatException or OverflowException ||
+                        error is OperationCanceledException && !ct.IsCancellationRequested)
+                    {
+                        window = (null, error);
+                        // Only a genuine venue rate limit changes that venue's server-wide deadline.
+                        if (error is VenueRateLimitException limited)
+                            await server.DeferVenueAsync(venueId, limited.RetryAtUtc, now, ct);
+                        logger.LogWarning("Paper public candle read failed with {ErrorType}; account checkpoints were retained.", error.GetType().Name);
+                    }
+                    cache.Add(key, window);
+                    // A tick reads one bounded window after another (each within the 20-second venue read deadline):
+                    // a finished read, failed or not, is progress for the stale-worker watchdog, not for health.
+                    progress.Advance("paper");
+                }
+                if (window.Candles is { } candles) shared.Add(key.Contract, candles);
+                else
+                {
+                    failed = true;
+                    if (window.Failure is FormatException or OverflowException or VenueReadException { IsDeterministicSourceFailure: true })
+                        deterministic.Add(key.Contract);
+                }
+                if (window.Failure is VenueRateLimitException) break;
+            }
+            if (failed)
+            {
+                await RecordAccountFailureAsync(account, readFailure: true, ct, deterministic);
+                if (await server.VenueRetryAtAsync(venueId, ct) is { } deadline && deadline > now) return;
+                continue;
+            }
+            try
+            {
+                await using var scope = scopes.Create(account.OwnerId);
+                await scope.Services.GetRequiredService<PaperTradingService>().EvaluateAccountAsync(account, shared, through, ct);
+            }
+            catch (Exception error) when (AccountDataFailure(error))
+            {
+                logger.LogWarning("Paper account evaluation failed with {ErrorType}; other accounts remain eligible.", error.GetType().Name);
+                // The failed unit was rolled back. A fresh scope records retry health without reusing tracked mutations.
+                await RecordAccountFailureAsync(account, readFailure: false, ct);
+            }
         }
     }
 
@@ -230,12 +252,15 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
     }
 
     private async Task<IReadOnlyList<VenueCandle>?> ReadWithinVenueCapacityAsync(NpgsqlConnection connection, ICandleReader reader,
-        string contractId, DateTimeOffset from, DateTimeOffset through, CancellationToken ct)
+        string venueId, string contractId, DateTimeOffset from, DateTimeOffset through, CancellationToken ct)
     {
+        // The same keys as monitor admission (MonitorStore.ReadCapacityAsync), scoped to this account's venue.
+        var budgetKey = "vessel-venue-budget:" + venueId;
+        var paperKey = "vessel-venue-paper-read:" + venueId;
         // Monitor admission takes the venue budget key until its lease commits; count running leases under it. The
         // read itself holds only the paper read key, which admission counts as one used slot instead of waiting for it,
         // so no row lock ever waits on this venue call.
-        await using var claim = new NpgsqlCommand("SELECT pg_try_advisory_lock(hashtextextended('vessel-venue-budget:hyperliquid',0))", connection);
+        await using var claim = TryLockKey(connection, budgetKey);
         if (await claim.ExecuteScalarAsync(ct) is not true) return null;
         var reading = false;
         try
@@ -245,18 +270,19 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                 await using var capacity = new NpgsqlCommand("""
                     SELECT COUNT(*) FROM monitor_accounts m JOIN accounts a
                       ON a."Id"=m."AccountId" AND a."OwnerId"=m."OwnerId"
-                    WHERE a."VenueId"='hyperliquid' AND a."TradingMode"='real'
+                    WHERE a."VenueId"=@venue AND a."TradingMode"='real'
                       AND m."ManualState"='running' AND m."LeaseUntilUtc">@now
                     """, connection);
+                capacity.Parameters.AddWithValue("venue", venueId);
                 capacity.Parameters.AddWithValue("now", time.GetUtcNow());
                 if ((long)(await capacity.ExecuteScalarAsync(ct))! >= options.VenueReadConcurrency) return null;
-                await using var read = new NpgsqlCommand("SELECT pg_try_advisory_lock(hashtextextended('vessel-venue-paper-read:hyperliquid',0))", connection);
+                await using var read = TryLockKey(connection, paperKey);
                 if (await read.ExecuteScalarAsync(ct) is not true) return null;
                 reading = true;
             }
             finally
             {
-                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-venue-budget:hyperliquid',0))", connection);
+                await using var release = UnlockKey(connection, budgetKey);
                 await release.ExecuteScalarAsync(CancellationToken.None);
             }
             return await reader.ReadCandlesAsync(contractId, "1m", from.ToUnixTimeMilliseconds(), through.ToUnixTimeMilliseconds() - 1, ct);
@@ -265,22 +291,30 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
         {
             if (reading)
             {
-                await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended('vessel-venue-paper-read:hyperliquid',0))", connection);
+                await using var release = UnlockKey(connection, paperKey);
                 await release.ExecuteScalarAsync(CancellationToken.None);
             }
         }
     }
 
+    private static NpgsqlCommand TryLockKey(NpgsqlConnection connection, string key) =>
+        new("SELECT pg_try_advisory_lock(hashtextextended(@key,0))", connection) { Parameters = { new NpgsqlParameter("key", key) } };
+
+    private static NpgsqlCommand UnlockKey(NpgsqlConnection connection, string key) =>
+        new("SELECT pg_advisory_unlock(hashtextextended(@key,0))", connection) { Parameters = { new NpgsqlParameter("key", key) } };
+
     public static PaperCandle ParseCandle(VenueCandle candle)
     {
         var open = DateTimeOffset.FromUnixTimeMilliseconds(candle.OpenTime);
         var close = open.AddMinutes(1);
-        // Hyperliquid reports the inclusive millisecond end. Accept the exclusive boundary too, but nothing else.
+        // Venues report the inclusive millisecond end (Hyperliquid) or the exclusive boundary; accept those, nothing else.
         if (candle.CloseTime != close.ToUnixTimeMilliseconds() - 1 && candle.CloseTime != close.ToUnixTimeMilliseconds())
             throw new FormatException("A closed one-minute candle is required.");
         if (candle.Trades is not { } trades || trades < 0)
-            throw new FormatException("An explicit Hyperliquid trade count is required.");
-        decimal Number(string text) => decimal.Parse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+            throw new FormatException("An explicit trade count is required.");
+        // Exact venue text only: a value a decimal cannot hold exactly is unusable source data, never rounded.
+        static decimal Number(string text) => !text.StartsWith('-') && ExactDecimal.TryParseVenue(text, out var value)
+            ? value : throw new FormatException("A candle value is not an exact nonnegative decimal.");
         var result = new PaperCandle(open, close, Number(candle.Open), Number(candle.High), Number(candle.Low), Number(candle.Close), trades);
         if (trades == 0 && (result.Open != result.High || result.Open != result.Low ||
             result.Open != result.Close || Number(candle.Volume) != 0))

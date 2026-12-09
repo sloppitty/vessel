@@ -37,8 +37,11 @@ public interface IPaperTradingService
 
 public sealed record PaperDuePlay(Guid OwnerId, Guid AccountId, Guid PlayId, string ContractId, long Version,
     DateTimeOffset FromUtc, DateTimeOffset? CheckpointUtc, DateTimeOffset? NextCheckAtUtc = null);
-/// <summary>The complete active account set, not a page of independently spendable Play windows.</summary>
-public sealed record PaperAccountCandidate(Guid OwnerId, Guid AccountId, IReadOnlyList<PaperDuePlay> Plays);
+/// <summary>
+/// The complete active account set, not a page of independently spendable Play windows. <paramref name="VenueId"/> is the
+/// paper account's venue, whose public candles, backoff and read budget the scheduler uses for every Play in the set.
+/// </summary>
+public sealed record PaperAccountCandidate(Guid OwnerId, Guid AccountId, string VenueId, IReadOnlyList<PaperDuePlay> Plays);
 public sealed record PaperCapital(ExactAmount CashUsd, ExactAmount OpenMarginUsd, ExactAmount ReservedUsd, bool Unresolved);
 
 public interface IPaperStore
