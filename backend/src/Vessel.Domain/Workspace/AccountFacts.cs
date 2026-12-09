@@ -183,19 +183,20 @@ public sealed class FillImportConflict : IOwned
 }
 
 /// <summary>
-/// The venue facts compared when a retained fill ID is reported again. Vessel's own readings (canonical label, direction
-/// text, position effect, fee and P&amp;L bases) are left out: they follow Vessel's rules, not the venue's report. The
-/// venue contract and leverage count only when both copies state one; a value newly reported where none was is not a
-/// change.
+/// The venue facts compared when a retained fill ID is reported again. Vessel's own readings (position effect, fee and
+/// P&amp;L bases) are left out: they follow Vessel's rules, not the venue's report. The canonical contract is compared
+/// (issue #186): the fill's identity no longer includes it, so a trade reported under another contract keeps its first
+/// copy and is a conflict. The venue contract and leverage count only when both copies state one; a value newly
+/// reported where none was is not a change.
 /// </summary>
 public static class FillConflictFields
 {
-    public const string Side = "side", Price = "price", Quantity = "quantity", Fee = "fee", FeeToken = "feeToken",
+    public const string Contract = "contract", Side = "side", Price = "price", Quantity = "quantity", Fee = "fee", FeeToken = "feeToken",
         ClosedPnl = "closedPnl", Time = "time", OrderId = "orderId", TransactionHash = "transactionHash",
         VenueContract = "venueContract", Leverage = "leverage", Direction = "direction";
 
     public static readonly IReadOnlyList<string> All =
-        [Side, Direction, Price, Quantity, Fee, FeeToken, ClosedPnl, Time, OrderId, TransactionHash, VenueContract, Leverage];
+        [Contract, Side, Direction, Price, Quantity, Fee, FeeToken, ClosedPnl, Time, OrderId, TransactionHash, VenueContract, Leverage];
 }
 
 /// <summary>

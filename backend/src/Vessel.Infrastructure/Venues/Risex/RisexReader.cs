@@ -164,7 +164,7 @@ public sealed partial class RisexReader(HttpClient httpClient, TimeProvider time
             return new PerpetualVenueReadResult(snapshot,
                 catalogue.Markets.Where(m => m.Active).Select(m => m.Instrument).ToList(),
                 // Identical copies across pages collapse; a changed copy is kept for the store to record as a conflict (14c).
-                fills.GroupBy(f => (f.ContractId, f.SourceFillId)).SelectMany(g => g.Distinct()).OrderByDescending(f => f.OccurredAtUtc).ToList(),
+                fills.GroupBy(f => f.SourceFillId).SelectMany(g => g.Distinct()).OrderByDescending(f => f.OccurredAtUtc).ToList(),
                 OmissionNotice(omitted.Count, Count(omissions.Values, ExecutionOmission.MissingPnl), Count(omissions.Values, ExecutionOmission.Fee),
                     Count(omissions.Values, ExecutionOmission.UnrecognizedRow)) is { } omission ? HistoryNotice + " " + omission : HistoryNotice,
                 PositionsComplete: positionsComplete,

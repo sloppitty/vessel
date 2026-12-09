@@ -90,7 +90,7 @@ export interface VenueInstrument {
   maxPriceDecimals?: number | null
 }
 /** The venue fields compared when a retained fill ID is reported again (`FillConflictFields` on the server). */
-export const fillConflictFields = ['side', 'price', 'quantity', 'fee', 'feeToken', 'closedPnl', 'time', 'orderId', 'transactionHash',
+export const fillConflictFields = ['contract', 'side', 'price', 'quantity', 'fee', 'feeToken', 'closedPnl', 'time', 'orderId', 'transactionHash',
   'venueContract', 'leverage', 'direction'] as const
 export type FillConflictField = typeof fillConflictFields[number]
 export interface FillConflict {

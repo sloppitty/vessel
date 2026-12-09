@@ -2523,10 +2523,10 @@ namespace Vessel.Persistence.Migrations
 
                     b.HasIndex("OwnerId", "AccountId", "OccurredAtUtc");
 
-                    b.HasIndex("OwnerId", "AccountId", "ContractId", "ExternalOrderId");
-
-                    b.HasIndex("OwnerId", "AccountId", "ContractId", "SourceFillId")
+                    b.HasIndex("OwnerId", "AccountId", "SourceFillId")
                         .IsUnique();
+
+                    b.HasIndex("OwnerId", "AccountId", "ContractId", "ExternalOrderId");
 
                     b.ToTable("imported_fills", null, t =>
                         {

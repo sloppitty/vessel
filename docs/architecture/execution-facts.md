@@ -37,6 +37,34 @@ Matching, lifecycle and sizing used to read Hyperliquid's encoding directly: `"B
 
 Migration `NormalizedExecutionFacts` adds `PositionEffect`, `FeeBasis` and `PnlBasis` to `imported_fills`, converts existing rows (`B`→`buy`, `A`→`sell`, effect from the stored direction; fees `reported`, PnL `gross`) and only then adds check constraints for all four columns and for `imported_orders.Side`. `Down` converts sides back before dropping the columns.
 
+## Fill identity (December 9, 2026)
+
+Issue #186. An imported fill is unique on `(OwnerId, AccountId, SourceFillId)`:
+the venue's trade ID within the account (migration `FillSourceIdentity`). The
+canonical `ContractId` is Vessel's derived reading of the native market (for
+example Hyperliquid `kPEPE` → `1000PEPE`), so it is not part of the identity.
+Under the earlier key, a renamed contract or a changed mapping imported the same
+trade again as a second fill.
+
+Every supported venue's trade ID is unique across the account's markets:
+
+| Venue | Fill ID | Scope |
+| --- | --- | --- |
+| Hyperliquid | `tid` | Exchange-wide trade ID; one account never holds both sides of a trade. |
+| Lighter, Robinhood Lighter | `trade_id` (exact string) | Exchange-wide trade ID. A self-trade, the only row where one account holds both roles, is omitted by the adapter. Each account index lives on one exchange. |
+| RISEx | `id` | "Unique trade ID (derived from maker and taker order IDs)" ([`v1ApiTrade`](https://developer.rise.trade/reference/getaccounttradehistory.md)); an order belongs to one market. |
+| Manual | — | Manual executions are Play-owned records, never `imported_fills`. |
+
+Omission markers and forced events already used the same scope (unique per
+account and trade ID). Refresh and backfill load the retained fills by trade ID
+and skip any ID already stored; the unique index enforces the same identity. A
+trade reported again under another contract keeps its first copy and is a fill
+conflict on `contract` (see below); it is never stored twice or rewritten.
+
+The migration refuses to run when a trade ID is already stored more than once in
+one account (from past renames). It names the count, changes nothing, and
+leaves the repair to the owner (`deploy/README.md`, "Duplicate imported fills").
+
 ## API
 
 - `FillDto` (account activity) adds `positionEffect`, `feeBasis` and `pnlBasis`; `side` is `buy`/`sell`.
@@ -138,12 +166,14 @@ its first stored copy, which is never overwritten. The report is recorded in
 `fill_import_conflicts` (migration `20261021180627_FillImportConflicts`): one
 row per fill, the names of the fields that differed, first and last seen, and a
 report count. Neither value and no payload is stored.
-- **Compared.** Side, the adapter's wording of the venue's direction
+- **Compared.** The canonical contract (issue #186: the fill identity no
+  longer includes it, so a renamed or remapped contract shows here), side, the
+  adapter's wording of the venue's direction
   (Hyperliquid's `dir`, RISEx's position side), price, quantity, fee and its
   asset, closed P&L, time at stored precision, order ID and transaction. A
   venue contract or leverage counts only when both copies state one.
-- **Not compared.** What Vessel derives: the canonical label, position effect
-  and fee and P&L bases.
+- **Not compared.** What Vessel derives: position effect and fee and P&L
+  bases.
 - **Within one read.** A changed later copy of a fill new in that read is
   compared with the copy stored from it (Sol round 1 on 14c). Adapters collapse
   only identical copies, so a changed one reaches the store.

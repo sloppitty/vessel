@@ -20,7 +20,10 @@ internal sealed class ImportedFillConfiguration : IEntityTypeConfiguration<Impor
         builder.HasKey(x => x.Id);
         builder.HasOne<Account>().WithMany().HasForeignKey(x => new { x.OwnerId, x.AccountId })
             .HasPrincipalKey(x => new { x.OwnerId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(x => new { x.OwnerId, x.AccountId, x.ContractId, x.SourceFillId }).IsUnique();
+        // Issue #186: a fill's identity is the venue trade ID within the account. Every supported venue's trade ID is unique
+        // across its markets (execution-facts.md, "Fill identity"); the derived ContractId stays out, so a renamed or
+        // remapped contract cannot import the same trade twice.
+        builder.HasIndex(x => new { x.OwnerId, x.AccountId, x.SourceFillId }).IsUnique();
         builder.HasIndex(x => new { x.OwnerId, x.OccurredAtUtc });
         // Issue #106: per-account time reads (the monitor's newest fill, exports, backfill windows) seek here.
         builder.HasIndex(x => new { x.OwnerId, x.AccountId, x.OccurredAtUtc });

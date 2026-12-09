@@ -19,7 +19,7 @@ Status changed to **agreed for implementation** after a Sol and an Opus challeng
 | Entity | Internal ID | External identity (unique) |
 | --- | --- | --- |
 | Imported order | `ImportedOrder.Id` | `(OwnerId, AccountId, ContractId, ExternalOrderId)` |
-| Imported fill | `ImportedFill.Id` | `(OwnerId, AccountId, ContractId, SourceFillId)` (unchanged) |
+| Imported fill | `ImportedFill.Id` | `(OwnerId, AccountId, SourceFillId)` since issue #186 (December 9, 2026; earlier `(OwnerId, AccountId, ContractId, SourceFillId)`); see [execution facts](execution-facts.md#fill-identity-december-9-2026) |
 | Play order link | `PlayOrderLink.Id` | — (references `ImportedOrderId`) |
 
 - `ImportedOrder.OrderId` and `ImportedFill.OrderId` are renamed `ExternalOrderId` (column `"ExternalOrderId"`, keeping the existing quoted PascalCase convention).

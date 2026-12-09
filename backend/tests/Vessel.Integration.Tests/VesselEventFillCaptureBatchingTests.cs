@@ -54,7 +54,8 @@ public sealed class VesselEventFillCaptureBatchingTests
                 Fill(owner, account.Id, "entry", "e1", now.AddMinutes(-2), quantity: 0.25m),
                 Fill(owner, account.Id, "entry", "e0", now.AddMinutes(-3), quantity: 0.5m),
                 Fill(owner, account.Id, "entry", "c1", now.AddMinutes(-1), side: "sell"),
-                Fill(owner, account.Id, "entry", "e1", now, contract: "ETH"),
+                // The same external order ID on another contract is another order; its fill has its own trade ID (issue #186).
+                Fill(owner, account.Id, "entry", "eth1", now, contract: "ETH"),
                 Fill(owner, account.Id, "exit", "x1", now, side: "sell", effect: "close"));
             return Task.FromResult(true);
         }, default);
@@ -125,7 +126,7 @@ public sealed class VesselEventFillCaptureBatchingTests
     }
 
     [VesselEventPostgresFact]
-    public async Task One_source_fill_id_on_two_contracts_is_claimed_and_reported_per_contract()
+    public async Task Fills_on_two_contracts_are_claimed_and_reported_per_contract()
     {
         await using var database = await CoreDatabase.CreateAsync(Migration);
         var owner = Guid.NewGuid();
@@ -150,15 +151,17 @@ public sealed class VesselEventFillCaptureBatchingTests
         var before = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Sequence();
         await scope.Work.ExecuteAsync(() =>
         {
-            scope.Db.Fills.AddRange(Fill(owner, account.Id, "btc-entry", "same", now),
-                Fill(owner, account.Id, "eth-entry", "same", now, contract: "ETH", quantity: 2));
+            // One trade ID on two contracts of an account can no longer be stored (issue #186, FillSourceIdentityPostgresTests);
+            // claims stay keyed by contract and trade ID.
+            scope.Db.Fills.AddRange(Fill(owner, account.Id, "btc-entry", "btc1", now),
+                Fill(owner, account.Id, "eth-entry", "eth1", now, contract: "ETH", quantity: 2));
             return Task.FromResult(true);
         }, default);
         var events = (await EventReads.ReadAsync(scope.Db, before, 200, default)).Events;
         Assert.Equal([("BTC", "0.5"), ("ETH", "2")], events.Select(e =>
             (e.Subject.ContractId!, e.Data.GetProperty("filledQuantity").GetString()!)).ToArray());
-        Assert.All(events, e => Assert.Equal(["same"], e.Source.FillIds!));
-        Assert.Equal(["BTC/old", "BTC/same", "ETH/same"], await ClaimsAsync(database, owner));
+        Assert.Equal([["btc1"], ["eth1"]], events.Select(e => e.Source.FillIds!.ToArray()).ToArray());
+        Assert.Equal(["BTC/btc1", "BTC/old", "ETH/eth1"], await ClaimsAsync(database, owner));
     }
 
     [VesselEventPostgresFact]

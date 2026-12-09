@@ -28,6 +28,11 @@
 - Notifications group a run's events through an indexed run id instead of reading the event
   payloads, so grouping stays fast as event history grows. The upgrade adds the column, fills
   it for retained events and replaces the old index.
+- Renamed or remapped contracts no longer import a venue fill twice: a fill is identified by
+  its venue trade ID within the account, and a trade reported under another contract keeps its
+  first copy and shows as an import conflict on its contract. The upgrade replaces the unique
+  index and stops, changing nothing, if a trade is already stored twice (see
+  `deploy/README.md`, "Duplicate imported fills").
 
 ### Fixed
 
