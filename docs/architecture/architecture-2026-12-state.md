@@ -158,7 +158,20 @@ Upgrade step: none (no migration). The monitor worker should get the same `Vesse
 
 ### #183 Summaries without full-history loads
 
-Not started.
+In review: branch `arch/183-bounded-summaries` (PR linked in trk #183). Overview totals, the sizing fallback and Review's
+imported positions read the Activity read model's stored operations, from current parts only (a stale part is rebuilt
+first): SQL counts and sums each account's period results, and applies the missing-execution rule per operation from its
+stored order keys and retained quantities with a live unique-key order lookup, and the allocated-fill rule by stored fill
+IDs. An expanded row finds its operation by key and aggregates only the account's markets connected to it
+(`ActivitySlice`), checked against the stored row. Still in memory, documented: Paper, `ReadModel=Memory`, a read that
+cannot settle, a Play's funding proof (account aggregate through the cache), and Sizing's Play record (every closed Play;
+the ladder walks all decided outcomes). Verified: recorded API fixtures unchanged (`ApiContractFixtureTests`); new tests
+compare every Overview grouping, period and scope, sizing, Review positions and every row's executions with the in-memory
+aggregate on the golden journal and a synthetic journal with scratch, partial, open, incomplete, missing-execution,
+omitted-execution and TP/SL cases over several accounts, and assert no whole-history load; allocated flags match.
+Backend Release build 0 warnings; Unit 973, UseCases 738 (1 skipped), Venues 1099 (5 skipped), Api 428, Integration 1636
+(2 S3 skipped) passed with the throwaway database. Upgrade step: `migrate` applies `20261209230000_ActivityOperationResults`
+(adds columns, marks every stored part out of date); the worker rebuilds them, or run `activity-rebuild --apply` ahead.
 
 ## #174 Venue import scaling
 
