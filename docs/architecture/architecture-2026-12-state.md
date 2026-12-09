@@ -160,7 +160,7 @@ generation. Upgrade step: none.
 
 ### #189 Recorded backend fixtures for API contracts
 
-In review: PR_LINK. `ApiContractFixtureTests` (Vessel.Integration.Tests) serves the synthetic golden journal through
+In review: [#183](https://github.com/sloppitty/vessel/pull/183). `ApiContractFixtureTests` (Vessel.Integration.Tests) serves the synthetic golden journal through
 the real API over PostgreSQL on its fixed clock and records `plays-api.json` (list pages, counts, a Closed and an Open
 Play, their executions, history), `activity-api.json` (pages, operation fills), `review-api.json` (document,
 exclusions, a process lane), `overview-summary-api.json` (by portfolio and by account) and `notifications-api.json`
