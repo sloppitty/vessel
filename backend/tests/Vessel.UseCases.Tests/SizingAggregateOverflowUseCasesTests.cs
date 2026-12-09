@@ -21,7 +21,7 @@ public sealed class SizingAggregateOverflowUseCasesTests : SizingAggregateOverfl
         // A win of 7e26 on a notional of 1 returns 7e28 percent; a loss of 1e-22 returns 1e-20 percent.
         store.Closed.Add(Closed(owner, pnl: 7 * E28 / 100, day: 2));
         store.Closed.Add(Closed(owner, pnl: -decimal.Parse("1e-22", NumberStyles.Float, CultureInfo.InvariantCulture), day: 3));
-        var result = await new SizingService(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
+        var result = await TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
         Assert.Equal((2, (string?)null, "default", "default"),
             (result.Record.DecidedPlays, result.Record.WinLossRatio, result.Limits.MaxStopSource, result.Limits.MinRewardRiskSource));
         Assert.Equal("70000000000000000000000000000", result.Record.AverageGainPercent);
@@ -29,7 +29,7 @@ public sealed class SizingAggregateOverflowUseCasesTests : SizingAggregateOverfl
 
         store.Closed.Clear();
         store.Closed.Add(Closed(owner, pnl: 1, day: 2));
-        var ordinary = await new SizingService(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
+        var ordinary = await TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
         Assert.DoesNotContain("win/loss ratio", ordinary.Notice);
     }
 
@@ -39,7 +39,7 @@ public sealed class SizingAggregateOverflowUseCasesTests : SizingAggregateOverfl
         var owner = Guid.NewGuid();
         var store = new MemorySizingStore();
         for (var day = 2; day < 12; day++) store.Closed.Add(Closed(owner, pnl: E28 / 100, day: day));
-        var result = await new SizingService(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
+        var result = await TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
         Assert.Equal((10, "10000000000000000000000000000"), (result.Record.Wins, result.Record.AverageGainPercent));
     }
 

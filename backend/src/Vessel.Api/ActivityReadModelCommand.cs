@@ -34,6 +34,20 @@ public static class ActivityReadModelCommand
         return await RunAsync(command, args, configuration, output, ct);
     }
 
+    /// <summary>The command's container: the API's venues and use cases over the offline stores, per assigned owner.</summary>
+    public static ServiceProvider Services(IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
+        // The venue descriptors decide which accounts have funding, exactly as the API's aggregate reads them.
+        services.AddVesselInfrastructure(configuration);
+        services.AddVesselApplication(configuration);
+        services.AddVesselOfflinePersistence(configuration);
+        services.AddPaperTrading();
+        return services.BuildServiceProvider();
+    }
+
     public static async Task<int> RunAsync(string command, string[] args, IConfiguration configuration, TextWriter output,
         CancellationToken ct = default)
     {
@@ -50,14 +64,7 @@ public static class ActivityReadModelCommand
         }
         try
         {
-            var services = new ServiceCollection();
-            services.AddLogging();
-            services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
-            // The venue descriptors decide which accounts have funding, exactly as the API's aggregate reads them.
-            services.AddVesselInfrastructure(configuration);
-            services.AddVesselApplication();
-            services.AddVesselOfflinePersistence(configuration);
-            await using var provider = services.BuildServiceProvider();
+            await using var provider = Services(configuration);
             var inventory = provider.GetRequiredService<IJournalOwnerInventory>();
             var scopes = provider.GetRequiredService<IOwnerScopeFactory>();
             int owners = 0, accounts = 0, stale = 0, rebuilt = 0, operations = 0, differences = 0;

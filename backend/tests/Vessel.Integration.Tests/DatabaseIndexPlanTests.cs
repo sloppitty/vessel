@@ -60,11 +60,11 @@ public sealed class DatabaseIndexPlanTests(ITestOutputHelper output)
         await using var db = new VesselDbContext(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
             .AddInterceptors(capture).Options, new CoreOwner(owner));
         var unit = TestUnitOfWork.For(db);
-        var monitor = new MonitorStore(db, unit, new NoServerState(), new ConfiguredOwnerDirectory(owner));
+        var monitor = new MonitorStore(db, unit, new NoServerState(), new ConfiguredOwnerDirectory(owner), new Vessel.Application.Monitoring.MonitorOptions());
         Assert.NotNull(await monitor.CaptureAsync(account, default));
         var newest = capture.Commands.Single(c => c.Sql.Contains("max(", StringComparison.OrdinalIgnoreCase));
         capture.Commands.Clear();
-        var found = await new PlayStore(db, unit).SearchAsync(Vessel.Application.Plays.JournalSearch.LikePattern("zephyrine"), TradingMode.Real, 0, 20, default);
+        var found = await new PlayStore(db, unit, TimeProvider.System).SearchAsync(Vessel.Application.Plays.JournalSearch.LikePattern("zephyrine"), TradingMode.Real, 0, 20, default);
         Assert.Equal(12, found.Total);
         // The first statement that filters the folded texts: the count of matching Plays.
         var count = capture.Commands.First(c => c.Sql.Contains("\"Folded\" LIKE", StringComparison.Ordinal));

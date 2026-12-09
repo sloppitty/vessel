@@ -33,7 +33,7 @@ public sealed class RiskObservationPostgresTests
     private static async Task SaveAsync(VesselDbContext db, Guid accountId, PerpetualVenueReadResult read)
     {
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(accountId, async locked =>
         {
             await store.SaveRefreshAsync(locked, read, default);
@@ -101,8 +101,7 @@ public sealed class RiskObservationPostgresTests
         await using (var db = database.Context(owner))
         {
             var playId = await db.Plays.Select(p => p.Id).SingleAsync();
-            var execution = await new PlayExecutionService(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-                TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db)).GetAsync(playId, default);
+            var execution = await TestCollaborators.Execution(db, TestVenues.With()).GetAsync(playId, default);
             Assert.Equal(("2", "82", "cross", Start.AddMinutes(9)), (execution.VenuePosition!.SignedQuantity, execution.VenuePosition.LiquidationPrice,
                 execution.VenuePosition.MarginMode, execution.VenuePosition.ObservedAtUtc));
             // At the first entry fill (minute 2), the first observation kept since then: minute 3, not the earlier one.
@@ -165,8 +164,8 @@ public sealed class RiskObservationPostgresTests
         }
         await using (var db = database.Context(owner))
         {
-            PlayExecutionService Service() => new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)),
-                TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db));
+            PlayExecutionService Service() => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)),
+                TestVenues.With(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
             var execution = await Service().GetAsync(playId, default);
             Assert.Equal(("80", Start.AddMinutes(4)), (execution.RiskAtFirstFill!.LiquidationPrice, execution.RiskAtFirstFill.ObservedAtUtc));
             var account = await db.Accounts.SingleAsync(a => a.Id == accountId);

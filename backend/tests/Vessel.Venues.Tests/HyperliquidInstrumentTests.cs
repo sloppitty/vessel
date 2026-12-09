@@ -23,7 +23,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             """;
         using var handler = Fixtures(meta);
         using var client = Client(handler);
-        var instruments = await new HyperliquidPerpetualReader(client, new TestClock())
+        var instruments = await TestCollaborators.Hyperliquid(client, new TestClock())
             .ReadInstrumentsAsync(CancellationToken.None);
         // Maintenance margin is half the initial margin at the maximum leverage.
         // 6 − szDecimals price decimals (Phase 2, item 14b), never below zero.
@@ -131,7 +131,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             Content = knownLength ? new StringContent(data) : new StreamingContent(new MemoryStream(Encoding.UTF8.GetBytes(data)))
         }));
         using var client = Client(handler);
-        await InvalidCatalogue(() => new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+        await InvalidCatalogue(() => TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
         Assert.Single(handler.Requests);
     }
 
@@ -153,7 +153,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
             Content = new StringContent("private-secret")
         }));
         using var client = Client(handler);
-        Func<Task> read = () => new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default);
+        Func<Task> read = () => TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default);
         var exception = status == HttpStatusCode.TooManyRequests
             ? await Assert.ThrowsAsync<VenueRateLimitException>(read)
             : await Assert.ThrowsAsync<VenueReadException>(read);
@@ -178,7 +178,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         });
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
         Assert.Equal(failure == "timeout" ? "Hyperliquid read timed out." : "Hyperliquid is unavailable. Try again later.",
             exception.Message);
         Assert.Null(exception.InnerException);
@@ -193,7 +193,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         using var handler = Fixtures(Meta);
         using var client = Client(handler);
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(caller.Token));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(caller.Token));
         Assert.Equal(caller.Token, exception.CancellationToken);
         Assert.Empty(handler.Requests);
     }
@@ -214,7 +214,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         });
         using var client = Client(handler);
         await AssertCatalogueCancellation(
-            new HyperliquidPerpetualReader(client, clock).ReadInstrumentsAsync(caller.Token), caller, callerCancels);
+            TestCollaborators.Hyperliquid(client, clock).ReadInstrumentsAsync(caller.Token), caller, callerCancels);
         Assert.Single(handler.Requests);
         Assert.Equal(1, clock.TimerCount);
         Assert.Equal(TimeSpan.FromSeconds(20), clock.Deadline);
@@ -237,7 +237,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         }));
         using var client = Client(handler);
         await AssertCatalogueCancellation(
-            new HyperliquidPerpetualReader(client, clock).ReadInstrumentsAsync(caller.Token), caller, callerCancels);
+            TestCollaborators.Hyperliquid(client, clock).ReadInstrumentsAsync(caller.Token), caller, callerCancels);
         Assert.Single(handler.Requests);
     }
 
@@ -250,7 +250,7 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
         }));
         using var client = Client(handler);
         var exception = await Assert.ThrowsAsync<VenueReadException>(() =>
-            new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default));
+            TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default));
         Assert.Equal("Hyperliquid is unavailable. Try again later.", exception.Message);
         Assert.Null(exception.InnerException);
     }
@@ -282,6 +282,6 @@ public sealed partial class HyperliquidAdapterTests : HyperliquidAdapterTestsSup
     {
         using var handler = Fixtures(meta);
         using var client = Client(handler);
-        return await new HyperliquidPerpetualReader(client, new TestClock()).ReadInstrumentsAsync(default);
+        return await TestCollaborators.Hyperliquid(client, new TestClock()).ReadInstrumentsAsync(default);
     }
 }

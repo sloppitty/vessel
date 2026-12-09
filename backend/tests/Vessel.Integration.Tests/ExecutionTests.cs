@@ -35,13 +35,13 @@ public sealed partial class ExecutionPostgresTests
         public Guid Owner => owner;
         public FixtureReader Reader => reader;
         public FakeOrderReader Orders => orders;
-        public WorkspaceService Workspace { get; } = new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
-        public PlayService Plays { get; } = new(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db));
-        public PlayExecutionService Execution => new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(orders), TimeProvider.System, TestUnitOfWork.For(db));
+        public WorkspaceService Workspace { get; } = new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
+        public PlayService Plays { get; } = new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoPaper);
+        public PlayExecutionService Execution => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), TestVenues.With(orders), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
         /// <summary>The owner's Check through the monitor: admission, then the worker's claim and run of that request.</summary>
         public Task<PlayExecutionDto> CheckAsync(Guid playId, bool expectCompleted = true, TimeProvider? time = null) => MonitorTestPaths.CheckAsync(db, owner,
             TestVenues.With(MonitorTestPaths.Advancing(reader), orders), playId, expectCompleted: expectCompleted, time: time);
-        public SizingService Sizing => new(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
+        public SizingService Sizing => TestCollaborators.Sizing(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
     }
 
     private static async Task<(CoreDatabase Database, Harness Harness, Guid Account)> SetUp()
@@ -153,7 +153,7 @@ public sealed partial class ExecutionPostgresTests
         Assert.Equal(("closed", ExactDecimal.Format(4.97m / 2.51m), "2.51", "100.4", "110", 3),
             (execution.Status, execution.Receipt!.EstimatedR, execution.Receipt.InitialRisk, execution.Receipt.AverageEntryPrice,
                 execution.Receipt.AverageExitPrice, execution.Receipt.FillCount));
-        var report = await new ReviewService(new ReviewStore(h.Db, new SizingStore(h.Db, TestUnitOfWork.For(h.Db))), clock)
+        var report = await TestCollaborators.Review(new ReviewStore(h.Db, new SizingStore(h.Db, TestUnitOfWork.For(h.Db))), clock)
             .GetAsync(new(Period: "all"), default);
         Assert.Equal(execution.Receipt.EstimatedR, Assert.Single(report.Plays).RMultiple);
     }

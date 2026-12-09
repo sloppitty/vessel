@@ -16,7 +16,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task Single_flight_survives_first_waiter_cancellation_and_caches_success()
     {
-        var cache = new ActivitySummaryCache(); var key = Key(); var started = new TaskCompletionSource();
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance); var key = Key(); var started = new TaskCompletionSource();
         var finish = new TaskCompletionSource(); var calls = 0; var unused = 0;
         CancellationToken shared = default;
         async Task<ActivitySummaries> Compute(CancellationToken ct)
@@ -38,7 +38,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task All_waiters_cancel_computation_and_new_call_does_not_join_or_cache_it()
     {
-        var cache = new ActivitySummaryCache(); var key = Key();
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance); var key = Key();
         var cancelled = new TaskCompletionSource();
         using var cancel = new CancellationTokenSource();
         var abandoned = cache.ReadAsync(key, async ct =>
@@ -57,7 +57,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task Slow_throwing_cancellation_callback_never_holds_the_gate_or_breaks_replacement()
     {
-        var cache = new ActivitySummaryCache(); var key = Key(); var hitKey = Key();
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance); var key = Key(); var hitKey = Key();
         await cache.ReadAsync(hitKey, _ => Task.FromResult(Value), Unused, default);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackReturned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -101,7 +101,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task Failed_flight_is_shared_but_not_cached()
     {
-        var cache = new ActivitySummaryCache(); var key = Key(); var finish = new TaskCompletionSource(); var calls = 0;
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance); var key = Key(); var finish = new TaskCompletionSource(); var calls = 0;
         async Task<ActivitySummaries> Compute(CancellationToken ct)
         { calls++; await finish.Task; throw new InvalidOperationException("fixture"); }
         var first = cache.ReadAsync(key, Compute, Unused, default);
@@ -120,6 +120,7 @@ public sealed class ActivitySummaryCacheTests
             new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Vessel:Activity:CacheCapacityBytes"] = capacity }).Build();
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddVesselPersistence(Config("0"));
         await using var provider = services.BuildServiceProvider();
         var cache = provider.GetRequiredService<ActivitySummaryCache>();
@@ -134,7 +135,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task Leverage_observations_count_toward_the_retained_memory_budget()
     {
-        var cache = new ActivitySummaryCache(capacity: 16 * 1024); var key = Key(); var calls = 0;
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance, capacity: 16 * 1024); var key = Key(); var calls = 0;
         var observed = Value with
         {
             Facts = Value.Facts with
@@ -155,7 +156,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task A_rebase_that_walks_the_history_again_is_measured_again_and_leaves_when_it_outgrows_the_cache()
     {
-        var cache = new ActivitySummaryCache(capacity: 16 * 1024); var key = Key(); var calls = 0;
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance, capacity: 16 * 1024); var key = Key(); var calls = 0;
         var small = Value with { Facts = Value.Facts with { Revision = 1 } };
         Task<ActivitySummaries> Compute(CancellationToken _) { calls++; return Task.FromResult(small); }
         var cached = await cache.ReadAsync(key, Compute, Unused, default);
@@ -204,7 +205,7 @@ public sealed class ActivitySummaryCacheTests
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         long ChargeOf(ActivitySummaryKey key, ActivitySummaries value) => (long)charge.Invoke(null, [key, value])!;
         // Room for the grown entry alone, or for both small ones, but not for the grown one beside another.
-        var cache = new ActivitySummaryCache(capacity: ChargeOf(oldest, grown) + ChargeOf(newer, other) - 1);
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance, capacity: ChargeOf(oldest, grown) + ChargeOf(newer, other) - 1);
         Task<ActivitySummaries> Of(ActivitySummaries value) { calls++; return Task.FromResult(value); }
         await cache.ReadAsync(oldest, _ => Of(tail), Unused, default);
         await cache.ReadAsync(newer, _ => Of(other), Unused, default);
@@ -220,7 +221,7 @@ public sealed class ActivitySummaryCacheTests
     [Fact]
     public async Task Owner_revision_and_inputs_are_separate_and_LRU_is_bounded()
     {
-        var cache = new ActivitySummaryCache(entryLimit: 2); var owner = Guid.NewGuid();
+        var cache = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance, entryLimit: 2); var owner = Guid.NewGuid();
         var first = Key(owner); var other = Key(); var calls = 0;
         Task<ActivitySummaries> Compute(CancellationToken _) { calls++; return Task.FromResult(Value); }
         await cache.ReadAsync(first, Compute, Unused, default);
@@ -231,7 +232,7 @@ public sealed class ActivitySummaryCacheTests
         await cache.ReadAsync(first with { Accounts = "" }, Compute, Unused, default);
         await cache.ReadAsync(first with { AccountId = Guid.NewGuid() }, Compute, Unused, default);
         Assert.Equal(6, calls);
-        var tiny = new ActivitySummaryCache(capacity: 1);
+        var tiny = new ActivitySummaryCache(Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.ActivitySummaryCache>.Instance, capacity: 1);
         await tiny.ReadAsync(first, Compute, Unused, default);
         await tiny.ReadAsync(first, Compute, Unused, default);
         Assert.Equal(8, calls);

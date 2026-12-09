@@ -19,14 +19,14 @@ internal static class MonitorTestPaths
     public const string RefreshFailed = "The venue refresh failed or was superseded by changed account settings. Try again later.";
 
     public static MonitorStore Store(VesselDbContext db, UnitOfWork work, MonitorOptions? options = null) =>
-        new(db, work, MonitorServerState.For(db), new ConfiguredOwnerDirectory(db.CurrentOwnerId), options);
+        new(db, work, MonitorServerState.For(db), new ConfiguredOwnerDirectory(db.CurrentOwnerId), options ?? new MonitorOptions());
 
     public static MonitorOptions Options() => new() { ManualCooldown = TimeSpan.Zero };
 
     public static PlayExecutionService Execution(VesselDbContext db, IVenueRegistry venues,
         IAccountCredentialReader? credentials = null, TimeProvider? time = null) =>
-        new(new PlayStore(db, TestUnitOfWork.For(db)), new ExecutionStore(db, TestUnitOfWork.For(db)), venues,
-            time ?? TimeProvider.System, TestUnitOfWork.For(db), credentials);
+        new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new ExecutionStore(db, TestUnitOfWork.For(db)), venues,
+            time ?? TimeProvider.System, TestUnitOfWork.For(db), credentials ?? TestCollaborators.NoCredentials, new Vessel.Application.Plays.Execution.PlayExecutionOptions(), TestCollaborators.NoActivity(TimeProvider.System), TestCollaborators.NoDiary);
 
     public static MonitorCoordinator Coordinator(VesselDbContext db, Guid owner, IVenueRegistry venues,
         IAccountCredentialReader? credentials = null, TimeProvider? time = null)
@@ -34,8 +34,8 @@ internal static class MonitorTestPaths
         var work = TestUnitOfWork.For(db);
         var options = Options();
         time ??= TimeProvider.System;
-        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), time), new WorkspaceStore(db, work), Execution(db, venues, credentials, time), venues,
-            credentials ?? new NoCredentials(), work, new NoEvents(), new NoCommands(), new CoreOwner(owner), options, time);
+        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), time), new WorkspaceStore(db, work, TimeProvider.System), Execution(db, venues, credentials, time), venues,
+            credentials ?? new NoCredentials(), work, new NoEvents(), new NoCommands(), new CoreOwner(owner), options, time, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
     }
 
     /// <summary>POST /api/accounts/{id}/sync: admit, run on the caller's lease, then read the account.</summary>
@@ -45,7 +45,7 @@ internal static class MonitorTestPaths
         var coordinator = Coordinator(db, owner, venues, credentials, time);
         if (!await coordinator.RunAsync(await coordinator.AdmitRefreshAsync(accountId, "test-" + Guid.NewGuid().ToString("N"), ct), ct))
             throw new ProblemException(502, RefreshFailed);
-        return await new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), venues,
+        return await new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), venues,
             TestUnitOfWork.For(db)).AccountAsync(accountId, TradingMode.Real, ct);
     }
 
@@ -59,7 +59,7 @@ internal static class MonitorTestPaths
         var work = TestUnitOfWork.For(db);
         time ??= TimeProvider.System;
         var coordinator = Coordinator(db, owner, venues, credentials, time);
-        var view = new MonitorExecutionView(new PlayStore(db, work), new WorkspaceStore(db, work), venues, coordinator);
+        var view = new MonitorExecutionView(new PlayStore(db, work, TimeProvider.System), new WorkspaceStore(db, work, TimeProvider.System), venues, coordinator, TestCollaborators.NoEvaluator);
         var accepted = await view.RequestAsync(playId, ct);
         var accountId = accepted.Monitor.AccountId;
         var lease = await MonitorTestPaths.Store(db, work, Options()).ClaimAsync(accountId, accepted.RequestId, "test-worker",

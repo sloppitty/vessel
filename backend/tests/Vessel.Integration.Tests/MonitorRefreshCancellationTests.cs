@@ -141,9 +141,9 @@ public sealed class MonitorRefreshCancellationTests
             var options = new MonitorOptions { ManualCooldown = Cooldown };
             var store = DispatchProxy.Create<IMonitorStore, BusyCaptureStore>();
             ((BusyCaptureStore)store).Inner = MonitorTestPaths.Store(db, work, options);
-            var coordinator = new MonitorCoordinator(store, new WorkspaceStore(db, work),
+            var coordinator = new MonitorCoordinator(store, new WorkspaceStore(db, work, TimeProvider.System),
                 MonitorTestPaths.Execution(db, venues, time: clock), venues, new NoCredentials(), work, new NoEvents(),
-                new NoCommands(), new CoreOwner(owner), options, clock);
+                new NoCommands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
             var lease = await coordinator.AdmitRefreshAsync(id, "test-" + Guid.NewGuid().ToString("N"), default);
             ((BusyCaptureStore)store).Armed = true;
             var error = await Assert.ThrowsAsync<PostgresException>(() => coordinator.RunAsync(lease, default));
@@ -198,7 +198,7 @@ public sealed class MonitorRefreshCancellationTests
 
     private static async Task<Guid> CreateVenueAccount(VesselDbContext db, Guid owner, ControlledReader reader)
     {
-        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner),
+        var service = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner),
             TestVenues.With(reader), TestUnitOfWork.For(db));
         var portfolio = await service.CreatePortfolioAsync(new("Trading"), default);
         return (await service.CreateAccountAsync(new(portfolio.Id, "Hyperliquid", "hyperliquid",
@@ -212,12 +212,12 @@ public sealed class MonitorRefreshCancellationTests
         var venues = TestVenues.With(reader);
         var work = TestUnitOfWork.For(db);
         var options = new MonitorOptions { ManualCooldown = Cooldown };
-        var coordinator = new MonitorCoordinator(MonitorTestPaths.Store(db, work, options), new WorkspaceStore(db, work),
+        var coordinator = new MonitorCoordinator(MonitorTestPaths.Store(db, work, options), new WorkspaceStore(db, work, TimeProvider.System),
             MonitorTestPaths.Execution(db, venues, time: clock), venues, new NoCredentials(), work, new NoEvents(),
-            new NoCommands(), new CoreOwner(owner), options, clock);
+            new NoCommands(), new CoreOwner(owner), options, clock, TestCollaborators.NoEvaluator, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         if (!await coordinator.RunAsync(await coordinator.AdmitRefreshAsync(id, "test-" + Guid.NewGuid().ToString("N"), ct), ct))
             throw new ProblemException(502, MonitorTestPaths.RefreshFailed);
-        return await new WorkspaceService(new WorkspaceStore(db, work), new CoreOwner(owner), venues, work).AccountAsync(id, TradingMode.Real, ct);
+        return await new WorkspaceService(new WorkspaceStore(db, work, TimeProvider.System), new CoreOwner(owner), venues, work).AccountAsync(id, TradingMode.Real, ct);
     }
 
     private sealed class Clock : TimeProvider

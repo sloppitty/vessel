@@ -29,11 +29,11 @@ builder.Services.AddVesselInfrastructure(builder.Configuration);
 builder.Services.AddVesselIdentityDirectory(builder.Configuration);
 builder.Services.AddVesselIdentityApi();
 builder.Services.AddVesselPersistence(builder.Configuration);
-builder.Services.AddVesselApplication();
+builder.Services.AddVesselApplication(builder.Configuration);
 builder.Services.AddPaperTrading();
 // The API stages events and module commands as PostgreSQL notifications; it runs no module and listens to nothing.
 builder.AddVesselMessaging(MessagingHosting.ApiDeployment);
-builder.Services.AddVesselMonitoring(builder.Configuration);
+builder.Services.AddVesselMonitoring();
 builder.Services.AddVesselNotifications(builder.Configuration);
 // Read-only first-use warm-up; readiness waits for it (bounded by its timeout).
 builder.Services.AddSingleton<StartupWarmup>();

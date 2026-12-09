@@ -30,7 +30,7 @@ public sealed class HyperliquidMarketStreamTests
     {
         var sockets = new FakeSocketFactory();
         var time = new ManualTime(DateTimeOffset.FromUnixTimeMilliseconds(1_790_927_520_000));
-        return (new HyperliquidMarketStream(sockets, time, NullLogger<HyperliquidMarketStream>.Instance), sockets, time);
+        return (new HyperliquidMarketStream(sockets, time, NullLogger<HyperliquidMarketStream>.Instance, HyperliquidMarketStream.DefaultEndpoint), sockets, time);
     }
 
     private static async Task<FakeSocket> Connected(FakeSocketFactory sockets, int count = 1)

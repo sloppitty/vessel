@@ -24,7 +24,7 @@ public sealed class LeverageObservationPostgresTests
     private static async Task SaveAsync(VesselDbContext db, Guid accountId, PerpetualVenueReadResult read)
     {
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(accountId, async locked =>
         {
             await store.SaveRefreshAsync(locked, read, default);
@@ -187,7 +187,7 @@ public sealed class LeverageObservationPostgresTests
         Assert.Empty((await ActivityTestSupport.Activity(db).PageAsync()).Operations);
 
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(account.Id, async locked =>
         {
             await store.DeleteAccountAsync(locked, default);

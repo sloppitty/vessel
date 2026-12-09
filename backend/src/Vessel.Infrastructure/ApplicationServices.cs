@@ -19,12 +19,14 @@ namespace Vessel.Infrastructure;
 
 /// <summary>
 /// Application use-case registrations shared by both hosts (API and worker), so they resolve the same scoped
-/// collaborators. Persistence registers only the DbContext and the stores behind their ports.
+/// collaborators. Persistence registers only the DbContext and the stores behind their ports. Every dependency is
+/// required: a host without a collaborator registers an explicit null object, never a constructor default.
 /// </summary>
 public static class ApplicationServices
 {
-    public static IServiceCollection AddVesselApplication(this IServiceCollection services)
+    public static IServiceCollection AddVesselApplication(this IServiceCollection services, IConfiguration configuration)
     {
+        AddSettings(services, configuration);
         services.TryAddSingleton<UserReadLimits>();
         services.TryAddScoped<AccountReadPolicy>();
         services.AddScoped<WorkspaceService>();
@@ -60,23 +62,31 @@ public static class ApplicationServices
     }
 
     /// <summary>
-    /// The monitor use cases and <c>Vessel:Monitor</c> settings. The API always registers them (Check and Refresh);
-    /// a worker only when it runs the monitor module.
+    /// <c>Vessel:Monitor</c>, <c>Vessel:Plays</c> and funding settings, validated once. Every host binds them, with or
+    /// without the monitor module: open risk, the monitor store and Play execution read them too.
     /// </summary>
-    public static IServiceCollection AddVesselMonitoring(this IServiceCollection services, IConfiguration configuration)
+    private static void AddSettings(IServiceCollection services, IConfiguration configuration)
     {
         var options = new MonitorOptions();
-        configuration.GetSection("Vessel:Monitor").Bind(options);
+        configuration.GetSection(MonitorOptions.Section).Bind(options);
         options.Validate();
-        services.AddSingleton(options);
+        services.TryAddSingleton(options);
         var plays = new PlayExecutionOptions();
         configuration.GetSection(PlayExecutionOptions.Section).Bind(plays);
         plays.Validate();
-        services.AddSingleton(plays);
+        services.TryAddSingleton(plays);
         var funding = new FundingOptions();
         configuration.GetSection(FundingOptions.Section).Bind(funding);
         funding.Validate();
-        services.AddSingleton(funding);
+        services.TryAddSingleton(funding);
+    }
+
+    /// <summary>
+    /// The monitor use cases. The API always registers them (Check and Refresh); a worker only when it runs the monitor
+    /// module. Their settings come from <see cref="AddVesselApplication"/>.
+    /// </summary>
+    public static IServiceCollection AddVesselMonitoring(this IServiceCollection services)
+    {
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<UserReadLimits>();
         services.TryAddScoped<AccountReadPolicy>();

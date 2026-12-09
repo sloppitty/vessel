@@ -49,7 +49,7 @@ public sealed class VesselEventTransportTests(ITestOutputHelper output)
             if (rollback) throw new InvalidOperationException("Synthetic rollback after the notification was staged.");
             return Task.CompletedTask;
         }};
-        var work = new UnitOfWork(db, [sink, verifyStage]);
+        var work = new UnitOfWork(db, [sink, verifyStage], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(async () =>
         {
             await sink.AppendAsync(draft, default);

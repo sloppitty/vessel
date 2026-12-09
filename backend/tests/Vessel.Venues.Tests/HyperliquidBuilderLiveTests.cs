@@ -23,7 +23,7 @@ public sealed class HyperliquidBuilderLiveTests
     private static string? Address => Environment.GetEnvironmentVariable("Vessel_TEST_HYPERLIQUID_ADDRESS");
 
     private static HyperliquidPerpetualReader Reader() =>
-        new(new HttpClient { BaseAddress = new Uri("https://api.hyperliquid.xyz/"), Timeout = TimeSpan.FromSeconds(20) }, TimeProvider.System, null, true);
+        TestCollaborators.Hyperliquid(new HttpClient { BaseAddress = new Uri("https://api.hyperliquid.xyz/"), Timeout = TimeSpan.FromSeconds(20) }, TimeProvider.System, true);
 
     [LiveFact]
     public async Task Catalogue_lists_gold_and_its_chart_and_context_work()

@@ -53,12 +53,14 @@ public sealed class ActivityCachePostgresTests
     private static ServiceProvider Provider(CoreDatabase database, Reads reads, bool verifyReleased = false)
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddVesselPersistence(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["ConnectionStrings:Vessel"] = database.ConnectionString }).Build());
         services.AddScoped<IJournalOwnerContext, AssignedOwnerContext>();
         services.AddSingleton(reads);
         services.AddScoped<IActivityStore, CountingStore>();
         if (verifyReleased) services.AddScoped<IVenueRegistry, ReleasedConnectionRegistry>();
+        else services.AddSingleton(TestCollaborators.NoVenues);
         return services.BuildServiceProvider();
     }
     private static async Task<ActivitySummaries> Read(ServiceProvider provider, Guid owner, Guid? account = null, IReadOnlySet<Guid>? ids = null)
@@ -180,10 +182,10 @@ public sealed class ActivityCachePostgresTests
         await using var scope = provider.GetRequiredService<IOwnerScopeFactory>().Create(owner);
         var reader = scope.Services.GetRequiredService<IActivitySummaryReader>();
         await using var dbRead = database.Context(owner);
-        var store = new WorkspaceStore(dbRead, TestUnitOfWork.For(dbRead));
+        var store = new WorkspaceStore(dbRead, TestUnitOfWork.For(dbRead), TimeProvider.System);
         var workspace = new WorkspaceService(store, new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(dbRead));
-        var cold = new ActivityService(new ActivityStore(dbRead), store, new Clock());
-        var cached = new ActivityService(new ActivityStore(dbRead), store, new Clock(), summaries: reader);
+        var cold = TestCollaborators.Activity(new ActivityStore(dbRead), store, new Clock());
+        var cached = TestCollaborators.Activity(new ActivityStore(dbRead), store, new Clock(), summaries: reader);
         foreach (var selected in new[] { "all", "unassigned", $"portfolio:{portfolio.Id}", $"account:{first.Id}" })
         {
             foreach (var query in new[]
@@ -284,7 +286,7 @@ public sealed class ActivityCachePostgresTests
             Positions = [result.Snapshot.Positions[0] with { SignedQuantity = quantity ?? -0.5m, EntryPrice = 60000m, Leverage = leverage ? 5 : null }]
         };
         await using var worker = database.Context(account.OwnerId);
-        var unit = TestUnitOfWork.For(worker); var store = new WorkspaceStore(worker, unit);
+        var unit = TestUnitOfWork.For(worker); var store = new WorkspaceStore(worker, unit, TimeProvider.System);
         await unit.ExecuteAsync(() => store.WithAccountLockAsync(account.Id, async locked =>
         { await store.SaveRefreshAsync(locked, result with { Snapshot = snapshot }, default); return true; }, default), default);
     }
@@ -479,7 +481,7 @@ public sealed class ActivityCachePostgresTests
         await using var writer = database.Context(owner);
         await writer.Database.OpenConnectionAsync();
         await writer.Database.ExecuteSqlRawAsync("SET default_transaction_isolation = 'serializable'");
-        await new UnitOfWork(writer).ExecuteAsync(() =>
+        await new UnitOfWork(writer, [], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance).ExecuteAsync(() =>
         {
             Assert.Equal(System.Data.IsolationLevel.ReadCommitted, writer.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel);
             writer.Accounts.Add(new(Guid.NewGuid(), owner, "manual", "Fixture", TradingMode.Real));
@@ -503,7 +505,7 @@ public sealed class ActivityCachePostgresTests
             result.Snapshot.ObservedAtUtc.AddDays(-1), result.Snapshot.ObservedAtUtc, true, "complete fixture") };
         await using (var worker = database.Context(owner))
         {
-            var unit = TestUnitOfWork.For(worker); var store = new WorkspaceStore(worker, unit);
+            var unit = TestUnitOfWork.For(worker); var store = new WorkspaceStore(worker, unit, TimeProvider.System);
             await unit.ExecuteAsync(() => store.WithAccountLockAsync(account.Id, async locked =>
             { await store.SaveRefreshAsync(locked, result, default); return true; }, default), default);
         }

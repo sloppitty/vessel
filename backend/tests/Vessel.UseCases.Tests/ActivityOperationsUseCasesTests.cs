@@ -235,7 +235,7 @@ public sealed class ActivityOperationsUseCasesTests : ActivityOperationsTestsSup
             [fills[0].Id] = named, [fills[1].Id] = named, [fills[2].Id] = unreadable, [fills[3].Id] = unreadable, [fills[4].Id] = named,
         });
         var store = new Store(facts, new Dictionary<Guid, string> { [named] = "BTC breakout" });
-        var page = await new ActivityService(store, Workspace(facts), new Clock(Now)).PageAsync(new(), default);
+        var page = await TestCollaborators.Activity(store, Workspace(facts), new Clock(Now)).PageAsync(new(), default);
 
         var rows = page.Operations.OrderBy(o => o.OpenedAtUtc).ToList();
         Assert.Equal(4, rows.Count);
@@ -245,7 +245,7 @@ public sealed class ActivityOperationsUseCasesTests : ActivityOperationsTestsSup
         Assert.Equal("unassigned", rows[3].PlayAssociation); Assert.Null(rows[3].PlayTitle);
         Assert.Equal(new[] { named, unreadable }.Order(), store.RequestedTitles.Order());
         // The version identifies operation facts, not titles: renaming a Play does not flag Activity as changed.
-        var renamed = await new ActivityService(new Store(facts, new Dictionary<Guid, string> { [named] = "Renamed" }), Workspace(facts),
+        var renamed = await TestCollaborators.Activity(new Store(facts, new Dictionary<Guid, string> { [named] = "Renamed" }), Workspace(facts),
             new Clock(Now)).PageAsync(new(), default);
         Assert.Equal("Renamed", renamed.Operations.Single(o => o.PlayId == named && o.PlayAssociation == "linked").PlayTitle);
         Assert.Equal(page.Version, renamed.Version);
@@ -259,7 +259,7 @@ public sealed class ActivityOperationsUseCasesTests : ActivityOperationsTestsSup
         var fills = Enumerable.Range(0, 30).SelectMany(n => new[] { Fill(2 * n), Fill(2 * n + 1, "sell", "close") }).ToList();
         var links = fills.Select((f, i) => (f.Id, Play: plays[i / 2])).ToDictionary(x => x.Id, x => x.Play);
         var store = new Store(new ActivityFacts([Account(AccountId)], fills, [], links), plays.ToDictionary(p => p, p => $"Play {plays.IndexOf(p)}"));
-        var page = await new ActivityService(store, Workspace(store.Facts), new Clock(Now)).PageAsync(new(Page: "2", PageSize: "25"), default);
+        var page = await TestCollaborators.Activity(store, Workspace(store.Facts), new Clock(Now)).PageAsync(new(Page: "2", PageSize: "25"), default);
         Assert.Equal(5, page.Operations.Count);
         Assert.Equal(plays.Take(5).Order(), store.RequestedTitles.Order());
         Assert.All(page.Operations, o => Assert.Equal($"Play {plays.IndexOf(o.PlayId!.Value)}", o.PlayTitle));
@@ -289,7 +289,7 @@ public sealed class ActivityOperationsUseCasesTests : ActivityOperationsTestsSup
     private static readonly DateTimeOffset Now = Start.AddDays(10);
     private sealed class Clock(DateTimeOffset now) : TimeProvider { public override DateTimeOffset GetUtcNow() => now; }
     private static ActivityService Service(ActivityFacts facts, MemoryWorkspaceStore? workspace = null, DateTimeOffset? now = null) =>
-        new(new Store(facts), workspace ?? Workspace(facts), new Clock(now ?? Now));
+        TestCollaborators.Activity(new Store(facts), workspace ?? Workspace(facts), new Clock(now ?? Now));
 
     private sealed record Report(IReadOnlyList<ActivityOperationDto> Operations, int TotalOperationCount, int RetainedFillCount,
         IReadOnlyList<ActivityCoverageDto> Coverage);

@@ -15,7 +15,7 @@ namespace Vessel.Tests;
 
 public sealed class CorePostgresTests
 {
-    private static WorkspaceService Service(VesselDbContext db, Guid owner, FixtureReader reader) => new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
+    private static WorkspaceService Service(VesselDbContext db, Guid owner, FixtureReader reader) => new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
     /// <summary>The owner's account Refresh through the monitor path, as POST /api/accounts/{id}/sync runs it.</summary>
     private static Task<AccountDto> Refresh(VesselDbContext db, Guid owner, FixtureReader reader, Guid id) =>
         MonitorTestPaths.RefreshAsync(db, owner, TestVenues.With(reader), id);

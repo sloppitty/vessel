@@ -18,7 +18,7 @@ namespace Vessel.Application.Risk;
 /// retained facts only: no venue call, no estimate of fees, slippage or funding, and nothing is enforced.
 /// </summary>
 public sealed class OpenRiskService(IOpenRiskStore store, IWorkspaceStore workspaceStore, WorkspaceService workspace,
-    IVenueRegistry venues, IJournalOwnerContext owner, TimeProvider time, IUnitOfWork unitOfWork, MonitorOptions? monitor = null)
+    IVenueRegistry venues, IJournalOwnerContext owner, TimeProvider time, IUnitOfWork unitOfWork, MonitorOptions monitor)
 {
     public const string Notice = "Open risk is the loss if every current stop of each Planned and Open Play fills, at the plan's prices: " +
         "not a venue guarantee. Filled entries count from their average fill, unfilled ones at their planned price. " +
@@ -152,7 +152,7 @@ public sealed class OpenRiskService(IOpenRiskStore store, IWorkspaceStore worksp
         if (fact.Play.Status != PlayStatus.Open || fact.ManualLedger || venues.Descriptor(fact.Play.VenueId)?.Capabilities.ManualExecutions == true)
             return null;
         if (fact.Coverage is not { } coverage) return NotChecked;
-        var interval = (monitor ?? new MonitorOptions()).Interval;
+        var interval = monitor.Interval;
         var now = time.GetUtcNow();
         if (coverage.CheckedAtUtc < now - interval * 2) return MonitorCoverageStates.Stale;
         if (coverage.CheckedAtUtc > now + MaxClockSkew) return MonitorCoverageStates.Unknown;

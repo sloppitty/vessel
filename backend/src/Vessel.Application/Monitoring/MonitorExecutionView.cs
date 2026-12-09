@@ -11,7 +11,7 @@ namespace Vessel.Application.Monitoring;
 
 /// <summary>Composes stored monitor state without changing execution writes or introducing an importer/service cycle.</summary>
 public sealed class MonitorExecutionView(IPlayStore plays, IWorkspaceStore workspace, IVenueRegistry venues,
-    MonitorCoordinator monitor, IMonitorEvaluator? evaluator = null)
+    MonitorCoordinator monitor, IMonitorEvaluator evaluator)
 {
     public async Task<PlayExecutionDto> ComposeAsync(PlayExecutionDto execution, CancellationToken ct)
     {
@@ -21,7 +21,7 @@ public sealed class MonitorExecutionView(IPlayStore plays, IWorkspaceStore works
         return execution with
         {
             Monitor = await monitor.AccountAsync(play.AccountId, ct),
-            Discrepancies = evaluator is null ? [] : await evaluator.ReadAsync(play.AccountId, play.Id, ct),
+            Discrepancies = await evaluator.ReadAsync(play.AccountId, play.Id, ct),
             Watches = await monitor.WatchesAsync(play.Id, ct)
         };
     }

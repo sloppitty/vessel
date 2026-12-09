@@ -8,7 +8,7 @@ public sealed class MarketStreamApiUseCasesTests : MarketStreamApiTestsSupport
 {
 
     private static MarketStreamService Service(IWorkspaceStore store, IMarketStream stream, MarketStreamLimiter? limiter = null, TimeProvider? time = null) =>
-        new(store, TestVenues.With(stream), limiter ?? new MarketStreamLimiter(), time ?? TimeProvider.System);
+        new(store, TestVenues.With(stream), limiter ?? new MarketStreamLimiter(), time ?? TimeProvider.System, TestCollaborators.NoOwner);
 
     // Service-level behaviour with a deterministic clock.
 

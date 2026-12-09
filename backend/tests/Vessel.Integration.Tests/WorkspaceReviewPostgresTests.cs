@@ -14,7 +14,7 @@ namespace Vessel.Tests;
 public sealed class WorkspaceReviewPostgresTests
 {
     private static WorkspaceService Service(VesselDbContext db, Guid owner, FixtureReader? reader = null) =>
-        new(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader ?? new FixtureReader()), TestUnitOfWork.For(db));
+        new(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader ?? new FixtureReader()), TestUnitOfWork.For(db));
     /// <summary>The owner's account Refresh through the monitor path, as POST /api/accounts/{id}/sync runs it.</summary>
     private static Task<AccountDto> Refresh(VesselDbContext db, Guid owner, Guid id, FixtureReader? reader = null) =>
         MonitorTestPaths.RefreshAsync(db, owner, TestVenues.With(reader ?? new FixtureReader()), id);
@@ -29,7 +29,7 @@ public sealed class WorkspaceReviewPostgresTests
         await using (var db = database.Context(owner))
             await TestUnitOfWork.For(db).ExecuteAsync(async () =>
             {
-                await new WorkspaceStore(db, TestUnitOfWork.For(db)).AddAccountAsync(account, default);
+                await new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System).AddAccountAsync(account, default);
                 return true;
             }, default);
         await using var read = database.Context(owner);
@@ -120,7 +120,7 @@ public sealed class WorkspaceReviewPostgresTests
         await using var database = await CoreDatabase.CreateAsync(); var owner = Guid.NewGuid(); var address = "0x" + new string('d', 40);
         var statuses = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
         {
-            await using var db = database.Context(owner); var store = new WorkspaceStore(db, TestUnitOfWork.For(db));
+            await using var db = database.Context(owner); var store = new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System);
             var account = new Account(Guid.NewGuid(), owner, "hyperliquid", "Source", TradingMode.Real); account.Configure(null, address, null);
             try { return await TestUnitOfWork.For(db).ExecuteAsync(async () => { await store.AddAccountAsync(account, default); return 201; }, default); }
             catch (ProblemException error)
@@ -335,8 +335,8 @@ public sealed class WorkspaceReviewPostgresTests
             Assert.Contains("WHERE", query.Sql); Assert.Contains("IsEnabled", query.Sql);
         });
         await targetService.UpdateAccountAsync(id, new("Disabled", null, false, 2), TradingMode.Real, default);
-        Assert.Null(await new WorkspaceStore(target, TestUnitOfWork.For(target)).SnapshotAsync(id, default));
-        await using var foreign = database.Context(Guid.NewGuid()); Assert.Null(await new WorkspaceStore(foreign, TestUnitOfWork.For(foreign)).SnapshotAsync(unrelated, default));
+        Assert.Null(await new WorkspaceStore(target, TestUnitOfWork.For(target), TimeProvider.System).SnapshotAsync(id, default));
+        await using var foreign = database.Context(Guid.NewGuid()); Assert.Null(await new WorkspaceStore(foreign, TestUnitOfWork.For(foreign), TimeProvider.System).SnapshotAsync(unrelated, default));
     }
 
     [PostgresFact]

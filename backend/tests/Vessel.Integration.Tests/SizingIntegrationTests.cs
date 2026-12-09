@@ -29,9 +29,9 @@ public sealed class SizingPostgresTests
         var reader = new FixtureReader();
         reader.Result = reader.Result with { Fills = [] };
         var orders = new FakeOrderReader();
-        var workspace = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
-        var plays = new PlayService(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db));
-        var sizing = new SizingService(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
+        var workspace = new WorkspaceService(new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System), new CoreOwner(owner), TestVenues.With(reader), TestUnitOfWork.For(db));
+        var plays = new PlayService(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), TimeProvider.System, TestUnitOfWork.For(db), TestCollaborators.NoPaper);
+        var sizing = TestCollaborators.Sizing(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(db));
         var account = await workspace.CreateAccountAsync(new(null, "Venue", "hyperliquid", "0x" + Guid.NewGuid().ToString("N") + "00000000"), default);
 
         var play = await plays.CreateAsync(new CreatePlayRequest(account.Id, "BTC", "venue", "Breakout", TestPlays.Plan()), TradingMode.Real, default);
@@ -47,11 +47,11 @@ public sealed class SizingPostgresTests
 
         Assert.Equal("2.5", (await sizing.UpdateSettingsAsync(new("2.5"), TradingMode.Real, default)).Settings.RiskPercent);
         await using (var again = database.Context(owner))
-            Assert.Equal("2.5", (await new SizingService(new SizingStore(again, TestUnitOfWork.For(again)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(again)).GetAsync(TradingMode.Real, default)).Settings.RiskPercent);
+            Assert.Equal("2.5", (await TestCollaborators.Sizing(new SizingStore(again, TestUnitOfWork.For(again)), new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.For(again)).GetAsync(TradingMode.Real, default)).Settings.RiskPercent);
 
         await using (var other = database.Context(Guid.NewGuid()))
         {
-            var foreign = await new SizingService(new SizingStore(other, TestUnitOfWork.For(other)), new CoreOwner(Guid.NewGuid()), TimeProvider.System, TestUnitOfWork.For(other)).GetAsync(TradingMode.Real, default);
+            var foreign = await TestCollaborators.Sizing(new SizingStore(other, TestUnitOfWork.For(other)), new CoreOwner(Guid.NewGuid()), TimeProvider.System, TestUnitOfWork.For(other)).GetAsync(TradingMode.Real, default);
             Assert.Equal((0, "1.25"), (foreign.Record.ClosedPlays, foreign.Settings.RiskPercent));
         }
 

@@ -27,7 +27,7 @@ public sealed class PartialPositionReadPostgresTests
     private static async Task SaveAsync(VesselDbContext db, Guid accountId, PerpetualVenueReadResult read)
     {
         var work = TestUnitOfWork.For(db);
-        var store = new WorkspaceStore(db, work);
+        var store = new WorkspaceStore(db, work, TimeProvider.System);
         await work.ExecuteAsync(() => store.WithAccountLockAsync(accountId, async locked =>
         {
             await store.SaveRefreshAsync(locked, read, default);
@@ -40,10 +40,10 @@ public sealed class PartialPositionReadPostgresTests
     private static async Task<View> ReadAsync(CoreDatabase database, Guid owner, Guid accountId)
     {
         await using var db = database.Context(owner);
-        var store = new WorkspaceStore(db, TestUnitOfWork.For(db));
+        var store = new WorkspaceStore(db, TestUnitOfWork.For(db), TimeProvider.System);
         var workspace = new WorkspaceService(store, new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.For(db));
         // No venue registry: open operations take the snapshot path of unrealized P&L.
-        var activity = new ActivityService(new ActivityStore(db), store, TimeProvider.System);
+        var activity = TestCollaborators.Activity(new ActivityStore(db), store, TimeProvider.System);
         return new(await new OverviewSummaryService(store, workspace, activity, new SizingStore(db, TestUnitOfWork.For(db)), TimeProvider.System).GetAsync("account", "all", "all", TradingMode.Real, default),
             await workspace.AccountAsync(accountId, TradingMode.Real, default), await workspace.OverviewAsync(TradingMode.Real, default),
             (await workspace.SnapshotAsync(accountId, TradingMode.Real, default))!, await activity.PageAsync(new ActivityQuery(), default));

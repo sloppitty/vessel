@@ -23,7 +23,7 @@ public sealed class PaperReportingTests : PaperReportingTestsSupport
             var paper = Paper(fixture.Owner, net);
             fixture.Accounts.Add(paper.Account); fixture.Portfolios.Add(paper.Portfolio); fixture.Closed.Add(paper.Facts);
         }
-        var paperResult = await new ReviewService(fixture, new Clock()).GetAsync(new(Period: "all", TradingMode: "paper"), default);
+        var paperResult = await TestCollaborators.Review(fixture, new Clock()).GetAsync(new(Period: "all", TradingMode: "paper"), default);
         Assert.Equal((real.Metrics.Count, real.Metrics.Wins, real.Metrics.Losses, real.Metrics.Net, real.Metrics.Payoff),
             (paperResult.Metrics.Count, paperResult.Metrics.Wins, paperResult.Metrics.Losses, paperResult.Metrics.Net, paperResult.Metrics.Payoff));
         Assert.All(paperResult.Plays, p => { Assert.Equal("paper", p.ExecutionSource); Assert.Equal("paper-simulation", p.Local!.Basis); });
@@ -47,9 +47,9 @@ public sealed class PaperReportingTests : PaperReportingTestsSupport
             OccurredAtUtc = entry ? At.AddHours(-1) : At
         };
         var facts = Facts(paper) with { Accounts = [real, paper.Account], Fills = [Fill(true), Fill(false)] };
-        var activity = new ActivityService(new ActivityRows(facts), workspace, new Clock());
+        var activity = TestCollaborators.Activity(new ActivityRows(facts), workspace, new Clock());
         var store = new MemorySizingStore();
-        var service = new SizingService(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None, activity);
+        var service = TestCollaborators.Sizing(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None, activity);
         var before = await service.GetAsync(TradingMode.Real, default);
         store.Closed.Add(paper.Facts);
         var after = await service.GetAsync(TradingMode.Real, default);
@@ -83,7 +83,7 @@ public sealed class PaperReportingTests : PaperReportingTestsSupport
         var realAccount = new Account(Guid.NewGuid(), owner, "hyperliquid", "Real empty account", TradingMode.Real);
         workspace.Accounts.Add(realAccount);
         var facts = Facts(papers) with { Accounts = workspace.Accounts };
-        var service = new ActivityService(new ActivityRows(facts), workspace, new Clock());
+        var service = TestCollaborators.Activity(new ActivityRows(facts), workspace, new Clock());
         var real = await service.PageAsync(new(), default);
         Assert.Equal((0, 0, 0), (real.TotalCount, real.ScopeCount, real.RetainedFillCount));
         Assert.Empty(real.Facets.Contracts);
@@ -129,10 +129,10 @@ public sealed class PaperReportingTests : PaperReportingTestsSupport
     {
         var paper = Paper(owner, 20, state, issues: ["Synthetic source window unresolved."]);
         var store = new MemorySizingStore(); store.Closed.Add(paper.Facts);
-        var sizing = await new SizingService(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None).GetAsync(TradingMode.Paper, default);
+        var sizing = await TestCollaborators.Sizing(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None).GetAsync(TradingMode.Paper, default);
         Assert.Equal(0, sizing.Record.ClosedPlays);
         var fixture = new ReviewFixture(); fixture.Accounts.Add(paper.Account); fixture.Portfolios.Add(paper.Portfolio); fixture.Closed.Add(paper.Facts);
-        var review = new ReviewService(fixture, new Clock());
+        var review = TestCollaborators.Review(fixture, new Clock());
         var result = await review.GetAsync(new(Period: "all", TradingMode: "paper"), default);
         Assert.Equal(0, result.Metrics.Count);
         Assert.Equal(1, result.Coverage.IncompleteExecutions);
@@ -146,7 +146,7 @@ public sealed class PaperReportingTests : PaperReportingTestsSupport
     public async Task Paper_setting_write_is_rejected_without_touching_shared_real_preference()
     {
         var store = new MemorySizingStore();
-        var service = new SizingService(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None);
+        var service = TestCollaborators.Sizing(store, new CoreOwner(owner), new Clock(), TestUnitOfWork.None);
         var problem = await Assert.ThrowsAsync<ProblemException>(() => service.UpdateSettingsAsync(new("2"), TradingMode.Paper, default));
         Assert.Equal(409, problem.StatusCode); Assert.Equal(0, store.Saves); Assert.Null(store.Settings);
     }

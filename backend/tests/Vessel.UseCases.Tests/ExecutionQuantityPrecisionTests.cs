@@ -175,7 +175,7 @@ public sealed class ExecutionQuantityPrecisionTests : ExecutionQuantityPrecision
         sizing.Closed.Add(f.Facts);
 
         var report = await review.Service.GetAsync(new("all"), default);
-        var record = await new SizingService(sizing, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
+        var record = await TestCollaborators.Sizing(sizing, new CoreOwner(f.Account.OwnerId), new ReviewClock(), TestUnitOfWork.None).GetAsync(TradingMode.Real, default);
 
         Assert.Equal(0, report.Metrics.Count);
         Assert.Equal(1, report.Coverage.IncompleteExecutions);

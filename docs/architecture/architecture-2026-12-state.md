@@ -64,7 +64,24 @@ Verified on 2026-12-09 against `scripts/test-db.sh`: Release build 0 warnings, 0
 
 ### #179 Required constructor dependencies
 
-Not started.
+PR [#181](https://github.com/sloppitty/vessel/pull/181). About 27 services lost their `= null` constructor defaults
+(Play execution, monitor coordinator and execution view, open risk, candles and market stream, Activity, Plays, sizing,
+review, Play bundle export, the Activity read model, summary reader and cache, the stores' clocks, the unit of work, the
+monitor store, worker heartbeats, subscription maintenance, the Hyperliquid and Lighter readers and the market stream
+endpoint), with the code that handled their absence. `AddVesselApplication(configuration)` binds the `Vessel:Monitor`,
+`Vessel:Plays` and funding settings in every host (workers without the monitor module used to get defaults), every
+worker registers the Paper use cases, persistence registers `TimeProvider.System`, and `Vessel:Activity:ReadModel=Memory`
+registers `AggregateActivityPages` explicitly. Test-only stand-ins and builders are in `TestKit/TestCollaborators.cs`.
+`HostCompositionTests` resolves every Vessel service of the API, seven worker module combinations (paper included) and
+the three offline command containers with `ValidateOnBuild`/`ValidateScopes`, and shows a removed registration failing at
+build. One test of the removed no-Activity sizing path was deleted. In shipped hosts the owner context was always
+registered, so the per-user candle bucket was never shared; no user-visible change and no CHANGELOG line.
+
+Verified on 2026-12-09 against `scripts/test-db.sh` (pinned SDK in Docker): Release build 0 warnings, 0 errors; Unit 948
+passed; UseCases 738 passed, 1 skipped; Venues 1079 passed, 5 skipped; Api 428 passed; Integration 1585 passed, 2 skipped
+(S3), 15 m 27 s. An earlier run hung only because a stale run of mine shared the same database. Upgrade step:
+none; workers without the monitor module now also validate `Vessel:Monitor`, `Vessel:Plays` and funding settings at
+startup, which the API already did with the same environment.
 
 ### #180 Opt-in migrate in Compose
 

@@ -96,7 +96,7 @@ public sealed class PlayServiceTests
         venue = new Account(Guid.NewGuid(), owner, "hyperliquid", "Venue", TradingMode.Real);
         manual = new Account(Guid.NewGuid(), owner, "manual", "Manual", TradingMode.Real);
         store.Accounts.AddRange(venue, manual);
-        service = new PlayService(store, objects, TimeProvider.System, TestUnitOfWork.Saving(store.SaveAsync));
+        service = new PlayService(store, objects, TimeProvider.System, TestUnitOfWork.Saving(store.SaveAsync), TestCollaborators.NoPaper);
     }
 
     private Task<PlayDto> Create(Account? account = null, string? instrument = "BTC", string source = "venue", PlayPlanDocument? plan = null) =>

@@ -68,9 +68,9 @@ public sealed partial class MonitorPostgresTests
     {
         var work = TestUnitOfWork.For(db);
         var options = new MonitorOptions();
-        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), clock), new WorkspaceStore(db, work), new Importer(),
-            venues, new Credentials(), work, sink ?? new EventSink(), new Commands(), new CoreOwner(owner), options, clock, log: log,
-            funding: new FundingOptions());
+        return new(new MonitorWorkerOnline(MonitorTestPaths.Store(db, work, options), clock), new WorkspaceStore(db, work, TimeProvider.System), new Importer(),
+            venues, new Credentials(), work, sink ?? new EventSink(), new Commands(), new CoreOwner(owner), options, clock, log: (IMonitorRunLog?)log ?? TestCollaborators.NoRunLog,
+            funding: new FundingOptions(), evaluator: TestCollaborators.NoEvaluator);
     }
 
     /// <summary>An account that keeps its history, checked once so it has a check schedule the funding runs must leave alone.</summary>

@@ -386,7 +386,7 @@ internal sealed class DiscrepancyDatabaseScope : IAsyncDisposable
         Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(connection)
             .AddInterceptors(capture).Options, new CoreOwner(owner));
         Events = new(Db, capture, new DiscrepancyOutbox(), Options.Create(new VesselEventSettings()));
-        Work = new(Db, [Events]); Store = new(Db, Work);
+        Work = new(Db, [Events], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance); Store = new(Db, Work);
         Service = new(Store, Work, new CoreOwner(owner), Events, new(), f.Clock);
     }
     public Task<MonitorEvaluationResult> Evaluate(MonitorEvaluation evaluation) => Work.ExecuteAsync(async () =>

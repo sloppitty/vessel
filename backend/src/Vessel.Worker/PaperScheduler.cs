@@ -53,7 +53,7 @@ public sealed class PaperWorkerOptions
 public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirectory owners,
     [FromKeyedServices(DatabasePools.Dedicated)] NpgsqlDataSource data,
     IServerStateStore server, PaperWorkerOptions options, TimeProvider time, ILogger<PaperScheduler> logger,
-    WorkerProgress? progress = null) : BackgroundService
+    WorkerProgress progress) : BackgroundService
 {
     private Guid? afterOwner;
 
@@ -172,7 +172,7 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
                         cache.Add(key, window);
                         // A tick reads one bounded window after another (each within the 20-second venue read deadline):
                         // a finished read, failed or not, is progress for the stale-worker watchdog, not for health.
-                        progress?.Advance("paper");
+                        progress.Advance("paper");
                     }
                     if (window.Candles is { } candles) shared.Add(key.Contract, candles);
                     else
@@ -292,6 +292,6 @@ public sealed class PaperScheduler(IOwnerScopeFactory scopes, IJournalOwnerDirec
     {
         // Paper keeps its last heartbeat on a failed write; it goes stale on its own.
         await HeartbeatFile.WriteAsync(options.HeartbeatFile, time.GetUtcNow(), options.HeartbeatTimeout, ct);
-        progress?.Advance("paper");
+        progress.Advance("paper");
     }
 }

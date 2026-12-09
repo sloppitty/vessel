@@ -42,7 +42,7 @@ public sealed class VesselEventParticipationTests
         }};
         Exception? admissionError = null;
         var second = new Hook { Before = async () => { gate.SetResult(); admissionError = await late!; } };
-        work = new(db, [first, second]);
+        work = new(db, [first, second], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         await work.ExecuteAsync(() => Task.FromResult(true), default);
         await using var outside = database.Context(owner);
         var committed = await outside.Accounts.CountAsync();
@@ -57,7 +57,7 @@ public sealed class VesselEventParticipationTests
         var owner = Guid.NewGuid();
         await using var db = database.Context(owner);
         var store = new VesselEventStore(db, new(), new Outbox(), Options.Create(new VesselEventSettings()));
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<Exception>? late = null;
         Exception? admissionError = null;
@@ -92,7 +92,7 @@ public sealed class VesselEventParticipationTests
         Exception? admissionError = null;
         var outbox = new Outbox { OnStage = async () => { gate.TrySetResult(); admissionError = await late!; } };
         var store = new VesselEventStore(db, capture, outbox, Options.Create(new VesselEventSettings()));
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var account = new Account(Guid.NewGuid(), owner, "manual", "Original", TradingMode.Real);
         var play = TestPlays.Create(account, new("manual", "BTC"));
         // The unawaited callback still holds the root participation, so its overlap poisons the live unit.
@@ -149,7 +149,7 @@ public sealed class VesselEventParticipationTests
         // Even identical owners and TWO real transactions do not make the other context admissible.
         await using (var otherTransaction = await other.Database.BeginTransactionAsync())
         {
-            var work = new UnitOfWork(db, [store]);
+            var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
             await work.ExecuteAsync(async () =>
             {
                 await RejectAll(otherStore);
@@ -169,7 +169,7 @@ public sealed class VesselEventParticipationTests
         var capture = new VesselEventMutationCapture();
         await using var db = Context(database, owner, capture);
         var store = Store(db, capture);
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var account = new Account(Guid.NewGuid(), owner, "manual", "Synthetic", TradingMode.Real);
         var play = TestPlays.Create(account, new("manual", "BTC"));
         await work.ExecuteAsync(() =>
@@ -205,7 +205,7 @@ public sealed class VesselEventParticipationTests
         await using var db = Context(database, owner, new VesselEventMutationCapture());
         var objects = new EvidenceObjects(db);
         // The production service writes the object first, then a short unit of work owns the metadata transaction.
-        var work = new UnitOfWork(db);
+        var work = new UnitOfWork(db, [], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var service = new EvidenceService(new EvidenceStore(db, work), objects, EvidenceLimits.Default,
             new CoreOwner(owner), TimeProvider.System, work);
         var uploaded = await service.UploadAsync(play.Id, new MemoryStream(EvidenceFixtures.Png),
@@ -258,7 +258,7 @@ public sealed class VesselEventParticipationTests
         {
             if (origin == "hook" && !gate.Task.IsCompleted) await ReleaseLate();
         }};
-        var work = new UnitOfWork(db, [firstHook, secondHook, store]);
+        var work = new UnitOfWork(db, [firstHook, secondHook, store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         if (origin is "committed" or "rolled-back")
         {
             var earlier = work.ExecuteAsync(() =>
@@ -313,7 +313,7 @@ public sealed class VesselEventParticipationTests
         var gate = new SaveGate();
         await using var db = Context(database, owner, gate);
         var store = Store(db);
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var account = new Account(Guid.NewGuid(), owner, "manual", "Must roll back", TradingMode.Real);
         Task<Exception>? late = null;
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync(() =>
@@ -342,7 +342,7 @@ public sealed class VesselEventParticipationTests
         var gate = new RollbackGate();
         await using var db = Context(database, owner, gate);
         var store = Store(db);
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         Task? late = null;
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteAsync<bool>(() =>
         {
@@ -378,7 +378,7 @@ public sealed class VesselEventParticipationTests
         var gate = new ReadGate();
         await using var db = Context(database, owner, gate);
         var store = Store(db);
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         Task? dangling = null;
         try
         {

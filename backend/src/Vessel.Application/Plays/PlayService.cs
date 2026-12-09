@@ -18,7 +18,7 @@ namespace Vessel.Application.Plays;
 /// only performs the owner's transitions: plan, pause, resume and cancel. Nothing is sent to a venue.
 /// </summary>
 public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore objects, TimeProvider time, IUnitOfWork unitOfWork,
-    IPaperTradingService? paper = null)
+    IPaperTradingService paper)
 {
     public const int MaxUnpagedPlays = 200, MaxSearchLength = 100;
 
@@ -122,7 +122,7 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         // at or beyond the entry; the fills are read under the Play lock, so none arrives in between.
         var plan = play.Origin == PlayOrigin.Retrospective ? PlayDocuments.Serialize(request.Plan)
             : PlayDocuments.Serialize(PlayDocuments.Normalize(request.Plan, PlayDocuments.Read(play.Plan),
-                play.TradingMode == TradingMode.Paper ? (await RequirePaper().GetExecutionProofAsync(play.Id, ct)).ExecutedEntryIds
+                play.TradingMode == TradingMode.Paper ? (await paper.GetExecutionProofAsync(play.Id, ct)).ExecutedEntryIds
                     : await ExecutedEntriesAsync(store, play, ct)));
         var drawings = PlayDocuments.NormalizeDrawings(request.Drawings);
         var now = time.GetUtcNow();
@@ -143,7 +143,7 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         var review = play.Annotate(request.Title ?? "", request.Review ?? "", now, request.StructuredReview);
         if (revision is not null) store.Add(revision);
         if (revision is not null && play.TradingMode == TradingMode.Paper)
-            await RequirePaper().ActivateRevisionAsync(play, ct);
+            await paper.ActivateRevisionAsync(play, ct);
         if (review is not null) store.Add(review);
         return ToDto(play, current.Document);
     }, ct, destinationAccountId: request.AccountId), ct);
@@ -191,8 +191,8 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         }
         if (play.TradingMode == TradingMode.Paper)
         {
-            if (play.Status == PlayStatus.Planned) await RequirePaper().ArmAsync(play, ct);
-            else if (play.Status is PlayStatus.Paused or PlayStatus.Cancelled) await RequirePaper().SuspendAsync(play, ct);
+            if (play.Status == PlayStatus.Planned) await paper.ArmAsync(play, ct);
+            else if (play.Status is PlayStatus.Paused or PlayStatus.Cancelled) await paper.SuspendAsync(play, ct);
         }
         return await ToDtoAsync(store, play, ct);
     }, ct), ct);
@@ -304,7 +304,7 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
     /// </summary>
     private async Task RequireFilledEntriesKept(Play play, PlayPlanDocument next, CancellationToken ct)
     {
-        var filled = play.TradingMode == TradingMode.Paper ? (await RequirePaper().GetExecutionProofAsync(play.Id, ct)).ExecutedEntryIds
+        var filled = play.TradingMode == TradingMode.Paper ? (await paper.GetExecutionProofAsync(play.Id, ct)).ExecutedEntryIds
             : await store.FilledEntryIdsAsync(play.Id, ct);
         var current = PlayDocuments.Read(play.Plan);
         var linked = await store.LinkedPlanReferencesAsync(play.Id, ct);
@@ -406,7 +406,6 @@ public sealed partial class PlayService(IPlayStore store, IEvidenceObjectStore o
         Outcome = JournalSearch.Dto(play.Outcome),
     };
 
-    private IPaperTradingService RequirePaper() => paper ?? throw new ProblemException(503, "Paper execution is unavailable.");
     public static string? CompletionName(ReviewCompletionKind? kind) => kind switch
     {
         ReviewCompletionKind.Completed => "completed", ReviewCompletionKind.NotNeeded => "not-needed", ReviewCompletionKind.Legacy => "legacy",

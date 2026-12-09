@@ -19,9 +19,9 @@ namespace Vessel.Tests;
 public sealed partial class ExecutionPostgresTests
 {
     /// <summary>The execution service with the diary's request store, which allocation requests are idempotent through.</summary>
-    private static PlayExecutionService Allocating(Harness h) => new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db)),
+    private static PlayExecutionService Allocating(Harness h) => new(new PlayStore(h.Db, TestUnitOfWork.For(h.Db), TimeProvider.System),
         new ExecutionStore(h.Db, TestUnitOfWork.For(h.Db)), TestVenues.With(h.Orders), TimeProvider.System, TestUnitOfWork.For(h.Db),
-        diary: new DiaryStore(h.Db, TestUnitOfWork.For(h.Db)));
+        diary: new DiaryStore(h.Db, TestUnitOfWork.For(h.Db)), credentials: TestCollaborators.NoCredentials, executionOptions: new Vessel.Application.Plays.Execution.PlayExecutionOptions(), activity: TestCollaborators.NoActivity(TimeProvider.System));
 
     private static async Task<PlayDto> PlannedShort(Harness h, Guid account, string title)
     {
@@ -173,7 +173,7 @@ public sealed partial class ExecutionPostgresTests
         Assert.Equal(("planned", "open", "Entry fill of 1 at 100 on order 24, allocated from a shared fill."),
             (history.StatusChanges.Last().From, history.StatusChanges.Last().To, history.StatusChanges.Last().Note));
         // The opened Play's entry counts as filled for its plan, as a linked entry fill does.
-        Assert.Contains("entry-1", await new PlayStore(h.Db, TestUnitOfWork.For(h.Db)).FilledEntryIdsAsync(c, default));
+        Assert.Contains("entry-1", await new PlayStore(h.Db, TestUnitOfWork.For(h.Db), TimeProvider.System).FilledEntryIdsAsync(c, default));
     }
 
     [PostgresFact]
@@ -363,13 +363,13 @@ public sealed partial class ExecutionPostgresTests
         var activity = ActivityTestSupport.Activity(h.Db);
         Assert.Contains((await activity.PageAsync()).Operations, o => o.Direction == "short" && o.Status == "closed" && o.PlayAssociation == "unassigned");
         var store = new SizingStore(h.Db, TestUnitOfWork.For(h.Db));
-        var review = new ReviewService(new ReviewStore(h.Db, store), TimeProvider.System, TestVenues.With(), new ActivityReviewPositions(activity, store));
+        var review = TestCollaborators.Review(new ReviewStore(h.Db, store), TimeProvider.System, TestVenues.With(), new ActivityReviewPositions(activity, store));
         var report = await review.GetAsync(new(Period: "all", Positions: "include"), default);
         // Both Plays are left out as not allocated, and their trades are neither scored nor listed as imported positions.
         Assert.Equal((2, 0, 0), (report.Coverage.NotAllocated, report.Positions!.Positions, report.Positions.Omitted));
         Assert.Empty(report.Plays);
         // No decided Play, and no Activity operation holding a split fill: the sizing record has no source.
-        var sizing = new SizingService(store, new CoreOwner(h.Owner), TimeProvider.System, TestUnitOfWork.For(h.Db), activity);
+        var sizing = TestCollaborators.Sizing(store, new CoreOwner(h.Owner), TimeProvider.System, TestUnitOfWork.For(h.Db), activity);
         var record = (await sizing.GetAsync(TradingMode.Real, default)).Record;
         Assert.Equal((SizingService.SourceNone, 0), (record.Source, record.ClosedPlays));
     }
@@ -465,7 +465,7 @@ public sealed class FillAllocationEventTests
             .UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options, new CoreOwner(owner));
         var store = new Vessel.Persistence.Events.VesselEventStore(db, capture, new NoOutbox(),
             Microsoft.Extensions.Options.Options.Create(new Vessel.Persistence.Events.VesselEventSettings()));
-        var work = new UnitOfWork(db, [store]);
+        var work = new UnitOfWork(db, [store], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         var entry = Order(owner, account.Id, "entry", "buy", now);
         var exit = Order(owner, account.Id, "exit", "sell", now);
         await work.ExecuteAsync(async () =>

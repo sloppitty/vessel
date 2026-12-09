@@ -80,7 +80,7 @@ public sealed class NotificationServerStateTests
         try
         {
             var heartbeat = new NotificationHeartbeat(runtime.Services.GetRequiredService<NotificationWorkerState>(),
-                new() { Deployment = "notifications", Modules = ["notifications"] }, new() { HeartbeatFile = file }, runtime.Clock);
+                new() { Deployment = "notifications", Modules = ["notifications"] }, new() { HeartbeatFile = file }, runtime.Clock, new Vessel.Worker.WorkerProgress(TimeProvider.System));
             var maintenance = runtime.Maintenance(heartbeat);
             await runtime.RequestAsync(runtime.First);
             runtime.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -109,7 +109,7 @@ public sealed class NotificationServerStateTests
         {
             var state = runtime.Services.GetRequiredService<NotificationWorkerState>();
             var worker = new WorkerSettings { Deployment = "notifications", Modules = ["notifications"] };
-            var heartbeat = new NotificationHeartbeat(state, worker, new() { HeartbeatFile = file }, runtime.Clock);
+            var heartbeat = new NotificationHeartbeat(state, worker, new() { HeartbeatFile = file }, runtime.Clock, new Vessel.Worker.WorkerProgress(TimeProvider.System));
             var maintenance = runtime.Maintenance(heartbeat);
             await runtime.RequestAsync(runtime.First);
             await runtime.RequestAsync(runtime.Second);

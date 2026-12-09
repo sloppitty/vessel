@@ -63,7 +63,7 @@ public sealed class ReviewExportTests
             new Vessel.Domain.Sizing.PlayOutcome(Guid.NewGuid(), at, 9.7m, 100, null, true)) { Fees = "stablecoins (nominal USD)=0.3" };
         var omitted = new ReviewPosition($"{Guid.NewGuid()}:short", account.Id, "ETH", "short", at.AddMinutes(-5), null)
             { Omission = "Its execution history is incomplete." };
-        var service = new ReviewService(f, new ReviewClock(), TestVenues.With(), new Positions(scored, omitted));
+        var service = TestCollaborators.Review(f, new ReviewClock(), TestVenues.With(), new Positions(scored, omitted));
         var report = await service.GetAsync(new(Positions: "include"), default);
         Assert.Equal(1, report.Positions!.Omitted);
         var rows = Rows((await service.ExportAsync(new(Positions: "include"), default)).Content);

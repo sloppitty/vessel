@@ -10,7 +10,7 @@ namespace Vessel.Tests;
 public sealed class SizingServiceUseCasesTests : SizingServiceTestsValues
 {
     private readonly MemorySizingStore store = new();
-    private SizingService Service => new(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None);
+    private SizingService Service => TestCollaborators.Sizing(store, new CoreOwner(owner), TimeProvider.System, TestUnitOfWork.None);
 
     [Fact]
     public async Task Get_uses_the_default_risk_and_reports_the_record_newest_first()

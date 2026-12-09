@@ -27,7 +27,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup();
         var clock = new Clock(); var reader = new Reader(); var cache = new CandleCache(clock);
-        var service = new CandleService(store, TestVenues.With(reader), cache, clock);
+        var service = new CandleService(store, TestVenues.With(reader), cache, clock, TestCollaborators.NoOwner);
         var end = clock.Now.ToUnixTimeMilliseconds() - 3 * step + offset;
         await service.CandlesAsync(account.Id, "BTC", interval, end, default);
         clock.Now += TimeSpan.FromSeconds(10);
@@ -42,7 +42,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup();
         var clock = new Clock { Now = DateTimeOffset.Parse(now) };
-        var reader = new Reader(); var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock);
+        var reader = new Reader(); var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-93).ToUnixTimeMilliseconds();
         await service.CandlesAsync(account.Id, "BTC", "1M", end, default);
         clock.Now += TimeSpan.FromHours(23);
@@ -57,7 +57,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup();
         var clock = new Clock(); var cache = new CandleCache(clock); var reader = new Reader();
-        var service = new CandleService(store, TestVenues.With(reader), cache, clock);
+        var service = new CandleService(store, TestVenues.With(reader), cache, clock, TestCollaborators.NoOwner);
         var result = await service.CandlesAsync(account.Id, "BTC", "1h",
             future ? clock.Now.AddHours(1).ToUnixTimeMilliseconds() : null, default);
         // The cached window runs to the end of the requested end time's hour.
@@ -76,7 +76,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup();
         var clock = new Clock(); var reader = new Reader { Empty = true };
-        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock);
+        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddHours(historical ? -4 : 0).ToUnixTimeMilliseconds();
         await service.CandlesAsync(account.Id, "BTC", "1h", end, default);
         clock.Now += TimeSpan.FromMilliseconds(59999);
@@ -92,7 +92,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup();
         var clock = new Clock(); var reader = new Reader();
-        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock);
+        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-1).ToUnixTimeMilliseconds();
         await service.CandlesAsync(account.Id, "BTC", "1h", end, default);
         clock.Now += TimeSpan.FromHours(24) - TimeSpan.FromMilliseconds(1);
@@ -148,7 +148,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
         var (_, store, account) = Setup(); var clock = new Clock();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reader = new Reader { Wait = ct => release.Task.WaitAsync(ct) };
-        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock);
+        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         using var cancelled = new CancellationTokenSource();
         var first = service.CandlesAsync(account.Id, "BTC", "1h", null, cancelled.Token);
         await reader.Started.Task;
@@ -166,7 +166,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup(); var clock = new Clock();
         var reader = new Reader { Failure = new VenueReadException("private") };
-        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock);
+        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var failure = await Assert.ThrowsAsync<ProblemException>(() => service.CandlesAsync(account.Id, "BTC", "1h", null, default));
         Assert.Equal(502, failure.StatusCode);
         reader.Failure = null;
@@ -180,7 +180,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
     {
         var (_, store, account) = Setup(); var clock = new Clock(); var reader = new Reader();
         var cache = new CandleCache(clock);
-        var service = new CandleService(store, TestVenues.With(reader), cache, clock);
+        var service = new CandleService(store, TestVenues.With(reader), cache, clock, TestCollaborators.NoOwner);
         var original = await service.CandlesAsync(account.Id, "BTC", "1h", null, default);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         reader.Wait = ct => release.Task.WaitAsync(ct);
@@ -204,7 +204,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
         var (_, store, account) = Setup(); var clock = new Clock(); var reader = new Reader();
         var catalogue = new FixtureReader();
         catalogue.Result = catalogue.Result with { Instruments = [new("1000PEPE", 2, 10, "USDC", VenueContractId: "kPEPE")] };
-        var service = new CandleService(store, TestVenues.With(reader, catalogue), new CandleCache(clock), clock);
+        var service = new CandleService(store, TestVenues.With(reader, catalogue), new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-1).ToUnixTimeMilliseconds();
         var result = await service.CandlesAsync(account.Id, "1000PEPE", "1h", end, default);
         Assert.Equal("1000PEPE", result.Instrument);
@@ -225,7 +225,7 @@ public sealed class CandleCachingTests : CandleCachingTestsSupport
         var intervals = new List<string> { "1h" };
         var descriptor = HyperliquidPerpetualReader.Descriptor with { Intervals = intervals };
         var registry = new VenueRegistry([descriptor], [new FixtureReader()], [], [reader], [], [], [], []);
-        var service = new CandleService(store, registry, new CandleCache(clock), clock);
+        var service = new CandleService(store, registry, new CandleCache(clock), clock, TestCollaborators.NoOwner);
         var end = clock.Now.AddDays(-1).ToUnixTimeMilliseconds();
         await service.CandlesAsync(account.Id, "BTC", "1h", end, default);
         intervals.Remove("1h");

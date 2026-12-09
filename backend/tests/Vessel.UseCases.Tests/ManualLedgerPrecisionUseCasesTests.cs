@@ -178,7 +178,7 @@ public sealed class ManualLedgerPrecisionUseCasesTests : ManualLedgerPrecisionTe
         private readonly List<ManualExecutionHistory> history = [];
         private readonly List<DiaryRequest> requests = [];
         public DiaryService Service => new(Plays, this, this, new VenueRegistry([VenueDescriptor.Manual], [], [], [], [], [], [], []), new ReviewClock(), TestUnitOfWork.None);
-        public ReviewService Review => new(this, new ReviewClock());
+        public ReviewService Review => TestCollaborators.Review(this, new ReviewClock());
 
         public PrecisionFixture(string direction)
         {

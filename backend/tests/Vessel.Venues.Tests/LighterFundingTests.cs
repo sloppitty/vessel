@@ -96,7 +96,7 @@ public sealed class LighterFundingTests
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
     private static LighterReader Reader(Handler handler, Credentials? credentials = null) =>
-        new(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
+        TestCollaborators.Lighter(new HttpClient(new LighterAuthenticationHandler { InnerHandler = handler })
             { BaseAddress = new Uri("https://mainnet.zklighter.elliot.ai/") }, new Clock(), credentials ?? new(Token));
 
     private static Account Account(string venue = "lighter", string? source = Source, bool enabled = true)

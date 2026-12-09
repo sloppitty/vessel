@@ -448,7 +448,7 @@ public sealed class VesselEventTests : VesselEventTestsValues
         var closed = (await EventReads.ReadAsync(db, 0, 200, default)).Events.Where(e => e.Type == "play.closed")
             .ToDictionary(e => e.Subject.PlayId!.Value, e => e.OccurredAt);
         Assert.Equal([exits[0], exits[1], now], closed.Values.Order());
-        var sizing = await new SizingService(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System,
+        var sizing = await TestCollaborators.Sizing(new SizingStore(db, TestUnitOfWork.For(db)), new CoreOwner(owner), TimeProvider.System,
             TestUnitOfWork.For(db)).GetAsync(TradingMode.Real, default);
         Assert.Equal(3, sizing.Record.Recent.Count);
         Assert.All(sizing.Record.Recent, row =>
@@ -647,7 +647,7 @@ public sealed class VesselEventTests : VesselEventTestsValues
             Db = new(new DbContextOptionsBuilder<VesselDbContext>().UseNpgsql(database.ConnectionString)
                 .AddInterceptors(capture).Options, new CoreOwner(owner));
             Store = new(Db, capture, Outbox, Options.Create(settings ?? new VesselEventSettings()));
-            work = new(Db, afterStage is null ? [Store] : [Store, afterStage]);
+            work = new(Db, afterStage is null ? [Store] : [Store, afterStage], Microsoft.Extensions.Logging.Abstractions.NullLogger<Vessel.Persistence.UnitOfWork>.Instance);
         }
         public Task<T> ExecuteAsync<T>(Func<Task<T>> operation, CancellationToken ct) => work.ExecuteAsync(operation, ct);
         public Task SaveChangesAsync(CancellationToken ct) => work.SaveChangesAsync(ct);

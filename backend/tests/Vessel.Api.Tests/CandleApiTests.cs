@@ -53,7 +53,7 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
     }
 
     private static HyperliquidPerpetualReader ReaderFor(Handler handler) =>
-        new(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
+        TestCollaborators.Hyperliquid(new HttpClient(handler) { BaseAddress = new Uri("https://api.hyperliquid.xyz/") }, TimeProvider.System);
 
     [Fact]
     public async Task Requires_authentication()
@@ -279,7 +279,7 @@ public sealed class CandleApiTests(CandleApiTests.InvalidParameterHost host) : I
         // A non-empty live window expires after the 10 s live lifetime (an empty one is kept for 60 s).
         var reader = new Candles { Result = [new(1_789_999_200_000L, 1_790_002_799_999L, "1", "2", "0.5", "1.5", "3", 4)] };
         var time = new FixedTime(DateTimeOffset.FromUnixTimeMilliseconds(1_790_000_003_000L));
-        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(time), time);
+        var service = new CandleService(store, TestVenues.With(reader), new CandleCache(time), time, TestCollaborators.NoOwner);
         var first = await service.CandlesAsync(account.Id, "BTC", "1h", null, default);
         time.Now = time.Now.AddSeconds(4);
         await service.CandlesAsync(account.Id, "BTC", "1h", null, default);

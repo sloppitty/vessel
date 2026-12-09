@@ -16,7 +16,7 @@ public partial class OverviewSummaryTestsSupport
     {
         store = new(owner);
         activityStore = new(store, owner, fundingStates);
-        service = new(store, new(store, new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.None), new(activityStore, store, new Clock()), orders, new Clock());
+        service = new(store, new(store, new CoreOwner(owner), TestVenues.With(), TestUnitOfWork.None), TestCollaborators.Activity(activityStore, store, new Clock()), orders, new Clock());
     }
     internal sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => Now; }
     internal sealed class SummaryActivityStore(MemoryWorkspaceStore store, Guid owner, List<Vessel.Domain.Workspace.AccountFundingState>? funding = null)

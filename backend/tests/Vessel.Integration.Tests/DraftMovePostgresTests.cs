@@ -14,7 +14,7 @@ namespace Vessel.Tests;
 public sealed class DraftMovePostgresTests
 {
     private static PlayService Service(VesselDbContext db) =>
-        new(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(), new ManualTime(DateTimeOffset.UnixEpoch), TestUnitOfWork.For(db));
+        new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(), new ManualTime(DateTimeOffset.UnixEpoch), TestUnitOfWork.For(db), TestCollaborators.NoPaper);
 
     private static UpdatePlayRequest Update(PlayDto play, Guid accountId, string? title = null, string? review = null) =>
         new(play.Summary.Version, accountId, play.Summary.Instrument, play.Summary.InstrumentSource,
@@ -134,7 +134,7 @@ public sealed class DraftMovePostgresTests
         await moving.Database.OpenConnectionAsync();
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var workspace = new WorkspaceStore(disabling, TestUnitOfWork.For(disabling));
+        var workspace = new WorkspaceStore(disabling, TestUnitOfWork.For(disabling), TimeProvider.System);
         var disable = TestUnitOfWork.For(disabling).ExecuteAsync(() => workspace.WithManagementLockAsync(() => workspace.WithAccountLockAsync(second.Summary.AccountId, async account =>
         {
             reached.TrySetResult();

@@ -35,9 +35,9 @@ public sealed class MonitorDiscrepancyRound2PostgresTests
             VenueOrderStatus.Filled, "filled", f.Clock.Now.AddMinutes(-2)));
         await using var scope = database.Scope(f);
         var monitor = MonitorTestPaths.Store(scope.Db, scope.Work);
-        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(monitor, f.Clock), new WorkspaceStore(scope.Db, scope.Work), new NoImporter(),
+        var coordinator = new MonitorCoordinator(new MonitorWorkerOnline(monitor, f.Clock), new WorkspaceStore(scope.Db, scope.Work, TimeProvider.System), new NoImporter(),
             TestVenues.With(new FixedReader(f), new FixedOrders(f)), new NoCredentials(), scope.Work, scope.Events, new NoCommands(),
-            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service);
+            new CoreOwner(f.Account.OwnerId), new MonitorOptions(), f.Clock, scope.Service, TestCollaborators.NoRunLog, new Vessel.Application.Monitoring.FundingOptions());
         var request = await coordinator.RequestAsync(f.Account.Id, default);
         var lease = (await monitor.ClaimAsync(f.Account.Id, request.RequestId, "worker", f.Clock.Now, default))!;
         Assert.True(await coordinator.RunAsync(lease, default));

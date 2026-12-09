@@ -9,7 +9,7 @@ using Vessel.Domain.Common;
 namespace Vessel.Persistence;
 
 public sealed class CachedActivitySummaryReader(IJournalOwnerContext owner, IOwnerScopeFactory scopes,
-    ActivitySummaryCache cache, IVenueRegistry? venues = null) : IActivitySummaryReader
+    ActivitySummaryCache cache, IVenueRegistry venues) : IActivitySummaryReader
 {
     public async Task<ActivitySummaries> ReadAsync(Guid? accountId, TradingMode tradingMode, CancellationToken ct, IReadOnlySet<Guid>? accountIds = null)
     {

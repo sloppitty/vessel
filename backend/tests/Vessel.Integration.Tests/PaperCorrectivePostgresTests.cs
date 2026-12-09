@@ -52,7 +52,7 @@ public sealed class PaperCorrectivePostgresTests
 
         public PaperTradingService Paper(VesselDbContext db) => new(new PaperStore(db, TestUnitOfWork.For(db)),
             TestUnitOfWork.For(db), new ConfiguredOwnerDirectory(db.CurrentOwnerId), TestVenues.With(), Clock);
-        public PlayService Plays(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db)), new MemoryObjectStore(),
+        public PlayService Plays(VesselDbContext db) => new(new PlayStore(db, TestUnitOfWork.For(db), TimeProvider.System), new MemoryObjectStore(),
             Clock, TestUnitOfWork.For(db), Paper(db));
 
         public static async Task<Engine> CreateAsync(decimal capital = 4000, int interval = 1)
@@ -122,7 +122,7 @@ public sealed class PaperCorrectivePostgresTests
         {
             await using var db = Db.Context(Owner);
             var unit = TestUnitOfWork.For(db);
-            var workspace = new WorkspaceService(new WorkspaceStore(db, unit), new CoreOwner(Owner), TestVenues.With(), unit);
+            var workspace = new WorkspaceService(new WorkspaceStore(db, unit, TimeProvider.System), new CoreOwner(Owner), TestVenues.With(), unit);
             return Assert.Single(await workspace.AccountsAsync(TradingMode.Paper, default));
         }
 
@@ -197,10 +197,10 @@ public sealed class PaperCorrectivePostgresTests
         await using var db = f.Db.Context(f.Owner);
         var unit = TestUnitOfWork.For(db);
         var sizingStore = new SizingStore(db, unit);
-        var sizing = await new SizingService(sizingStore, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
+        var sizing = await TestCollaborators.Sizing(sizingStore, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
         Assert.Equal(0, sizing.Record.ClosedPlays);
         Assert.Equal("paper", sizing.Record.Source);
-        var review = new ReviewService(new ReviewStore(db, sizingStore), f.Clock);
+        var review = TestCollaborators.Review(new ReviewStore(db, sizingStore), f.Clock);
         var query = new ReviewQuery(Period: "all", TradingMode: "paper");
         var report = await review.GetAsync(query, default);
         Assert.Equal((0, 0, 0), (report.Metrics.Count, report.Metrics.Wins, report.Metrics.Losses));
@@ -221,7 +221,7 @@ public sealed class PaperCorrectivePostgresTests
         Assert.Equal("3990", (await f.PaperAccountAsync()).BalanceUsd);
         Assert.False(state.HasUnscoredHistory);
         await using var db = f.Db.Context(f.Owner);
-        var report = await new ReviewService(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), f.Clock)
+        var report = await TestCollaborators.Review(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), f.Clock)
             .GetAsync(new ReviewQuery(Period: "all", TradingMode: "paper"), default);
         Assert.Equal((1, 0, 1), (report.Metrics.Count, report.Metrics.Wins, report.Metrics.Losses));
     }
@@ -398,14 +398,14 @@ public sealed class PaperCorrectivePostgresTests
             Assert.Equal("planned", (await f.Plays(db).GetAsync(id, default)).Summary.Status);
             var unit = TestUnitOfWork.For(db);
             var store = new SizingStore(db, unit);
-            var review = new ReviewService(new ReviewStore(db, store), f.Clock);
+            var review = TestCollaborators.Review(new ReviewStore(db, store), f.Clock);
             var query = new ReviewQuery(Period: "all", TradingMode: "paper", Positions: "include");
             var report = await review.GetAsync(query, default);
             Assert.Equal(0, report.Coverage.ClosedCandidates);
             Assert.Equal(0, report.Coverage.IncompleteExecutions);
             Assert.Equal(0, report.Metrics.Count);
             Assert.Empty((await review.ExclusionsAsync(query, default)).Items);
-            var sizing = await new SizingService(store, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
+            var sizing = await TestCollaborators.Sizing(store, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
             Assert.Equal(("paper", 0), (sizing.Record.Source, sizing.Record.ClosedPlays));
         }
         f.Clock.Now = FirstOpen.AddMinutes(4).AddSeconds(15);
@@ -415,7 +415,7 @@ public sealed class PaperCorrectivePostgresTests
         Assert.Empty((await f.StateAsync(id)).Issues);
         await using var recovered = f.Db.Context(f.Owner);
         var recoveredStore = new SizingStore(recovered, TestUnitOfWork.For(recovered));
-        var recoveredReview = new ReviewService(new ReviewStore(recovered, recoveredStore), f.Clock);
+        var recoveredReview = TestCollaborators.Review(new ReviewStore(recovered, recoveredStore), f.Clock);
         var recoveredQuery = new ReviewQuery(Period: "all", TradingMode: "paper");
         var scored = await recoveredReview.GetAsync(recoveredQuery, default);
         Assert.Equal((1, 1, 1), (scored.Coverage.ClosedCandidates, scored.Metrics.Count, scored.Metrics.Wins));
@@ -441,12 +441,12 @@ public sealed class PaperCorrectivePostgresTests
         var unit = TestUnitOfWork.For(db);
         var store = new SizingStore(db, unit);
         var clock = new PaperReportingTestsSupport.Clock();
-        var review = new ReviewService(new ReviewStore(db, store), clock);
+        var review = TestCollaborators.Review(new ReviewStore(db, store), clock);
         var query = new ReviewQuery(Period: "all", TradingMode: "paper");
         var report = await review.GetAsync(query, default);
         Assert.Equal((1, 1, 0), (report.Coverage.ClosedCandidates, report.Coverage.IncompleteExecutions, report.Metrics.Count));
         Assert.Equal(paper.Facts.Play.Id, Assert.Single((await review.ExclusionsAsync(query, default)).Items).PlayId);
-        Assert.Equal(0, (await new SizingService(store, new CoreOwner(owner), clock, unit).GetAsync(TradingMode.Paper, default)).Record.ClosedPlays);
+        Assert.Equal(0, (await TestCollaborators.Sizing(store, new CoreOwner(owner), clock, unit).GetAsync(TradingMode.Paper, default)).Record.ClosedPlays);
     }
 
     [PostgresTheory]
@@ -491,10 +491,10 @@ public sealed class PaperCorrectivePostgresTests
         await using (var db = f.Db.Context(f.Owner))
         {
             var sizingStore = new SizingStore(db, TestUnitOfWork.For(db));
-            var sizing = await new SizingService(sizingStore, new CoreOwner(f.Owner), f.Clock, TestUnitOfWork.For(db))
+            var sizing = await TestCollaborators.Sizing(sizingStore, new CoreOwner(f.Owner), f.Clock, TestUnitOfWork.For(db))
                 .GetAsync(TradingMode.Paper, default);
             Assert.Equal(1, sizing.Record.ClosedPlays);
-            var review = new ReviewService(new ReviewStore(db, sizingStore), f.Clock);
+            var review = TestCollaborators.Review(new ReviewStore(db, sizingStore), f.Clock);
             var query = new ReviewQuery(Period: "all", TradingMode: "paper");
             Assert.Equal(status == "cancelled" ? 2 : 1, (await review.GetAsync(query, default)).Coverage.ClosedCandidates);
             var exclusions = (await review.ExclusionsAsync(query, default)).Items;
@@ -542,7 +542,7 @@ public sealed class PaperCorrectivePostgresTests
         await using var db = f.Db.Context(f.Owner);
         var unit = TestUnitOfWork.For(db);
         var store = new SizingStore(db, unit);
-        var review = new ReviewService(new ReviewStore(db, store), f.Clock);
+        var review = TestCollaborators.Review(new ReviewStore(db, store), f.Clock);
         var query = new ReviewQuery(Period: "all", TradingMode: "paper");
         var report = await review.GetAsync(query, default);
         Assert.Equal((closedCandidates, openPlays, closedCandidates),
@@ -553,7 +553,7 @@ public sealed class PaperCorrectivePostgresTests
         var exclusions = (await review.ExclusionsAsync(query, default)).Items;
         if (closedCandidates == 0) Assert.Empty(exclusions);
         else Assert.Equal(id, Assert.Single(exclusions).PlayId);
-        var sized = await new SizingService(store, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
+        var sized = await TestCollaborators.Sizing(store, new CoreOwner(f.Owner), f.Clock, unit).GetAsync(TradingMode.Paper, default);
         Assert.Equal(("paper", 0), (sized.Record.Source, sized.Record.ClosedPlays));
         Assert.Empty(sized.Record.Recent);
         var retained = await f.StateAsync(id);
@@ -674,7 +674,7 @@ public sealed class PaperCorrectivePostgresTests
         Assert.Equal(terminal, gap.Status);
         await using (var db = f.Db.Context(f.Owner))
         {
-            var review = new ReviewService(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), f.Clock);
+            var review = TestCollaborators.Review(new ReviewStore(db, new SizingStore(db, TestUnitOfWork.For(db))), f.Clock);
             Assert.Equal(1, (await review.GetAsync(new(Period: "all", TradingMode: "paper"), default)).Coverage.ClosedCandidates);
         }
         await f.StatusAsync(id, status, status == "cancelled" ? "changed-mind" : null);
@@ -689,12 +689,12 @@ public sealed class PaperCorrectivePostgresTests
         Assert.Null(account.AccountValueUsd);
         await using var check = f.Db.Context(f.Owner);
         var store = new SizingStore(check, TestUnitOfWork.For(check));
-        var retainedReview = new ReviewService(new ReviewStore(check, store), f.Clock);
+        var retainedReview = TestCollaborators.Review(new ReviewStore(check, store), f.Clock);
         var query = new ReviewQuery(Period: "all", TradingMode: "paper");
         var report = await retainedReview.GetAsync(query, default);
         Assert.Equal((1, 0), (report.Coverage.ClosedCandidates, report.Metrics.Count));
         Assert.Equal(id, Assert.Single((await retainedReview.ExclusionsAsync(query, default)).Items).PlayId);
-        var sized = await new SizingService(store, new CoreOwner(f.Owner), f.Clock, TestUnitOfWork.For(check)).GetAsync(TradingMode.Paper, default);
+        var sized = await TestCollaborators.Sizing(store, new CoreOwner(f.Owner), f.Clock, TestUnitOfWork.For(check)).GetAsync(TradingMode.Paper, default);
         Assert.Equal(0, sized.Record.ClosedPlays);
     }
 
