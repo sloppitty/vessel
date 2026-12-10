@@ -9,6 +9,10 @@
 
 ### Changed
 
+- The Overview totals, Review's imported positions, the sizing fallback from Activity and an
+  expanded Activity row read Activity's stored operations instead of loading your whole trading
+  history; their figures are unchanged. After upgrading, the worker rebuilds each account's stored
+  Activity once.
 - Every venue request, from any API or worker process, now spends one shared request budget per
   venue, kept below the venue's published limit. Monitoring keeps a reserved share, so browsing
   charts can no longer starve protection checks, and a venue rate limit met by any read pauses

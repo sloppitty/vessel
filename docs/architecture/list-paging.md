@@ -55,6 +55,9 @@ December 9, 2026 (#182): the worker rebuilds out-of-date accounts ahead of
 reads; a page rebuilds an out-of-date account itself when no one else holds it,
 and otherwise serves its last build with a coverage notice. Totals and counts
 are those of the rows served.
+December 9, 2026 (#183): an expanded row reads its operation by key and the
+facts of its connected markets only; Overview, Review's imported positions and
+the sizing fallback read the stored operations too, always from current builds.
 
 Response:
 

@@ -126,6 +126,9 @@ internal static class TestCollaborators
         public Task<ActivityFacts> ReadAsync(Guid? accountId, TradingMode tradingMode, CancellationToken ct, IReadOnlySet<Guid>? accountIds = null) =>
             Task.FromResult(new ActivityFacts([], [], [], new Dictionary<Guid, Guid>()));
 
+        public Task<ActivityFacts> ReadContractAsync(Guid accountId, string contractId, CancellationToken ct) =>
+            Task.FromResult(new ActivityFacts([], [], [], new Dictionary<Guid, Guid>()));
+
         public Task<IReadOnlyDictionary<Guid, string>> PlayTitlesAsync(IReadOnlyCollection<Guid> playIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     }

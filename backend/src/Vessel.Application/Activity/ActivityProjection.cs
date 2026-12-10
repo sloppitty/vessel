@@ -3,9 +3,11 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Vessel.Application.Common;
 using Vessel.Application.Venues;
 using Vessel.Domain.Accounts;
 using Vessel.Domain.Common;
+using Vessel.Domain.Numerics;
 using Vessel.Domain.Workspace;
 
 namespace Vessel.Application.Activity;
@@ -14,9 +16,44 @@ namespace Vessel.Application.Activity;
 /// Issue #108: one stored operation. <see cref="Summary"/> is the list row exactly as the version hashes it
 /// (<see cref="ActivityOperationSummaryDto"/> serialized with default options); the other columns are what SQL filters and
 /// orders by, and what the unrealized marks read beside the row (the partition and the remaining cost basis).
+/// <para>
+/// Issue #183: <see cref="ClosedAtUtc"/> and <see cref="NetResultUsd"/> are what Overview sums per account and period in SQL;
+/// <see cref="EntryNotional"/> (the exact entry notional as 10^-56 units), the order keys of its executions (a contract and
+/// external order ID at the same index, ordinal order) with each order's retained quantity across the whole account, and its
+/// fill IDs are what the sizing fallback and Review read to score it and to apply the known-missing-execution and
+/// allocated-fill rules. A retained quantity moves only with the account's fills, so the part's revision covers it; the
+/// order's own status and size do not, and are read live. None of them is part of the list row or the version.
+/// </para>
 /// </summary>
 public sealed record ActivityProjectedOperation(string Id, DateTimeOffset LastOccurredAtUtc, string ContractId, string? Direction,
-    string Status, bool Partial, string ContractIdentity, bool ContractNative, string? BasisNotional, string? BasisQuantity, string Summary);
+    string Status, bool Partial, string ContractIdentity, bool ContractNative, string? BasisNotional, string? BasisQuantity, string Summary)
+{
+    public DateTimeOffset? ClosedAtUtc { get; init; }
+    public string? NetResultUsd { get; init; }
+    public string? EntryNotional { get; init; }
+    public IReadOnlyList<string> OrderContracts { get; init; } = [];
+    public IReadOnlyList<string> OrderIds { get; init; } = [];
+    public IReadOnlyList<string> OrderRetained { get; init; } = [];
+    public IReadOnlyList<Guid> FillIds { get; init; } = [];
+
+    /// <summary>The order keys and fill IDs as one comparable text, so a stored row is compared without reading the arrays.</summary>
+    public string FactsKey => FactsKeyOf(OrderContracts, OrderIds, OrderRetained, FillIds);
+
+    public static string FactsKeyOf(IEnumerable<string> contracts, IEnumerable<string> orders, IEnumerable<string> retained,
+        IEnumerable<Guid> fills) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f', contracts) + '\u001e' +
+            string.Join('\u001f', orders) + '\u001e' + string.Join('\u001f', retained) + '\u001e' +
+            string.Join(',', fills.Select(f => f.ToString("D"))))));
+
+    public bool Equals(ActivityProjectedOperation? other) => other is not null && Id == other.Id &&
+        LastOccurredAtUtc == other.LastOccurredAtUtc && ContractId == other.ContractId && Direction == other.Direction &&
+        Status == other.Status && Partial == other.Partial && ContractIdentity == other.ContractIdentity &&
+        ContractNative == other.ContractNative && BasisNotional == other.BasisNotional && BasisQuantity == other.BasisQuantity &&
+        Summary == other.Summary && ClosedAtUtc == other.ClosedAtUtc && NetResultUsd == other.NetResultUsd &&
+        EntryNotional == other.EntryNotional && FactsKey == other.FactsKey;
+
+    public override int GetHashCode() => HashCode.Combine(Id, LastOccurredAtUtc, Summary);
+}
 
 /// <summary>
 /// Issue #108: one account's part of the Activity aggregate and what it was built from. The aggregate partitions by account,
@@ -58,6 +95,9 @@ public static class ActivityProjection
             .ToDictionary(g => g.Key, g => g.ToList());
         var unassigned = summaries.UnassignedFunding.GroupBy(p => p.AccountId).ToDictionary(g => g.Key, g => g.ToList());
         var fills = facts.Fills.GroupBy(f => f.AccountId).ToDictionary(g => g.Key, g => g.Count());
+        // Each order's retained executions across its account (the missing-execution rule's sum), by the shared OrderKey.
+        var retained = facts.Fills.Where(f => !string.IsNullOrWhiteSpace(f.ExternalOrderId)).GroupBy(OrderKey.Of)
+            .ToDictionary(g => g.Key, g => g.Aggregate(default(ExactAmount), (sum, f) => sum + ExactAmount.From(f.Quantity)).ToString());
         var snapshots = facts.Snapshots.ToDictionary(s => s.AccountId);
         var states = facts.FundingStates.ToDictionary(s => s.AccountId);
         return facts.Accounts.Select(account =>
@@ -72,25 +112,49 @@ public static class ActivityProjection
                 // In a fixed order: the funding read's order is not one, and pages sort these again anyway.
                 (unassigned.GetValueOrDefault(account.Id) ?? []).OrderBy(p => p.OccurredAtUtc).ThenBy(p => p.SourceId, StringComparer.Ordinal)
                     .ThenBy(p => p.Id).Select(OperationFunding.ToDto).ToList(),
-                rows.Select(Row).ToList());
+                rows.Select(o => Row(o, retained)).ToList());
         }).ToList();
     }
 
-    private static ActivityProjectedOperation Row(ActivityOperationDto o) => new(o.Id, o.LastOccurredAtUtc, o.ContractId, o.Direction,
-        o.Status, ActivityFilter.IsPartial(o), o.ContractKey.Identity, o.ContractKey.IsNative,
-        o.RemainingBasis?.Notional.ToString(CultureInfo.InvariantCulture), o.RemainingBasis?.Quantity.ToString(CultureInfo.InvariantCulture),
-        JsonSerializer.Serialize(ActivityOperationSummaryDto.From(o)));
+    private static ActivityProjectedOperation Row(ActivityOperationDto o, Dictionary<OrderKey, string> retained)
+    {
+        var fills = o.SourceFills.ToList();
+        // The order keys the missing-execution rule reads (OrderKey.Of each fill with an external order ID), deduplicated.
+        var orders = fills.Where(f => !string.IsNullOrWhiteSpace(f.ExternalOrderId)).Select(f => (f.ContractId, f.ExternalOrderId)).Distinct()
+            .OrderBy(k => k.ContractId, StringComparer.Ordinal).ThenBy(k => k.ExternalOrderId, StringComparer.Ordinal).ToList();
+        return new(o.Id, o.LastOccurredAtUtc, o.ContractId, o.Direction,
+            o.Status, ActivityFilter.IsPartial(o), o.ContractKey.Identity, o.ContractKey.IsNative,
+            o.RemainingBasis?.Notional.ToString(CultureInfo.InvariantCulture), o.RemainingBasis?.Quantity.ToString(CultureInfo.InvariantCulture),
+            JsonSerializer.Serialize(ActivityOperationSummaryDto.From(o)))
+        {
+            ClosedAtUtc = o.ClosedAtUtc, NetResultUsd = o.NetResultUsd,
+            EntryNotional = o.ExactEntryNotional?.ToString(CultureInfo.InvariantCulture),
+            OrderContracts = orders.Select(k => k.ContractId).ToList(), OrderIds = orders.Select(k => k.ExternalOrderId).ToList(),
+            OrderRetained = orders.Select(k => retained[new OrderKey(o.AccountId, k.ContractId, k.ExternalOrderId)]).ToList(),
+            FillIds = fills.Select(f => f.Id).Distinct().Order().ToList()
+        };
+    }
+
+    /// <summary>
+    /// Issue #183: the version of the projection logic a stored part was built by. Bump it whenever what
+    /// <see cref="Build"/> stores for the same facts changes (a computed column, a list row's content, a rule of
+    /// <see cref="ActivityService.Aggregate"/>): every part's <see cref="ObservationKey"/> then differs, so each part is
+    /// rebuilt by the worker or the next read without a migration.
+    /// </summary>
+    public const int LogicVersion = 1;
 
     /// <summary>
     /// Everything besides retained history that the account's part depends on, as issue #107's rebase compares it: the
     /// account's venue, history notice, enabled state and mode; whether a snapshot exists, its completeness and positions
     /// (market, native market, exact quantity and leverage); and its funding coverage window, P&amp;L basis and notice.
-    /// The snapshot's time is checked separately against the window it was built in.
+    /// The snapshot's time is checked separately against the window it was built in. Issue #183: it starts with
+    /// <see cref="LogicVersion"/>, so a part built by older projection logic is never current.
     /// </summary>
     public static string ObservationKey(Account account, AccountSnapshot? snapshot, AccountFundingState? funding)
     {
         const char Unit = '\u001f', Record = '\u001e';
         var text = new StringBuilder()
+            .Append('v').Append(LogicVersion.ToString(CultureInfo.InvariantCulture)).Append(Record)
             .Append(account.VenueId).Append(Unit).Append(account.HistoryNotice ?? "\u0000").Append(Unit)
             .Append(account.IsEnabled).Append(Unit).Append(account.TradingMode.ToValue()).Append(Record);
         if (snapshot is null) text.Append("no-snapshot");
@@ -121,7 +185,7 @@ public static class ActivityProjection
 
     /// <summary>A stored row as the operation the list and the unrealized marks read; its constituent executions are not stored.</summary>
     public static ActivityOperationDto Operation(string summaryJson, string contractIdentity, bool contractNative, string? basisNotional,
-        string? basisQuantity)
+        string? basisQuantity, string? entryNotional = null)
     {
         var s = JsonSerializer.Deserialize<ActivityOperationSummaryDto>(summaryJson)
             ?? throw new InvalidOperationException("A stored Activity operation is empty.");
@@ -136,7 +200,8 @@ public static class ActivityProjection
             TradingMode = s.TradingMode, ExecutionSource = s.ExecutionSource, PaperExecutionCount = s.PaperExecutionCount,
             ContractKey = new(s.AccountId, contractIdentity, contractNative),
             RemainingBasis = basisNotional is null || basisQuantity is null ? null
-                : new CostBasis(BigInteger.Parse(basisNotional, CultureInfo.InvariantCulture), BigInteger.Parse(basisQuantity, CultureInfo.InvariantCulture))
+                : new CostBasis(BigInteger.Parse(basisNotional, CultureInfo.InvariantCulture), BigInteger.Parse(basisQuantity, CultureInfo.InvariantCulture)),
+            ExactEntryNotional = entryNotional is null ? null : BigInteger.Parse(entryNotional, CultureInfo.InvariantCulture)
         };
     }
 

@@ -38,20 +38,17 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
         var accounts = await workspace.AccountsAsync(mode, ct);
         listScope.RequireKnown(id => portfolios.Any(p => p.Id == id), id => accounts.Any(a => a.Id == id));
         var members = accounts.Where(a => listScope.Includes(a.Id, a.PortfolioId, a.IsEnabled)).ToList();
-        var summaries = await activity.ReadSummariesAsync(null, mode, ct, members.Select(a => a.Id).ToHashSet());
-        var snapshots = summaries.Facts.Snapshots.ToDictionary(s => s.AccountId);
-        var operations = summaries.Operations.GroupBy(o => o.AccountId).ToDictionary(g => g.Key, g => g.ToList());
-        var fills = summaries.Facts.Fills.GroupBy(f => f.AccountId).ToDictionary(g => g.Key, g => g.Count());
+        var memberIds = members.Select(a => a.Id).ToHashSet();
+        // Issue #183: real totals come from the Activity read model's stored operations, summed in SQL; Paper, the Memory read
+        // model and a read that could not settle aggregate every retained fact in memory, as before.
+        var facts = mode == TradingMode.Real && await activity.ResultsAsync(memberIds, asOf, from, ct) is { } stored
+            ? new OverviewFacts(stored.Snapshots, stored.Coverage, stored.FundingStates, stored.FillCounts, stored.Results)
+            : await AggregateAsync(memberIds, mode, asOf, from, ct);
+        var snapshots = facts.Snapshots.ToDictionary(s => s.AccountId);
         // #93: every funding-capable account has a funding-state row; it says nothing about retained fill history.
-        var fundingStates = summaries.Facts.FundingStates.Select(f => (f.AccountId, f.Notice)).ToHashSet();
-        var history = summaries.Coverage.Where(c => c.ContractId is not null || !fundingStates.Contains((c.AccountId, c.Notice)))
+        var fundingStates = facts.FundingStates.Select(f => (f.AccountId, f.Notice)).ToHashSet();
+        var history = facts.Coverage.Where(c => c.ContractId is not null || !fundingStates.Contains((c.AccountId, c.Notice)))
             .Select(c => c.AccountId).ToHashSet();
-        bool InPeriod(ActivityOperationDto o) => (o.ClosedAtUtc ?? o.LastOccurredAtUtc) <= asOf && (from is null || (o.ClosedAtUtc ?? o.LastOccurredAtUtc) >= from);
-        bool KnownClosed(ActivityOperationDto o) => o.Status == "closed" && o.ClosedAtUtc is not null && o.NetResultUsd is not null;
-        // #93: the shared rule Review and Sizing apply; simulated executions have no venue orders to check.
-        var missing = mode == TradingMode.Real
-            ? await SizingService.MissingExecutionsAsync(summaries.Operations.Where(o => KnownClosed(o) && InPeriod(o)).ToList(), summaries.Facts.Fills, orders, ct)
-            : new HashSet<ActivityOperationDto>();
 
         OverviewSummaryTotals Totals(IReadOnlyList<AccountDto> selected)
         {
@@ -66,25 +63,24 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
             bool Partial(AccountDto a) => mode == TradingMode.Real && snapshots.TryGetValue(a.Id, out var s) && !s.PositionsComplete;
             // No snapshot is not proof of zero exposure: an enabled venue account without one leaves the count unknown.
             bool Unread(AccountDto a) => mode == TradingMode.Real && a.IsEnabled && a.VenueId != VenueDescriptor.ManualId && !snapshots.ContainsKey(a.Id);
-            var candidates = selected.SelectMany(a => operations.GetValueOrDefault(a.Id) ?? [])
-                .Where(o => (o.Status == "closed" || o.Status == "incomplete") && InPeriod(o)).ToList();
-            var known = candidates.Where(o => KnownClosed(o) && !missing.Contains(o)).ToList();
-            var contributing = known.Select(o => o.AccountId).Distinct().Count();
+            var results = selected.Select(a => facts.Results.GetValueOrDefault(a.Id)).OfType<ActivityAccountResult>().ToList();
+            var known = results.Sum(r => r.Known);
+            var contributing = results.Count(r => r.Known > 0);
             var reasons = new List<SummaryReason>();
-            var incomplete = candidates.Count(o => o.Status == "incomplete");
-            var unknown = candidates.Count(o => o.Status == "closed" && (o.NetResultUsd is null || o.ClosedAtUtc is null));
+            var incomplete = results.Sum(r => r.Incomplete);
+            var unknown = results.Sum(r => r.Unknown);
             if (incomplete > 0) reasons.Add(new(mode == TradingMode.Paper ? "Unresolved or incomplete simulated outcomes; excluded, never guessed." :
                 "Incomplete operation boundaries; excluded using latest execution time when exit is unknown.", incomplete));
             if (unknown > 0) reasons.Add(new("Closed operation net result or exit time unavailable.", unknown));
-            var withMissing = candidates.Count(missing.Contains);
+            var withMissing = results.Sum(r => r.Missing);
             if (withMissing > 0) reasons.Add(new(MissingExecutionsReason, withMissing));
             if (contributing < selected.Count) reasons.Add(new("Accounts without a known closed result in this period.", selected.Count - contributing));
             var limitedHistory = selected.Count(a => a.HistoryNotice is not null || history.Contains(a.Id));
             if (limitedHistory > 0) reasons.Add(new(mode == TradingMode.Paper ? "Accounts with unresolved simulation coverage." :
                 "Accounts with retained-history or snapshot comparison limitations.", limitedHistory));
-            var realized = new SummaryAmount(known.Count == 0 ? null : known.Aggregate(default(ExactAmount),
-                (sum, o) => sum + ExactAmount.Parse(o.NetResultUsd!)).ToString(), new(contributing, selected.Count, known.Count,
-                    candidates.Count - known.Count, reasons));
+            var realized = new SummaryAmount(known == 0 ? null : results.Where(r => r.KnownNetUsd is not null).Aggregate(default(ExactAmount),
+                (sum, r) => sum + ExactAmount.Parse(r.KnownNetUsd!)).ToString(), new(contributing, selected.Count, known,
+                    incomplete + unknown + withMissing, reasons));
             return new(selected.Count, Sum(a => a.BalanceUsd, mode == TradingMode.Paper ? "Virtual cash unavailable." : "Recorded balance unavailable.",
                     a => mode == TradingMode.Real && snapshots.TryGetValue(a.Id, out var s) && workspace.BalanceAwaitsWallet(a.VenueId, s)
                         ? WorkspaceService.WalletNotReadReason : null),
@@ -100,8 +96,8 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
                     ? ExactDecimal.Sum(snapshot.Positions.Where(p => p.SignedQuantity != 0).Select(p => p.UnrealizedPnlUsd)) : null,
                     mode == TradingMode.Paper ? "Current marks unavailable; simulated unrealized P&L unknown." :
                     "Latest perpetual snapshot unavailable; unrealized P&L unknown.", a => Partial(a) ? IncompletePositionsReason : null), realized,
-                selected.Sum(a => fills.GetValueOrDefault(a.Id)),
-                selected.Sum(a => (operations.GetValueOrDefault(a.Id) ?? []).Sum(o => o.PaperExecutionCount)),
+                selected.Sum(a => facts.FillCounts.GetValueOrDefault(a.Id)),
+                selected.Sum(a => facts.PaperExecutions.GetValueOrDefault(a.Id)),
                 mode == TradingMode.Real ? selected.Select(a => snapshots.GetValueOrDefault(a.Id)).Where(s => s is { PositionsComplete: true })
                     .Select(s => (DateTimeOffset?)s!.ObservedAtUtc).Min() : null);
         }
@@ -125,5 +121,43 @@ public sealed class OverviewSummaryService(IWorkspaceStore store, WorkspaceServi
             Math.Max(0, rows.Count - MaxGroups), mode == TradingMode.Paper ? PaperActivity.Notice +
                 " Virtual cash includes immutable starting capital; realized results never include the seed. Missing marks leave equity and unrealized P&L unknown."
                 : ScopeNote, mode);
+    }
+
+    /// <summary>
+    /// The in-memory path: the scoped accounts' whole aggregate, reduced to the same per-account results the read model sums in
+    /// SQL. Used for Paper (simulated operations are not in the read model), with <c>Vessel:Activity:ReadModel=Memory</c>, and
+    /// when the read model could not settle on current parts.
+    /// </summary>
+    private async Task<OverviewFacts> AggregateAsync(IReadOnlySet<Guid> members, TradingMode mode, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct)
+    {
+        var summaries = await activity.ReadSummariesAsync(null, mode, ct, members);
+        bool InPeriod(ActivityOperationDto o) => (o.ClosedAtUtc ?? o.LastOccurredAtUtc) <= asOf && (from is null || (o.ClosedAtUtc ?? o.LastOccurredAtUtc) >= from);
+        bool KnownClosed(ActivityOperationDto o) => o.Status == "closed" && o.ClosedAtUtc is not null && o.NetResultUsd is not null;
+        // #93: the shared rule Review and Sizing apply; simulated executions have no venue orders to check.
+        var missing = mode == TradingMode.Real
+            ? await SizingService.MissingExecutionsAsync(summaries.Operations.Where(o => KnownClosed(o) && InPeriod(o)).ToList(), summaries.Facts.Fills, orders, ct)
+            : new HashSet<ActivityOperationDto>();
+        var results = summaries.Operations.Where(o => (o.Status == "closed" || o.Status == "incomplete") && InPeriod(o)).GroupBy(o => o.AccountId)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var known = g.Where(o => KnownClosed(o) && !missing.Contains(o)).ToList();
+                return new ActivityAccountResult(g.Key, g.Count(o => o.Status == "incomplete"),
+                    g.Count(o => o.Status == "closed" && (o.NetResultUsd is null || o.ClosedAtUtc is null)), known.Count, g.Count(missing.Contains),
+                    known.Count == 0 ? null : known.Aggregate(default(ExactAmount), (sum, o) => sum + ExactAmount.Parse(o.NetResultUsd!)).ToString());
+            });
+        return new(summaries.Facts.Snapshots, summaries.Coverage, summaries.Facts.FundingStates,
+            summaries.Facts.Fills.GroupBy(f => f.AccountId).ToDictionary(g => g.Key, g => g.Count()), results)
+        {
+            PaperExecutions = summaries.Operations.GroupBy(o => o.AccountId).ToDictionary(g => g.Key, g => g.Sum(o => o.PaperExecutionCount))
+        };
+    }
+
+    /// <summary>The Activity facts Overview reads, and each account's simulated execution count (none in real mode).</summary>
+    private sealed record OverviewFacts(IReadOnlyList<AccountSnapshot> Snapshots, IReadOnlyList<ActivityCoverageDto> Coverage,
+        IReadOnlyList<AccountFundingState> FundingStates, IReadOnlyDictionary<Guid, int> FillCounts,
+        IReadOnlyDictionary<Guid, ActivityAccountResult> Results)
+    {
+        public IReadOnlyDictionary<Guid, int> PaperExecutions { get; init; } = new Dictionary<Guid, int>();
     }
 }

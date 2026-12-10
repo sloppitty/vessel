@@ -111,10 +111,24 @@ public sealed class SizingService(ISizingStore store, IJournalOwnerContext owner
     internal static async Task<(List<ActivityOperationDto> Complete, List<ActivityOperationDto> Omitted)> CompleteOperationsAsync(
         ActivityService activity, ISizingStore store, IReadOnlySet<Guid>? accountIds, CancellationToken ct)
     {
-        var summaries = await activity.ReadSummariesAsync(null, TradingMode.Real, ct, accountIds);
         // Phase 2, item 11 (Sol round 1): an operation holding a fill the owner allocated between Plays is their trade; Activity
         // still reports it, but it is never scored as a position here, nor listed as one that could not be.
         var allocated = await store.AllocatedFillIdsAsync(ct);
+        // Issue #183: the read model's stored closed operations, with both rules applied in the store, instead of the whole
+        // aggregate. The same rules, in the same order; the in-memory aggregate remains for the Memory read model.
+        if (await activity.ClosedOperationsAsync(accountIds, allocated, ct) is { } stored)
+        {
+            var kept = stored.Where(c => !c.Allocated && Candidate(c.Operation) && !c.MissingExecutions).Select(c => c.Operation).ToList();
+            var complete = new HashSet<ActivityOperationDto>(kept, ReferenceEqualityComparer.Instance);
+            return (kept, stored.Where(c => !c.Allocated && !complete.Contains(c.Operation)).Select(c => c.Operation).ToList());
+        }
+        return await AggregatedOperationsAsync(activity, store, accountIds, allocated, ct);
+    }
+
+    private static async Task<(List<ActivityOperationDto> Complete, List<ActivityOperationDto> Omitted)> AggregatedOperationsAsync(
+        ActivityService activity, ISizingStore store, IReadOnlySet<Guid>? accountIds, IReadOnlySet<Guid> allocated, CancellationToken ct)
+    {
+        var summaries = await activity.ReadSummariesAsync(null, TradingMode.Real, ct, accountIds);
         bool Allocated(ActivityOperationDto o) => allocated.Count > 0 && o.SourceFills.Any(f => allocated.Contains(f.Id));
         var candidates = summaries.Operations.Where(o => Candidate(o) && !Allocated(o)).ToList();
         var missing = await MissingExecutionsAsync(candidates, summaries.Facts.Fills, store, ct);

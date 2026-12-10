@@ -99,10 +99,25 @@ public sealed class ActivityService(IActivityStore store, IWorkspaceStore worksp
         var mode = TradingModes.Validate(tradingMode);
         if (accountId is null || accountId == Guid.Empty || string.IsNullOrWhiteSpace(operationId) || operationId.Length > MaxOperationIdLength)
             throw new ProblemException(400, "Choose a valid account and retained operation.");
+        // Issue #183: a real operation is found by key in the read model and its rows come from the facts of its connected
+        // markets only. The slice's operation must equal the stored list row; otherwise the account's aggregate answers.
+        if (mode == TradingMode.Real && await pages.OperationAsync(accountId.Value, operationId, ct) is { } stored)
+        {
+            if (stored.ContractId is null || stored.Summary is null) throw new ProblemException(404, "Retained operation not found. Reload Activity.");
+            var slice = Aggregate(await store.ReadContractAsync(accountId.Value, stored.ContractId, ct), TradingMode.Real, accountId, null, venues);
+            if (slice.Operations.SingleOrDefault(o => o.Id == operationId) is { } found &&
+                JsonSerializer.Serialize(ActivityOperationSummaryDto.From(found)) == stored.Summary)
+                return Expanded(found, mode);
+        }
         // Missing and foreign accounts are 404 in the store; a disabled account has no visible operations.
         var summary = await ReadSummariesAsync(accountId, mode, ct);
         var operation = summary.Operations.SingleOrDefault(o => o.Id == operationId)
             ?? throw new ProblemException(404, "Retained operation not found. Reload Activity.");
+        return Expanded(operation, mode);
+    }
+
+    private static OperationFillsDto Expanded(ActivityOperationDto operation, TradingMode mode)
+    {
         var shown = operation.Fills.Take(MaxExpandedFills).ToList();
         return new(operation.Id, shown, operation.Fills.Count - shown.Count)
         {
@@ -190,6 +205,19 @@ public sealed class ActivityService(IActivityStore store, IWorkspaceStore worksp
         if (accountIds is { Count: 0 }) return new([], [], new([], [], [], new Dictionary<Guid, Guid>()));
         return await summaries.ReadAsync(accountId, tradingMode, ct, accountIds);
     }
+
+    /// <summary>
+    /// Issue #183: Overview's real-mode result inputs from the read model, or null when it cannot answer (no read model, or
+    /// writes kept racing); the caller then aggregates in memory.
+    /// </summary>
+    internal Task<ActivityResultFacts?> ResultsAsync(IReadOnlySet<Guid> accountIds, DateTimeOffset asOf, DateTimeOffset? from,
+        CancellationToken ct) => accountIds.Count == 0 ? Task.FromResult<ActivityResultFacts?>(null) : pages.ResultsAsync(accountIds, asOf, from, ct);
+
+    /// <summary>Issue #183: the real closed operations the sizing fallback and Review score, from the read model, or null.</summary>
+    internal Task<IReadOnlyList<ActivityClosedOperation>?> ClosedOperationsAsync(IReadOnlySet<Guid>? accountIds,
+        IReadOnlySet<Guid> allocatedFillIds, CancellationToken ct) => accountIds is { Count: 0 }
+        ? Task.FromResult<IReadOnlyList<ActivityClosedOperation>?>([])
+        : pages.ClosedOperationsAsync(accountIds, allocatedFillIds, ct);
 
     public static ActivitySummaries Aggregate(ActivityFacts facts, TradingMode tradingMode, Guid? accountId = null,
         IReadOnlySet<Guid>? accountIds = null, IVenueRegistry? venues = null)

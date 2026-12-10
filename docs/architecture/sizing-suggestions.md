@@ -225,3 +225,18 @@ fallback still depends only on decided closed Plays. Its eligibility, shared
 with Review's imported positions, now leaves out any operation holding a fill
 with a current allocation (Sol round 1): that trade belongs to the Plays it
 was split between.
+
+## Bounded reads (December 9, 2026)
+
+Issue #183. The Activity fallback reads the closed operations stored in the Activity read model (each with its exact
+entry notional, and the missing-execution and allocated-fill rules applied in SQL) instead of aggregating every retained
+fill; its eligibility, scoring and the record are unchanged. With `Vessel:Activity:ReadModel=Memory`, or when the read
+model cannot settle, it aggregates in memory as before.
+
+The Play record still reads every closed Play with its plan revisions, linked orders and their fills (or its manual
+ledger): one query per kind, rows proportional to the closed Plays and their own executions, never the account's other
+history. It is left this way on purpose. The ladder walks every decided outcome from the oldest, the record counts every
+closed Play, and an outcome depends on settlement, fee completeness, the plan in force at the first entry and the
+Play-local result, which the journal search projection (`play_search`) does not store; reading fewer Plays would change
+the ladder, and storing Sizing's outcome per Play would duplicate these rules in a second projection. That is a separate
+change for the owner to decide.
