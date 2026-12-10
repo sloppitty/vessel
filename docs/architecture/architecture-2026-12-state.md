@@ -276,6 +276,19 @@ failure, sets `degraded` and stores the deadline) and
 `VenueRequestBudgetPostgresTests.On_the_system_clock_the_database_clock_times_the_refill`. Scripts 299 passed. Upgrade
 step unchanged: `migrate` applies `VenueRequestBudget` (now with the nullable `busy_until` column; no backfill).
 
+Follow-up trk #210 (PR #196, 2026-12-10): an owner Refresh the budget refuses before it imports anything is released like
+a postponed check (no sync failure, no state, error or venue deadline, no cooldown beyond a stored venue deadline) and
+answers 429 `venue-busy` with `Retry-After` at the refusal's time; a run that lost its lease answers 502. While the
+venue's `busy_until` lies ahead, Refresh admission answers `venue-busy` at once, before the read slot or any venue read.
+The browser retries a `venue-busy` refresh up to three times, and a batch lists accounts still busy after that as
+"Venue busy: …". Verified against `scripts/test-db.sh`: Release build 0 warnings, 0 errors; Unit 973 passed; UseCases 738
+passed, 1 skipped; Venues 1108 passed, 5 skipped; Api 428 passed (one run under load failed
+`PlayRequestLimitTests…POST /api/plays` with a socket error, then passed alone); Integration 1650 passed, 2 skipped,
+including `MonitorPostgresTests.An_owner_refresh_the_shared_budget_refuses_records_no_failure_and_answers_venue_busy`,
+`A_refresh_inside_the_venue_budget_hold_is_answered_venue_busy_without_reading` and
+`A_budget_refusal_of_the_read_replacing_an_unanchored_window_imports_nothing_and_answers_venue_busy`; frontend typecheck,
+lint, build and 4584 tests passed. No migration.
+
 ### #186 Fill dedupe key without derived ContractId
 
 In review: [#185](https://github.com/sloppitty/vessel/pull/185). Imported fills are unique on `(OwnerId, AccountId,
