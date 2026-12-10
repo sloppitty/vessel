@@ -58,6 +58,11 @@
 
 ### Fixed
 
+- Two RISEx fills with the same trade ID on two markets that share a contract name each get
+  their own execution event and notification; before, only the first did. The upgrade
+  announces nothing and announces no fill twice. A second copy in an order you had not linked
+  yet is announced when you link it.
+- A Play that opens and closes in one update gets its opened event before its closed event.
 - A refused public Lighter read no longer marks a valid read-only token refused, and refused
   Lighter catalogue or candle reads degrade instead of failing with a server error.
 - A Lighter execution omitted on two history pages counts once, so protection checks no

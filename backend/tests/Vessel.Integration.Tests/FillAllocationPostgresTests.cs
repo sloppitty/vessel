@@ -662,10 +662,10 @@ public sealed class FillAllocationEventTests
         // Source times: A's latest exit is the shared sell; B's is its own later sell.
         Assert.Equal(Second(now.AddMinutes(-1)), Second(closedA.OccurredAt));
         Assert.Equal(Second(now.AddSeconds(-30)), Second(closedB.OccurredAt));
-        // The unit's sequence follows the order capture sees its status changes in (the change tracker's, here the reverse of
-        // the order they were added), so A's close is sequenced before its open, exactly as on main before #191. This pins that
-        // the batched read keeps capture order; the order itself is not a rule.
-        Assert.Equal([(b.Id, "play.closed"), (a.Id, "play.closed"), (a.Id, "play.opened")],
+        // Issue #208: the unit's sequence follows the order the changes happened, never the change tracker's (which reported
+        // them in reverse): A opens before it closes. The three share one time, so the Plays follow their IDs.
+        (Guid, string)[] inA = [(a.Id, "play.opened"), (a.Id, "play.closed")];
+        Assert.Equal(a.Id.CompareTo(b.Id) < 0 ? [.. inA, (b.Id, "play.closed")] : [(b.Id, "play.closed"), .. inA],
             events.Skip(1).Select(e => (e.Subject.PlayId!.Value, e.Type)));
     }
 

@@ -75,8 +75,8 @@ public sealed partial class VesselEventStore(VesselDbContext db, VesselEventMuta
                 INSERT INTO event_baselines(owner_id,account_id,started_at)
                 VALUES(@owner,@account,@now) ON CONFLICT DO NOTHING RETURNING owner_id
             )
-            INSERT INTO event_fills(owner_id,account_id,contract_id,source_fill_id)
-                SELECT f."OwnerId",f."AccountId",f."ContractId",f."SourceFillId"
+            INSERT INTO event_fills(owner_id,account_id,native_contract_id,source_fill_id)
+                SELECT f."OwnerId",f."AccountId",f."NativeContractId",f."SourceFillId"
                 FROM imported_fills f, baseline b WHERE f."OwnerId"=@owner AND f."AccountId"=@account
             ON CONFLICT DO NOTHING
             """, cancellationToken, ("owner", db.CurrentOwnerId), ("account", accountId), ("now", DateTimeOffset.UtcNow));
