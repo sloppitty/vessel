@@ -128,13 +128,17 @@ def occupied_subnets():
 
 
 def routed_networks(routes):
-    """Destination networks of `ip -o route show` output; `default` and other non-network destinations are skipped."""
+    """Destination networks of `ip -o route show` output. `default` and other non-network destinations are skipped, and so
+    are routes broader than /8, such as a full-tunnel VPN's 0.0.0.0/1 and 128.0.0.0/1 halves of the default route: a
+    Docker bridge's own /24 route is more specific and wins over them."""
     networks = []
     for line in routes.splitlines():
         try:
-            networks.append(ipaddress.ip_network(line.split()[0], strict=False))
+            network = ipaddress.ip_network(line.split()[0], strict=False)
         except (IndexError, ValueError):
-            pass
+            continue
+        if network.prefixlen >= 8:
+            networks.append(network)
     return networks
 
 

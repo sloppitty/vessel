@@ -248,6 +248,12 @@ class SubnetTests(unittest.TestCase):
         self.assertEqual([ipaddress.ip_network('10.8.0.0/16'), ipaddress.ip_network('192.168.1.0/24'),
                           ipaddress.ip_network('203.0.113.7/32')], dev.routed_networks(routes))
 
+    def test_routed_networks_skips_a_full_tunnel_vpns_default_route_halves(self):
+        import ipaddress
+        routes = "0.0.0.0/1 via 10.8.0.1 dev tun0\n128.0.0.0/1 via 10.8.0.1 dev tun0\n10.8.0.0/24 dev tun0 scope link\n"
+        self.assertEqual([ipaddress.ip_network('10.8.0.0/24')], dev.routed_networks(routes))
+        self.assertEqual('172.29.100', dev.free_prefix(['172.29.100'], dev.routed_networks(routes)))
+
     def test_free_prefix_skips_overlaps_and_returns_none_when_all_taken(self):
         import ipaddress
         used = [ipaddress.ip_network('10.0.0.0/8')]
@@ -264,6 +270,20 @@ class SubnetTests(unittest.TestCase):
         with patch('dev.subprocess.run', side_effect=fake), patch('dev.shutil.which', return_value='/usr/sbin/ip'):
             self.assertEqual([ipaddress.ip_network('172.29.0.0/16'), ipaddress.ip_network('10.214.0.0/16')],
                              dev.occupied_subnets())
+
+    def test_occupied_subnets_uses_docker_alone_without_a_working_ip_command(self):
+        import ipaddress, json, subprocess
+        def fake(command, **kwargs):
+            if command[0] == 'ip':
+                return subprocess.CompletedProcess(command, 1, '', 'ip: not permitted')
+            out = {('docker', 'network', 'ls', '-q'): 'abc\n',
+                   ('docker', 'network', 'inspect', 'abc'): json.dumps([{'IPAM': {'Config': [{'Subnet': '172.29.0.0/16'}]}}])}[tuple(command)]
+            return subprocess.CompletedProcess(command, 0, out, '')
+        with patch('dev.subprocess.run', side_effect=fake):
+            with patch('dev.shutil.which', return_value=None):  # macOS: no ip command
+                self.assertEqual([ipaddress.ip_network('172.29.0.0/16')], dev.occupied_subnets())
+            with patch('dev.shutil.which', return_value='/usr/sbin/ip'):  # ip present but failing
+                self.assertEqual([ipaddress.ip_network('172.29.0.0/16')], dev.occupied_subnets())
 
 
 if __name__ == "__main__":
