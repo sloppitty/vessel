@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -203,13 +203,23 @@ public sealed class VesselEventFillCaptureBatchingTests
         var now = Fresh();
         var (account, play, _) = await SeedAsync(database, owner, now);
         // Before the upgrade: claims named the contract. Trade 7 was claimed on market 13, which also covered its copy on
-        // market 14 (the bug); trade 9 was stored on an unlinked order and never claimed.
+        // market 14 (the bug); trade 9 was stored on an unlinked order and never claimed. Two more copies of trade 7 sit in
+        // orders the owner had not linked: market 16 in a suggestion, market 18 in an order without any link. One on market
+        // 17 sits in an order whose link was dismissed, which may have been linked before.
         await using (var seed = database.Context(owner))
         {
             var planned = await seed.Plays.SingleAsync(p => p.Id == play.Id);
             Link(seed, planned, "entry", OrderLinkRole.Entry);
+            Link(seed, planned, "dropped", OrderLinkRole.Entry);
+            seed.OrderLinks.Local.Single(l => l.ImportedOrderId == seed.Orders.Local.Single(o => o.ExternalOrderId == "dropped").Id)
+                .Dismiss(DateTimeOffset.UtcNow);
+            var suggested = TestOrders.For(planned, "suggested", "buy", "open");
+            seed.Orders.AddRange(suggested, TestOrders.For(planned, "unlinked", "buy", "open"));
+            seed.OrderLinks.Add(new(planned, suggested, OrderLinkRole.Entry, "entry-1", null, OrderLinkState.Suggested,
+                OrderLinkSource.Automatic, DateTimeOffset.UtcNow));
             seed.Fills.AddRange(Fill(owner, account.Id, "entry", "7", now, venue: "13"), Fill(owner, account.Id, "entry", "7", now, venue: "14"),
-                Fill(owner, account.Id, "later", "9", now, venue: "13"));
+                Fill(owner, account.Id, "later", "9", now, venue: "13"), Fill(owner, account.Id, "suggested", "7", now, venue: "16"),
+                Fill(owner, account.Id, "dropped", "7", now, venue: "17"), Fill(owner, account.Id, "unlinked", "7", now, venue: "18"));
             await seed.SaveChangesAsync();
         }
         await ExecuteAsync(database, """
@@ -218,36 +228,99 @@ public sealed class VesselEventFillCaptureBatchingTests
             """, owner, account.Id);
 
         await MigrateAsync(database, null);
-        // Each stored copy of a claimed trade is claimed under its market; the contract-name rows stay; trade 9 stays open.
-        Assert.Equal(["13/7", "14/7", "BTC/7", "BTC/old"], await ClaimsAsync(database, owner));
+        // Each copy of a claimed trade whose order is or may have been linked is claimed under its market; the contract-name
+        // rows stay. Trade 9 and the copies in orders that were never linked stay open: the old key would have hidden them.
+        Assert.Equal(["13/7", "14/7", "17/7", "BTC/7", "BTC/old"], await ClaimsAsync(database, owner));
 
         await using (var scope = new Scope(database, owner))
         {
-            // Relinking the order re-reads its fills: no copy of trade 7 is announced again. Linking the other order
-            // announces trade 9, which was never claimed.
-            await scope.Work.ExecuteAsync(async () => { scope.Db.OrderLinks.Remove(await scope.Db.OrderLinks.SingleAsync()); return true; }, default);
+            // Relinking the order re-reads its fills: no copy of trade 7 is announced again, nor the dismissed one. Linking
+            // the other orders announces trade 9 and the never-linked copies of trade 7, like fresh fills.
+            var entry = await scope.Db.Orders.SingleAsync(o => o.ExternalOrderId == "entry");
+            await scope.Work.ExecuteAsync(async () =>
+            {
+                scope.Db.OrderLinks.Remove(await scope.Db.OrderLinks.SingleAsync(l => l.ImportedOrderId == entry.Id));
+                return true;
+            }, default);
             await scope.Work.ExecuteAsync(async () =>
             {
                 var planned = await scope.Db.Plays.SingleAsync(p => p.Id == play.Id);
                 Link(scope.Db, planned, "entry", OrderLinkRole.Entry);
                 Link(scope.Db, planned, "later", OrderLinkRole.Entry);
+                Link(scope.Db, planned, "unlinked", OrderLinkRole.Entry);
+                foreach (var waiting in await scope.Db.OrderLinks.Where(l => l.State != OrderLinkState.Linked).ToListAsync())
+                    waiting.Confirm(DateTimeOffset.UtcNow);
                 return true;
             }, default);
-            var filled = Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events, e => e.Type == "execution.filled");
-            Assert.Equal(("later", "9"), (string.Join(",", filled.Source.OrderIds!), string.Join(",", filled.Source.FillIds!)));
+            var filled = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Where(e => e.Type == "execution.filled").ToList();
+            Assert.Equal([("later", "9"), ("suggested", "7"), ("unlinked", "7")], filled.Select(e =>
+                (string.Join(",", e.Source.OrderIds!), string.Join(",", e.Source.FillIds!))).ToArray());
             // The same trade ID on a further market is a new trade, claimed and announced once.
             await scope.Work.ExecuteAsync(() => { scope.Db.Fills.Add(Fill(owner, account.Id, "entry", "7", now, venue: "15")); return Task.FromResult(true); }, default);
             var later = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Where(e => e.Type == "execution.filled").ToList();
-            Assert.Equal(2, later.Count);
-            Assert.Equal(("entry", "7"), (string.Join(",", later[1].Source.OrderIds!), string.Join(",", later[1].Source.FillIds!)));
+            Assert.Equal(4, later.Count);
+            Assert.Equal(("entry", "7"), (string.Join(",", later[3].Source.OrderIds!), string.Join(",", later[3].Source.FillIds!)));
         }
-        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/old"], await ClaimsAsync(database, owner));
+        string[] claims = ["13/7", "13/9", "14/7", "15/7", "16/7", "17/7", "18/7", "BTC/7", "BTC/old"];
+        Assert.Equal(claims, await ClaimsAsync(database, owner));
 
         // Rollback names every claimed fill by its contract again, so the earlier key still covers trade 9; then it reapplies.
         await MigrateAsync(database, previous);
-        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/9", "BTC/old"], await ClaimsAsync(database, owner, "contract_id"));
+        string[] rolledBack = ["13/7", "13/9", "14/7", "15/7", "16/7", "17/7", "18/7", "BTC/7", "BTC/9", "BTC/old"];
+        Assert.Equal(rolledBack, await ClaimsAsync(database, owner, "contract_id"));
         await MigrateAsync(database, null);
-        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/9", "BTC/old"], await ClaimsAsync(database, owner));
+        Assert.Equal(rolledBack, await ClaimsAsync(database, owner));
+    }
+
+    [VesselEventPostgresFact]
+    public async Task One_saves_link_changes_come_in_last_update_then_link_id_order_whatever_order_they_were_tracked()
+    {
+        // Issue #208: two links added in one save, the later and higher-ID one first, and a removal tracked last whose last
+        // update is the earliest. Events follow the links' last update time, then link ID, never the change tracker.
+        await using var database = await CoreDatabase.CreateAsync(Migration);
+        var owner = Guid.NewGuid();
+        var now = Fresh();
+        var (account, play, _) = await SeedAsync(database, owner, now);
+        var start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        await using var scope = new Scope(database, owner);
+        var removed = Guid.Empty;
+        await scope.Work.ExecuteAsync(async () =>
+        {
+            var planned = await scope.Db.Plays.SingleAsync(p => p.Id == play.Id);
+            var order = TestOrders.For(planned, "removed", "buy", "open");
+            scope.Db.Orders.Add(order);
+            var link = new PlayOrderLink(planned, order, OrderLinkRole.Entry, "entry-1", null, OrderLinkState.Linked, OrderLinkSource.Owner, start);
+            scope.Db.OrderLinks.Add(link);
+            removed = link.Id;
+            return true;
+        }, default);
+        var before = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Count;
+
+        var tied = new List<Guid>();
+        await scope.Work.ExecuteAsync(async () =>
+        {
+            var planned = await scope.Db.Plays.SingleAsync(p => p.Id == play.Id);
+            PlayOrderLink New(string external, DateTimeOffset at)
+            {
+                var order = TestOrders.For(planned, external, "buy", "open");
+                scope.Db.Orders.Add(order);
+                return new(planned, order, OrderLinkRole.Entry, "entry-1", null, OrderLinkState.Linked, OrderLinkSource.Owner, at);
+            }
+            // Two links at one time, tracked in descending ID order, and a later link tracked before both.
+            var pair = new[] { New("tied-a", start.AddMinutes(1)), New("tied-b", start.AddMinutes(1)) }.OrderByDescending(l => l.Id).ToArray();
+            var latest = New("latest", start.AddMinutes(2));
+            scope.Db.OrderLinks.Add(latest);
+            scope.Db.OrderLinks.AddRange(pair);
+            scope.Db.OrderLinks.Remove(await scope.Db.OrderLinks.SingleAsync(l => l.Id == removed));
+            tied.AddRange(pair.Select(l => l.Id).Order());
+            tied.Add(latest.Id);
+            return true;
+        }, default);
+
+        var changes = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Skip(before)
+            .Where(e => e.Type == "execution.link-changed").ToList();
+        Assert.Equal([removed, .. tied], changes.Select(e => e.Data.GetProperty("linkId").GetGuid()).ToArray());
+        Assert.Equal(["unlinked", "linked", "linked", "linked"], changes.Select(e => e.Data.GetProperty("current").GetString()!).ToArray());
     }
 
     [VesselEventPostgresFact]

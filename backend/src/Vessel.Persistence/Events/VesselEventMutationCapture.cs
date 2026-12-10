@@ -38,7 +38,8 @@ public sealed class VesselEventMutationCapture : SaveChangesInterceptor
         // Unrelated stores (for example evidence metadata) keep their own short transactions.
         // Require the event boundary only when a mutation is actually going to be captured.
         // The change tracker's order is not the order of the changes (issue #208): status changes are ordered at capture
-        // (VesselEventDrafter.StatusChangeOrder), and one save's link changes by change time, then link ID.
+        // (VesselEventDrafter.StatusChangeOrder), and one save's link changes by the link's last update time (a removed link's is the update before its
+        // removal), then link ID.
         foreach (var entry in db.ChangeTracker.Entries<PlayStatusChange>().Where(e => e.State == EntityState.Added))
         {
             VesselEventSql.RequireTransaction(db);

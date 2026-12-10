@@ -91,9 +91,16 @@ Issue #207: event capture claims a fill under the same identity
 migration `EventFillNativeIdentity`), so each of two RISEx fills with one `id`
 on two markets that share a canonical contract gets its own `execution.filled`.
 Before it, claims named the canonical contract and only the first was announced.
-The migration claims every stored copy of an already claimed trade under its
-native market and keeps the earlier rows, so the upgrade announces no historical
-fill again, including a copy the earlier key left unannounced.
+The migration keeps the earlier rows and claims, under its native market, every
+stored copy of an already claimed trade whose order has a Linked or Dismissed
+link: capture already tried to claim those, so the earlier key may have hidden
+them, and claiming them keeps the upgrade from announcing a historical fill or
+announcing one again. A Dismissed link may also be a declined suggestion; such an
+order, if linked later, still announces nothing, as before the upgrade. A copy in
+an order that was never linked (no link, or only a suggestion or a rejection)
+stays unclaimed, so linking it later announces it like any fill after the
+monitoring baseline. Copies the baseline claimed occurred before it and are never
+announced either way.
 
 ## API
 
