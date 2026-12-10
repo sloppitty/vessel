@@ -237,5 +237,34 @@ class DevelopmentEnvironmentTests(unittest.TestCase):
                 self.assertEqual("Development", run.call_args_list[4].kwargs["env"]["ASPNETCORE_ENVIRONMENT"])
 
 
+class SubnetTests(unittest.TestCase):
+    def test_routed_networks_reads_route_destinations_and_skips_default(self):
+        import ipaddress
+        routes = ("default via 192.168.1.1 dev eth0 proto dhcp\n"
+                  "10.8.0.0/16 dev tun0 scope link\n"
+                  "192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20\n"
+                  "203.0.113.7 via 10.8.0.1 dev tun0\n"
+                  "unreachable 198.51.100.0/24\n")
+        self.assertEqual([ipaddress.ip_network('10.8.0.0/16'), ipaddress.ip_network('192.168.1.0/24'),
+                          ipaddress.ip_network('203.0.113.7/32')], dev.routed_networks(routes))
+
+    def test_free_prefix_skips_overlaps_and_returns_none_when_all_taken(self):
+        import ipaddress
+        used = [ipaddress.ip_network('10.0.0.0/8')]
+        self.assertEqual('172.29.1', dev.free_prefix(['10.214.0', '172.29.1'], used))
+        self.assertIsNone(dev.free_prefix(['10.214.0'], used))
+
+    def test_occupied_subnets_adds_host_routes_to_docker_networks(self):
+        import ipaddress, json, subprocess
+        def fake(command, **kwargs):
+            out = {('docker', 'network', 'ls', '-q'): 'abc\n',
+                   ('docker', 'network', 'inspect', 'abc'): json.dumps([{'IPAM': {'Config': [{'Subnet': '172.29.0.0/16'}]}}]),
+                   ('ip', '-o', 'route', 'show'): 'default via 10.0.0.1 dev eth0\n10.214.0.0/16 dev wg0 scope link\n'}[tuple(command)]
+            return subprocess.CompletedProcess(command, 0, out, '')
+        with patch('dev.subprocess.run', side_effect=fake), patch('dev.shutil.which', return_value='/usr/sbin/ip'):
+            self.assertEqual([ipaddress.ip_network('172.29.0.0/16'), ipaddress.ip_network('10.214.0.0/16')],
+                             dev.occupied_subnets())
+
+
 if __name__ == "__main__":
     unittest.main()

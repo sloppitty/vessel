@@ -27,7 +27,7 @@ import sys
 import tempfile
 import time
 import uuid
-from dev import verification_environment
+from dev import free_prefix, occupied_subnets, verification_environment
 import release
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,18 +72,19 @@ def port():
         return sock.getsockname()[1]
 
 
-def free_network(exclude=()):
-    """An unused 172.29.x /24 prefix, not the development or deployment defaults, nor one in exclude."""
+# 172.29.x first, as before; 10.214.x when a Docker address pool or another project holds all of 172.29.0.0/16 (the
+# end-to-end check falls back to 10.213.x, so the two can run side by side).
+VERIFY_SUBNET_CANDIDATES = [f'172.29.{octet}' for octet in range(100, 250)] + [f'10.214.{octet}' for octet in range(0, 256)]
+
+
+def free_network(exclude=(), used=None):
+    """An unused /24 prefix (a.b.c): not a Docker network's, not on a host route, nor one in exclude."""
     import ipaddress
-    networks = [json.loads(line) for line in run('docker', 'network', 'ls', '--format', 'json', capture_output=True, text=True).stdout.splitlines()]
-    occupied = run('docker', 'network', 'inspect', *[n['ID'] for n in networks], capture_output=True, text=True).stdout if networks else ''
-    subnets = [ipaddress.ip_network(c['Subnet']) for n in json.loads(occupied or '[]') for c in (n['IPAM'].get('Config') or []) if c.get('Subnet')]
-    subnets += [ipaddress.ip_network(f'{prefix}.0/24') for prefix in exclude]
-    for octet in range(100, 250):
-        subnet = ipaddress.ip_network(f'172.29.{octet}.0/24')
-        if not any(subnet.version == other.version and subnet.overlaps(other) for other in subnets):
-            return f'172.29.{octet}'
-    raise RuntimeError('No free verification subnet.')
+    used = list(occupied_subnets() if used is None else used) + [ipaddress.ip_network(f'{prefix}.0/24') for prefix in exclude]
+    prefix = free_prefix(VERIFY_SUBNET_CANDIDATES, used)
+    if prefix is None:
+        raise RuntimeError('No free verification subnet.')
+    return prefix
 
 
 class Check:

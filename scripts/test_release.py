@@ -1071,5 +1071,22 @@ class MigrationPreflightTests(unittest.TestCase):
                     self.assertNotIn('synthetic', result.stderr)
 
 
+class VerificationSubnetTests(unittest.TestCase):
+    def test_keeps_172_29_when_free_and_honours_exclude(self):
+        import ipaddress
+        self.assertEqual('172.29.100', verify_release.free_network(used=[ipaddress.ip_network('172.17.0.0/16')]))
+        self.assertEqual('172.29.101', verify_release.free_network(['172.29.100'], used=[]))
+
+    def test_falls_back_to_10_214_when_172_29_is_taken(self):
+        import ipaddress
+        used = [ipaddress.ip_network('172.29.0.0/16'), ipaddress.ip_network('10.214.0.0/24')]
+        self.assertEqual('10.214.1', verify_release.free_network(used=used))
+
+    def test_refuses_when_every_candidate_is_taken(self):
+        import ipaddress
+        with self.assertRaisesRegex(RuntimeError, 'No free verification subnet'):
+            verify_release.free_network(used=[ipaddress.ip_network('172.29.0.0/16'), ipaddress.ip_network('10.214.0.0/16')])
+
+
 if __name__ == '__main__':
     unittest.main()

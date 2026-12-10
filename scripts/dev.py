@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 import ipaddress
+import json
+import shutil
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -112,6 +114,37 @@ def verification_environment():
             and configuration_key(key) not in ("contentroot", "environment", "applicationname",
                                                 "hostingstartupassemblies", "hostingstartupexcludeassemblies")}
 
+
+def occupied_subnets():
+    """Networks a new Docker network must not overlap: every Docker network's subnets and the host's routes
+    (VPNs and LAN routes included, where the `ip` command exists)."""
+    def out(*command):
+        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    ids = out('docker', 'network', 'ls', '-q').split()
+    inspected = json.loads(out('docker', 'network', 'inspect', *ids) or '[]') if ids else []
+    used = [ipaddress.ip_network(c['Subnet']) for n in inspected for c in (n['IPAM'].get('Config') or []) if c.get('Subnet')]
+    routes = subprocess.run(['ip', '-o', 'route', 'show'], capture_output=True, text=True).stdout if shutil.which('ip') else ''
+    return used + routed_networks(routes)
+
+
+def routed_networks(routes):
+    """Destination networks of `ip -o route show` output; `default` and other non-network destinations are skipped."""
+    networks = []
+    for line in routes.splitlines():
+        try:
+            networks.append(ipaddress.ip_network(line.split()[0], strict=False))
+        except (IndexError, ValueError):
+            pass
+    return networks
+
+
+def free_prefix(candidates, used):
+    """The first candidate /24 prefix (a.b.c) that overlaps none of the used networks, or None."""
+    for prefix in candidates:
+        subnet = ipaddress.ip_network(f'{prefix}.0/24')
+        if not any(subnet.version == other.version and subnet.overlaps(other) for other in used):
+            return prefix
+    return None
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "run"

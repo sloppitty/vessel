@@ -18,7 +18,6 @@ import argparse
 import base64
 import http.client
 from http.cookies import SimpleCookie
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -34,7 +33,7 @@ import threading
 import time
 import uuid
 
-from dev import verification_environment
+from dev import free_prefix as first_free_prefix, occupied_subnets, verification_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = {'api': 'vessel-e2e:api', 'web': 'vessel-e2e:web'}
@@ -109,12 +108,11 @@ SUBNET_CANDIDATES = [f'172.28.{octet}' for octet in range(120, 250)] + [f'10.213
 
 
 def free_prefix(used):
-    """The first candidate /24 prefix (a.b.c) that overlaps no existing Docker network."""
-    for prefix in SUBNET_CANDIDATES:
-        subnet = ipaddress.ip_network(f'{prefix}.0/24')
-        if not any(subnet.version == other.version and subnet.overlaps(other) for other in used):
-            return prefix
-    raise RuntimeError('No free end-to-end subnet.')
+    """The first candidate /24 prefix (a.b.c) that overlaps no existing Docker network or host route."""
+    prefix = first_free_prefix(SUBNET_CANDIDATES, used)
+    if prefix is None:
+        raise RuntimeError('No free end-to-end subnet.')
+    return prefix
 
 
 def free_port():
@@ -264,10 +262,7 @@ class E2E:
         for file in ('compose.yaml', 'compose.tls.yaml', 'Caddyfile'):
             shutil.copyfile(ROOT / 'deploy' / file, self.temp / file)
         shutil.copyfile(ROOT / 'scripts' / 'e2e' / 'fake_venue.py', self.temp / 'fake_venue.py')
-        networks = [json.loads(line) for line in run('docker', 'network', 'ls', '--format', 'json', capture_output=True, text=True).stdout.splitlines()]
-        inspected = json.loads(run('docker', 'network', 'inspect', *[n['ID'] for n in networks], capture_output=True, text=True).stdout or '[]')
-        used = [ipaddress.ip_network(c['Subnet']) for n in inspected for c in (n['IPAM'].get('Config') or []) if c.get('Subnet')]
-        self.network = free_prefix(used)
+        self.network = free_prefix(occupied_subnets())
         self.certificates()
         (self.temp / '.env').write_text(f'''POSTGRES_PASSWORD={self.database_password}
 Vessel__Auth__OwnerId={self.owner}
