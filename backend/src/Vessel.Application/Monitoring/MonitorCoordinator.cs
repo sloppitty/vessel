@@ -188,6 +188,11 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             var expired = ReleaseUnclaimed(row, now);
             var retry = await RetryAfterAsync(account.VenueId, row, now, ct);
             if (retry > 0) throw new MonitorAdmissionException(retry);
+            // trk #210: while a refused monitor read holds the venue's shared budget, a Refresh is answered "venue busy" with
+            // that time before it takes a read slot or spends the budget the scheduled checks need. Nothing is recorded: the
+            // hold is the budget's own state, and no cooldown starts.
+            var held = SecondsUntil(await store.VenueBudgetHeldUntilAsync(account.VenueId, ct), now);
+            if (held > 0) throw new MonitorAdmissionException(held, venueBusy: true);
             if (!await store.ReadCapacityAsync(account.VenueId, now, ct)) throw new MonitorAdmissionException(30);
             await CompleteExpiredAsync(accountId, expired, row, now, ct);
             var request = Guid.CreateVersion7();
@@ -989,8 +994,8 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             if (!row.Owns(lease.Generation, lease.WorkerId, now)) return -1;
             var venueDeadline = await store.VenueRetryAtAsync(account.VenueId, ct);
             var refresh = lease.Trigger == "refresh";
-            // An owner Refresh may still spend the monitor's reserve, so the venue's stored budget hold never holds it; only
-            // its own refusal's time does.
+            // An owner Refresh admitted before the venue's stored budget hold began may still spend the monitor's reserve, so
+            // here only its own refusal's time holds it; admission answers a Refresh that starts inside the hold (trk #210).
             var held = refresh ? budgetUntil : Later(budgetUntil, await store.VenueBudgetHeldUntilAsync(account.VenueId, ct));
             var deadline = Later(venueDeadline, held);
             if (!(deadline > now))

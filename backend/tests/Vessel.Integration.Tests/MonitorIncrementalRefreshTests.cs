@@ -30,6 +30,8 @@ public sealed partial class MonitorPostgresTests
         public List<string> Reads { get; } = [];
         public IReadOnlyList<VenueOmission> Omissions { get; set; } = [];
         public WindowFault Fault { get; set; }
+        /// <summary>Thrown by a full read that replaces a window read, e.g. Vessel's budget refusing it.</summary>
+        public Exception? ReplacementFailure { get; set; }
         public string VenueId => "hyperliquid";
         public Task<IReadOnlyList<VenueInstrument>> ReadInstrumentsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<VenueInstrument>>([]);
         public Task<PerpetualVenueReadResult> ReadAsync(string source, CancellationToken ct) => throw new InvalidOperationException("The monitor passes its start.");
@@ -47,6 +49,8 @@ public sealed partial class MonitorPostgresTests
             if (window is null || window.Length >= venue.Cap)
             {
                 Reads.Add("full");
+                if (fillsFromUtc is null && Reads.Count > 1 && Reads[^2] == "window" && ReplacementFailure is { } failure)
+                    return Task.FromException<PerpetualVenueReadResult>(failure);
                 return Task.FromResult(venue.Shape(read, clock.Now));
             }
             Reads.Add("window");
@@ -167,6 +171,49 @@ public sealed partial class MonitorPostgresTests
         var row = await MonitorRowAsync(db);
         Assert.False(row.HasHistoryGap);
         Assert.Equal(start.AddMinutes(25), row.NewestFillAtUtc);
+    }
+
+    /// <summary>
+    /// trk #210 review: the shared budget refusing the full read that replaces an unanchored window read leaves nothing
+    /// imported from the window. The Refresh is answered "venue busy" without a sync failure, and its retry imports the fills.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_budget_refusal_of_the_read_replacing_an_unanchored_window_imports_nothing_and_answers_venue_busy()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid(); var id = (await AccountsAsync(database, owner, 1)).Single();
+        var start = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock(start);
+        await using var db = database.Context(owner);
+        await SeedPlannedAsync(db, clock.Now);
+        var venue = new VenueHistory();
+        venue.Add("BTC", start.AddMinutes(-30));
+        var reader = new WindowReader(venue, clock);
+        var venues = TestVenues.With(reader, new Orders());
+        await MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock);
+
+        venue.Add("BTC", start.AddMinutes(5));
+        venue.Add("BTC", start.AddMinutes(25));
+        reader.Fault = WindowFault.LaterThanStart;
+        reader.ReplacementFailure = new VenueRateLimitException(start.AddMinutes(30).AddSeconds(15)) { SharedBudget = true };
+        clock.Now += TimeSpan.FromMinutes(30);
+        var busy = await Assert.ThrowsAsync<MonitorAdmissionException>(() => MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock));
+        Assert.Equal((true, 15), (busy.VenueBusy, busy.RetryAfter));
+        Assert.Equal(["full", "window", "full"], reader.Reads);
+        db.ChangeTracker.Clear();
+        Assert.Equal(1, await db.Fills.CountAsync());
+        var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == id);
+        Assert.NotEqual("error", account.SyncStatus);
+        Assert.Null(account.LastSyncError);
+        Assert.Equal(start.AddMinutes(-30), (await MonitorRowAsync(db)).NewestFillAtUtc);
+
+        reader.ReplacementFailure = null;
+        clock.Now += TimeSpan.FromSeconds(15);
+        await MonitorTestPaths.RefreshAsync(db, owner, venues, id, time: clock);
+        Assert.Equal(["full", "window", "full", "window", "full"], reader.Reads);
+        db.ChangeTracker.Clear();
+        Assert.Equal(3, await db.Fills.CountAsync());
+        Assert.False((await MonitorRowAsync(db)).HasHistoryGap);
     }
 
     [PostgresFact]

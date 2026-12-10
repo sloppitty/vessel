@@ -155,4 +155,53 @@ public sealed partial class MonitorPostgresTests
         Assert.Equal("error", (await db.Accounts.SingleAsync()).SyncStatus);
         Assert.Equal(deadline, await server.VenueRetryAtAsync("hyperliquid", default));
     }
+
+    /// <summary>
+    /// trk #210 review: while the hold a refused Refresh left on the venue lasts, another Refresh is answered "venue busy" at
+    /// admission with the hold's remaining time. It never reaches the venue reader or the budget, starts no cooldown and
+    /// records nothing; once the hold has passed the Refresh runs.
+    /// </summary>
+    [PostgresFact]
+    public async Task A_refresh_inside_the_venue_budget_hold_is_answered_venue_busy_without_reading()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid(); var id = (await AccountsAsync(database, owner, 1)).Single();
+        var clock = new Clock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        await using var data = NpgsqlDataSource.Create(database.ConnectionString);
+        var server = new ServerStateStore(data);
+        var budget = new VenueRequestBudget(new VenueBudgetStore(data, clock), server,
+            [new VenueRequestLimit("hyperliquid", 60, "test")], new VenueBudgetOptions(), clock);
+        using (VenueReadScope.Monitor()) await budget.AcquireAsync("hyperliquid", 30, default);
+        var reads = 0;
+        // The account read needs 20 tokens: 20 s away, past the monitor's 15 s wait.
+        var reader = new Reader { BeforeRead = ct => { Interlocked.Increment(ref reads); return budget.AcquireAsync("hyperliquid", 20, ct); } };
+        await using var db = database.Context(owner);
+        var store = MonitorTestPaths.Store(db, TestUnitOfWork.For(db));
+        var coordinator = Coordinator(db, owner, reader, clock: clock, orders: new Orders());
+
+        var refused = await Assert.ThrowsAsync<MonitorAdmissionException>(async () =>
+            await coordinator.RunAsync(await coordinator.AdmitRefreshAsync(id, "api", default), default));
+        Assert.Equal((true, 20, 1), (refused.VenueBusy, refused.RetryAfter, reads));
+        var heldUntil = await server.VenueBudgetHeldUntilAsync("hyperliquid", default);
+        Assert.Equal(clock.Now.AddSeconds(20), heldUntil);
+
+        // A second Refresh (another tab, a batch, a script) inside the hold never reaches the reader.
+        clock.Now = clock.Now.AddSeconds(5);
+        var held = await Assert.ThrowsAsync<MonitorAdmissionException>(() => coordinator.AdmitRefreshAsync(id, "api", default));
+        Assert.Equal((true, 15, 1), (held.VenueBusy, held.RetryAfter, reads));
+        db.ChangeTracker.Clear();
+        var row = (await store.FindAsync(id, default))!;
+        Assert.Equal((0, "idle", "idle"), (row.ConsecutiveFailures, row.State, row.ManualState));
+        Assert.Null(row.LeaseUntilUtc);
+        Assert.False(row.NextManualAllowedAtUtc > clock.Now);
+        Assert.Equal(heldUntil, await server.VenueBudgetHeldUntilAsync("hyperliquid", default));
+        Assert.Null(await server.VenueRetryAtAsync("hyperliquid", default));
+        var account = await db.Accounts.SingleAsync();
+        Assert.Null(account.LastSyncError);
+
+        // Once the hold has passed the Refresh is admitted and reads the venue.
+        clock.Now = clock.Now.AddSeconds(15);
+        Assert.True(await coordinator.RunAsync(await coordinator.AdmitRefreshAsync(id, "api", default), default));
+        Assert.Equal(2, reads);
+    }
 }
