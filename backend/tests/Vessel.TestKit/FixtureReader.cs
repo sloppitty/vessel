@@ -6,6 +6,8 @@ internal sealed class FixtureReader : IPerpetualVenueReader
 {
     public string VenueId { get; init; } = "hyperliquid";
     public bool Fail { get; set; }
+    /// <summary>Thrown by the account read instead of a result, e.g. a rate limit.</summary>
+    public Exception? ReadFailure { get; set; }
     public int Reads;
     public int InstrumentReads;
     public CancellationToken InstrumentCancellationToken;
@@ -30,6 +32,7 @@ internal sealed class FixtureReader : IPerpetualVenueReader
     {
         Interlocked.Increment(ref Reads);
         ct.ThrowIfCancellationRequested();
+        if (ReadFailure is { } failure) return Task.FromException<PerpetualVenueReadResult>(failure);
         return Fail ? Task.FromException<PerpetualVenueReadResult>(new VenueReadException("secret provider failure")) : Task.FromResult(Result);
     }
 }

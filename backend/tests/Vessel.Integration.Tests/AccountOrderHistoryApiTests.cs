@@ -214,6 +214,37 @@ public sealed class AccountOrderHistoryApiTests
     }
 
     [PostgresFact]
+    public async Task A_refresh_the_shared_budget_refuses_answers_venue_busy_without_a_sync_failure()
+    {
+        // trk #210: Vessel's own venue request budget refusing the Refresh is a 429 "venue busy" with the refill time, which the
+        // browser retries; the account keeps its sync status and the owner no cooldown.
+        await using var database = await CoreDatabase.CreateAsync();
+        var owner = Guid.NewGuid(); var reader = AccountHistoryOrders.PublicReader();
+        var orders = new AccountHistoryOrders();
+        var clock = new RefreshClock();
+        await using var factory = Factory(owner, database, reader, orders, clock: clock);
+        using var client = factory.AuthorizedClient(); var account = await Import(client);
+        reader.ReadFailure = new VenueRateLimitException(clock.GetUtcNow().AddSeconds(12)) { SharedBudget = true };
+        using (var busy = await client.PostAsync($"/api/accounts/{account.Id}/sync", null))
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, busy.StatusCode);
+            Assert.Equal("12", busy.Headers.GetValues("Retry-After").Single());
+            var problem = await busy.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal("venue-busy", problem.GetProperty("code").GetString());
+            Assert.Equal("The venue is busy. Retry the refresh shortly.", problem.GetProperty("title").GetString());
+        }
+        await using (var verify = database.Context(owner))
+        {
+            var stored = await verify.Accounts.SingleAsync();
+            Assert.NotEqual("error", stored.SyncStatus);
+            Assert.Null(stored.LastSyncError);
+        }
+        // Retried once the budget allows it, the refresh completes.
+        reader.ReadFailure = null;
+        Assert.Equal("synced", (await Sync(client, account.Id)).SyncStatus);
+    }
+
+    [PostgresFact]
     public async Task Order_http_failure_is_partial_success_with_safe_notice_and_preserved_public_refresh()
     {
         await using var database = await CoreDatabase.CreateAsync();
