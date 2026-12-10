@@ -103,6 +103,20 @@ def run(*args, check=True, timeout=None, **kwargs):
     return result
 
 
+# Private /24 candidates for the isolated stack: 172.28.120-249 first, then 10.213.x for hosts whose other Compose
+# projects already hold all of 172.28.0.0/16 (Docker's default pools hand out whole /16s there).
+SUBNET_CANDIDATES = [f'172.28.{octet}' for octet in range(120, 250)] + [f'10.213.{octet}' for octet in range(0, 256)]
+
+
+def free_prefix(used):
+    """The first candidate /24 prefix (a.b.c) that overlaps no existing Docker network."""
+    for prefix in SUBNET_CANDIDATES:
+        subnet = ipaddress.ip_network(f'{prefix}.0/24')
+        if not any(subnet.version == other.version and subnet.overlaps(other) for other in used):
+            return prefix
+    raise RuntimeError('No free end-to-end subnet.')
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -253,13 +267,7 @@ class E2E:
         networks = [json.loads(line) for line in run('docker', 'network', 'ls', '--format', 'json', capture_output=True, text=True).stdout.splitlines()]
         inspected = json.loads(run('docker', 'network', 'inspect', *[n['ID'] for n in networks], capture_output=True, text=True).stdout or '[]')
         used = [ipaddress.ip_network(c['Subnet']) for n in inspected for c in (n['IPAM'].get('Config') or []) if c.get('Subnet')]
-        for octet in range(120, 250):
-            subnet = ipaddress.ip_network(f'172.28.{octet}.0/24')
-            if not any(subnet.version == other.version and subnet.overlaps(other) for other in used):
-                break
-        else:
-            raise RuntimeError('No free end-to-end subnet.')
-        self.network = f'172.28.{octet}'
+        self.network = free_prefix(used)
         self.certificates()
         (self.temp / '.env').write_text(f'''POSTGRES_PASSWORD={self.database_password}
 Vessel__Auth__OwnerId={self.owner}

@@ -285,5 +285,23 @@ class StandaloneContainerTests(unittest.TestCase):
         self.assertIn('Cleanup failed', ' '.join(str(c) for c in printed.call_args_list))
 
 
+class SubnetTests(unittest.TestCase):
+    def test_prefers_172_28_and_skips_used_networks(self):
+        import ipaddress
+        used = [ipaddress.ip_network('172.28.120.0/24'), ipaddress.ip_network('172.17.0.0/16')]
+        self.assertEqual('172.28.121', harness.free_prefix(used))
+
+    def test_falls_back_when_another_project_holds_all_of_172_28(self):
+        import ipaddress
+        used = [ipaddress.ip_network('172.28.0.0/16'), ipaddress.ip_network('10.213.0.0/24')]
+        self.assertEqual('10.213.1', harness.free_prefix(used))
+
+    def test_refuses_when_every_candidate_is_taken(self):
+        import ipaddress
+        used = [ipaddress.ip_network('172.28.0.0/16'), ipaddress.ip_network('10.213.0.0/16')]
+        with self.assertRaisesRegex(RuntimeError, 'No free end-to-end subnet'):
+            harness.free_prefix(used)
+
+
 if __name__ == '__main__':
     unittest.main()

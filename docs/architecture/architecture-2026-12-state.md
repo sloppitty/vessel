@@ -431,4 +431,14 @@ typecheck, lint and build pass; the full test run passed (219 files, 4579 tests)
 
 ## Final verification
 
-Not started.
+2026-12-10, on `main` at `95769103` (all 17 tasks merged).
+
+- `pnpm check:docker` passed in 9 m 47 s: script tests 299 OK (1 skip); Release build 0 warnings; Unit 973, Venues 1108
+  (5 skipped), UseCases 738 (1 skipped), Api 428, Integration 1646 (2 skipped, S3); frontend 219 files, 4580 tests,
+  typecheck, lint and build clean. The 8 backend skips are the opt-in live-venue and S3 tests.
+- `scripts/e2e-full-stack.py` needed two harness fixes, in the PR that records this section: the isolated subnet falls
+  back to `10.213.x` when another Compose project holds all of `172.28.0.0/16`, and the fake venue answers
+  `userFillsByTime`, which the incremental refresh (#184) now sends. With both, all 16 steps passed: 177 checks, 0
+  failed, 18 m 14 s.
+- Before the fake venue fix, step 3 (`3-link`) failed because the monitor run got an error for `userFillsByTime`; the
+  product code was right, the harness was behind.

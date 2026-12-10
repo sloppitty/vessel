@@ -262,6 +262,11 @@ class FakeHyperliquid:
                 return self._clearinghouse(account)
             if kind == 'userFills':
                 return [dict(f) for f in account['fills'][:2000]]
+            if kind == 'userFillsByTime':
+                # As the venue: fills inside [startTime, endTime] (endTime optional), oldest first, at most 2,000.
+                start, end = body['startTime'], body.get('endTime')
+                window = [f for f in account['fills'] if f['time'] >= start and (end is None or f['time'] <= end)]
+                return [dict(f) for f in sorted(window, key=lambda f: (f['time'], f['tid']))[:2000]]
             if kind == 'userAbstraction':
                 return 'default'
             if kind == 'spotClearinghouseState':
