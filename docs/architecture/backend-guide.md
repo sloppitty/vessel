@@ -247,7 +247,7 @@ The endpoint calls `MonitorRunExecutor.RefreshAsync`, the same run the worker's 
 3. A short fenced unit under the account lock applies the snapshot, new fills and funding (`WorkspaceStore.SaveRefreshAsync`). It is discarded as superseded if the lease, enabled state, `SettingsRevision`, source, venue or credential revision changed, or a newer observation is stored. The snapshot replaces only a strictly newer observation; fills are de-duplicated (also by a unique index). The same unit records the import's fill continuity against the newest fill known before it: a capped read that starts after it sets the monitor's history gap, which Refresh never clears, and the continuity watermark advances ([monitor plan](play-monitor-plan.md#scheduling-and-the-unit-of-work)).
 4. Orders are read (Lighter needs the token) and retained in a second fenced unit with the order-history notice. An order-read failure still keeps the public refresh. Refresh never links orders or moves Plays.
 
-A caller cancellation releases the lease and is not recorded as a venue sync failure.
+A caller cancellation releases the lease and is not recorded as a venue sync failure. Neither is a refusal of the account read by the shared venue request budget: the lease is released without starting a cooldown (only a stored venue deadline still extends it) and the owner gets 429 `venue-busy` with the refill time (trk #210); a run that lost its lease answers 502 instead. Admission answers `venue-busy` straight away while the venue's stored budget hold (`busy_until`) lies ahead.
 
 ### Checks and the monitor worker
 

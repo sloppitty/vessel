@@ -30,9 +30,15 @@ public static class MonitorEndpoints
         });
     }
 
+    public const string VenueBusyCode = "venue-busy";
+    public const string VenueBusyTitle = "The venue is busy. Retry the refresh shortly.";
+
     public static IResult Busy(HttpContext context, MonitorAdmissionException error)
     {
         context.Response.Headers.RetryAfter = error.RetryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return Results.Problem(statusCode: 429, title: "This account check is running or cooling down.");
+        // trk #210: a Refresh refused by Vessel's own venue request budget is "venue busy", which the browser retries.
+        return error.VenueBusy
+            ? Results.Problem(statusCode: 429, title: VenueBusyTitle, extensions: new Dictionary<string, object?> { ["code"] = VenueBusyCode })
+            : Results.Problem(statusCode: 429, title: "This account check is running or cooling down.");
     }
 }

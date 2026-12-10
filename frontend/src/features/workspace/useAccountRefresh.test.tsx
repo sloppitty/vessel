@@ -1,8 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/errors'
 import { createWorkspaceApi } from '@/api/workspace'
 import { accountFixture } from '@/test/workspace-fixture'
-import { useAccountRefresh } from './useAccountRefresh'
+import { useAccountRefresh, VENUE_BUSY_RETRIES } from './useAccountRefresh'
 import { credentialsFixture } from '@/test/identity-fixture'
 
 const accounts = [accountFixture, { ...accountFixture, id: 'second' }]
@@ -94,5 +95,111 @@ describe('account refresh session', () => {
     expect(result.current.refreshing).toBeNull()
     expect(notify).toHaveBeenCalledExactlyOnceWith({ tone: 'success', message: 'Account refreshed. Recent execution facts remain unassigned to plays.' })
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+  const venueBusy = (seconds: number) => new ApiError('http', 'The venue is busy. Retry the refresh shortly.', 429,
+    new Date(Date.now() + seconds * 1000).toISOString(), 'venue-busy')
+
+  it('retries a refresh the venue budget refused once it refills, without reporting a failure', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn()
+        .mockRejectedValueOnce(venueBusy(12)).mockResolvedValue(accountFixture) }
+      const notify = vi.fn(), reload = vi.fn()
+      const { result } = renderHook(() => useAccountRefresh({ api, refreshable: accounts, notify, reload }))
+      let pending!: Promise<void>
+      act(() => { pending = result.current.sync(accountFixture.id) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      expect(notify).toHaveBeenLastCalledWith({ tone: 'warning', key: 'account-refresh',
+        message: 'The venue is busy. Retrying the refresh in 12 seconds.' })
+      expect(api.sync).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(12_000); await pending })
+      expect(api.sync).toHaveBeenCalledTimes(2)
+      expect(notify).toHaveBeenLastCalledWith({ tone: 'success', key: 'account-refresh',
+        message: 'Account refreshed. Recent execution facts remain unassigned to plays.' })
+      expect(notify.mock.calls.some(([input]) => input.tone === 'error')).toBe(false)
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stops retrying a busy venue after the limit, on cancel, and never retries other 429s', async () => {
+    vi.useFakeTimers()
+    try {
+      const busyApi = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn().mockRejectedValue(venueBusy(1)) }
+      const notify = vi.fn(), reload = vi.fn()
+      const busy = renderHook(() => useAccountRefresh({ api: busyApi, refreshable: accounts, notify, reload }))
+      let pending!: Promise<void>
+      act(() => { pending = busy.result.current.sync(accountFixture.id) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); await pending })
+      expect(busyApi.sync).toHaveBeenCalledTimes(VENUE_BUSY_RETRIES + 1)
+      expect(notify).toHaveBeenLastCalledWith({ tone: 'warning', key: 'account-refresh',
+        message: 'The venue is still busy. Try the refresh again shortly.' })
+
+      const cancelledApi = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn().mockRejectedValue(venueBusy(30)) }
+      const cancelNotify = vi.fn()
+      const cancelled = renderHook(() => useAccountRefresh({ api: cancelledApi, refreshable: accounts, notify: cancelNotify, reload }))
+      act(() => { pending = cancelled.result.current.sync(accountFixture.id) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+      act(() => cancelled.result.current.cancel())
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); await pending })
+      expect(cancelledApi.sync).toHaveBeenCalledTimes(1)
+      expect(cancelNotify).toHaveBeenCalledTimes(1)
+
+      const cooldownApi = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn()
+        .mockRejectedValue(new ApiError('http', 'This account check is running or cooling down.', 429, new Date(Date.now() + 5000).toISOString())) }
+      const cooldownNotify = vi.fn()
+      const cooldown = renderHook(() => useAccountRefresh({ api: cooldownApi, refreshable: accounts, notify: cooldownNotify, reload }))
+      act(() => { pending = cooldown.result.current.sync(accountFixture.id) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); await pending })
+      expect(cooldownApi.sync).toHaveBeenCalledTimes(1)
+      expect(cooldownNotify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tone: 'error', key: 'account-refresh' }))
+    } finally { vi.useRealTimers() }
+  })
+
+  it('lists accounts still busy after the retries apart from failures in a batch', async () => {
+    vi.useFakeTimers()
+    try {
+      const busyOnly = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn()
+        .mockImplementation((id: string) => id === 'second' ? Promise.reject(venueBusy(1)) : Promise.resolve(accountFixture)) }
+      const notify = vi.fn(), reload = vi.fn()
+      const named = [accountFixture, { ...accountFixture, id: 'second', name: 'Second' }]
+      const first = renderHook(() => useAccountRefresh({ api: busyOnly, refreshable: named, notify, reload }))
+      let pending!: Promise<void>
+      act(() => { pending = first.result.current.refreshAll() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); await pending })
+      expect(notify).toHaveBeenLastCalledWith({ tone: 'warning', key: 'account-refresh',
+        message: '1 of 2 accounts refreshed. Venue busy: Second.' })
+
+      const mixed = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn()
+        .mockImplementation((id: string) => id === 'second' ? Promise.reject(venueBusy(1)) : Promise.reject(new Error('synthetic failure'))) }
+      const mixedNotify = vi.fn()
+      const second = renderHook(() => useAccountRefresh({ api: mixed, refreshable: named, notify: mixedNotify, reload }))
+      act(() => { pending = second.result.current.refreshAll() })
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); await pending })
+      expect(mixedNotify).toHaveBeenLastCalledWith({ tone: 'error', key: 'account-refresh',
+        message: `0 of 2 accounts refreshed. Failed: ${accountFixture.name}. Venue busy: Second.` })
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stops the retry wait on unmount and leaves no abort listener after a wait that ran out', async () => {
+    vi.useFakeTimers()
+    const removed = vi.spyOn(AbortSignal.prototype, 'removeEventListener')
+    try {
+      const api = { ...createWorkspaceApi(credentialsFixture), sync: vi.fn()
+        .mockRejectedValueOnce(venueBusy(2)).mockRejectedValue(venueBusy(30)) }
+      const notify = vi.fn(), reload = vi.fn()
+      const view = renderHook(() => useAccountRefresh({ api, refreshable: accounts, notify, reload }))
+      let pending!: Promise<void>
+      act(() => { pending = view.result.current.sync(accountFixture.id) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+      expect(api.sync).toHaveBeenCalledTimes(2)
+      expect(removed).toHaveBeenCalledWith('abort', expect.any(Function))
+      view.unmount()
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); await pending })
+      expect(api.sync).toHaveBeenCalledTimes(2)
+      expect(notify).toHaveBeenCalledTimes(2)
+      expect(notify.mock.calls.every(([input]) => input.tone === 'warning')).toBe(true)
+      expect(reload).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { removed.mockRestore(); vi.useRealTimers() }
   })
 })

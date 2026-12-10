@@ -17,7 +17,8 @@
   venue, kept below the venue's published limit. Monitoring keeps a reserved share, so browsing
   charts can no longer starve protection checks, and a venue rate limit met by any read pauses
   every read of that venue. A chart read over the budget gets the usual wait notice. A scheduled
-  check the budget cannot serve yet is postponed until it refills, never counted as a failure. New
+  check the budget cannot serve yet is postponed until it refills, never counted as a failure, and
+  an account Refresh it refuses says the venue is busy and retries shortly instead of failing. New
   settings: `Vessel:VenueBudget:WeightPerMinute:<venue>` and `MonitorReservePercent`; the upgrade
   adds one table.
 - Candle requests within the same candle interval (at most one hour) share one cached venue

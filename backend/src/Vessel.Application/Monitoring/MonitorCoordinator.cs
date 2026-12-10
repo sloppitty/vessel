@@ -188,6 +188,11 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             var expired = ReleaseUnclaimed(row, now);
             var retry = await RetryAfterAsync(account.VenueId, row, now, ct);
             if (retry > 0) throw new MonitorAdmissionException(retry);
+            // trk #210: while a refused monitor read holds the venue's shared budget, a Refresh is answered "venue busy" with
+            // that time before it takes a read slot or spends the budget the scheduled checks need. Nothing is recorded: the
+            // hold is the budget's own state, and no cooldown starts.
+            var held = SecondsUntil(await store.VenueBudgetHeldUntilAsync(account.VenueId, ct), now);
+            if (held > 0) throw new MonitorAdmissionException(held, venueBusy: true);
             if (!await store.ReadCapacityAsync(account.VenueId, now, ct)) throw new MonitorAdmissionException(30);
             await CompleteExpiredAsync(accountId, expired, row, now, ct);
             var request = Guid.CreateVersion7();
@@ -300,6 +305,8 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
                     credentialError = ex is VenueCredentialRejectedException or CredentialStorageException;
                     orderError = credentialError
                         ? "Public account data refreshed; order coverage is unavailable. Update the read-only credential."
+                        : ex is VenueRateLimitException { SharedBudget: true }
+                        ? "Public account data refreshed; the venue was busy, so the order check was deferred."
                         : ex is VenueRateLimitException
                         ? "Public account data refreshed; the venue rate limit deferred the order check."
                         : "Public account data refreshed; order coverage is unavailable. Retry the account check later.";
@@ -314,13 +321,16 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             log.Failed(lease, ex.GetType().Name);
             return await FailAsync(lease, capture, true, "The read-only credential is unavailable or was refused. Update it to resume monitoring.", ct, snapshotApplied);
         }
-        catch (VenueRateLimitException limited) when (limited.SharedBudget && !refresh)
+        catch (VenueRateLimitException limited) when (limited.SharedBudget && !snapshotApplied)
         {
             // trk #185: Vessel's own shared budget refused a read of this check. The venue neither failed nor limited it, so
             // the check is postponed until the budget has refilled, like a venue deferral but with no failure, state change
-            // or venue deadline; the budget holds the venue's other accounts back meanwhile.
+            // or venue deadline; the budget holds the venue's other accounts back meanwhile. trk #210: a Refresh refused
+            // before it imported anything is released the same way and answered "venue busy" with the refill time, so the
+            // owner retries it then; it records no sync failure and leaves the cooldown alone.
             log.Failed(lease, limited.GetType().Name);
-            await DeferThrottledLeaseAsync(lease, CancellationToken.None, budgetUntil: limited.RetryAtUtc);
+            var wait = await DeferThrottledLeaseAsync(lease, CancellationToken.None, budgetUntil: limited.RetryAtUtc);
+            if (refresh && wait >= 0) throw new MonitorAdmissionException(Math.Max(1, wait), venueBusy: true);
             return false;
         }
         catch (VenueRateLimitException limited)
@@ -972,10 +982,11 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
 
     /// <summary>
     /// Keeps a claimed check pending behind the venue's deadline, or, for a check (never an owner Refresh), behind the shared
-    /// request budget's hold (trk #185). Returns the seconds it waits, 0 when nothing holds it, or -1 when the lease was lost.
+    /// request budget's hold (trk #185). An owner Refresh is released instead, for the owner's 429. Returns the seconds it
+    /// waits, 0 when nothing holds it, or -1 when the lease was lost.
     /// </summary>
-    /// <param name="budgetUntil">Set after the budget refused one of this check's reads: the check is postponed to at least
-    /// then, even when nothing is stored, and it attempted an observation.</param>
+    /// <param name="budgetUntil">Set after the budget refused one of this run's reads: a check is postponed to at least then,
+    /// and a Refresh answered with it (trk #210), even when nothing is stored; the run attempted an observation.</param>
     private Task<int> DeferThrottledLeaseAsync(MonitorLease lease, CancellationToken ct, DateTimeOffset? budgetUntil = null) =>
         unitOfWork.ExecuteAsync(() => store.LockedAsync(lease.AccountId, async (account, row) =>
         {
@@ -983,8 +994,9 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             if (!row.Owns(lease.Generation, lease.WorkerId, now)) return -1;
             var venueDeadline = await store.VenueRetryAtAsync(account.VenueId, ct);
             var refresh = lease.Trigger == "refresh";
-            // An owner Refresh may still spend the monitor's reserve, so only the venue's own deadline holds it.
-            var held = refresh ? null : Later(budgetUntil, await store.VenueBudgetHeldUntilAsync(account.VenueId, ct));
+            // An owner Refresh admitted before the venue's stored budget hold began may still spend the monitor's reserve, so
+            // here only its own refusal's time holds it; admission answers a Refresh that starts inside the hold (trk #210).
+            var held = refresh ? budgetUntil : Later(budgetUntil, await store.VenueBudgetHeldUntilAsync(account.VenueId, ct));
             var deadline = Later(venueDeadline, held);
             if (!(deadline > now))
             {
@@ -997,9 +1009,10 @@ public sealed class MonitorCoordinator(IMonitorStore store, IWorkspaceStore work
             await SettleDiscrepanciesAsync(account, lease, ct, attempted: budgetUntil is not null);
             if (refresh)
             {
-                // The owner gets 429 for this refresh. It is not kept pending for the worker to replay.
+                // The owner gets 429 for this refresh. It is not kept pending for the worker to replay. Like a Check's, the
+                // owner's cooldown follows only the venue's deadline, never the budget's refill (trk #210).
                 row.Release();
-                row.NextManualAllowedAtUtc = Later(row.NextManualAllowedAtUtc, deadline);
+                row.NextManualAllowedAtUtc = Later(row.NextManualAllowedAtUtc, venueDeadline);
                 return SecondsUntil(deadline, now);
             }
             row.ManualState = "pending";

@@ -64,9 +64,12 @@ public sealed record MonitorDiscrepancyList(IReadOnlyList<MonitorDiscrepancyDto>
 public sealed record MonitorSummaryDto(bool WorkerOnline, DateTimeOffset? HeartbeatAtUtc, IReadOnlyList<AccountMonitorDto> Accounts);
 public sealed record MonitorRunAccepted(Guid RequestId, AccountMonitorDto Monitor);
 
-public sealed class MonitorAdmissionException(int retryAfter) : Exception("This account check is running or cooling down.")
+/// <param name="venueBusy">trk #210: Vessel's own shared venue request budget refused a Refresh's read. Not a cooldown
+/// or a venue failure: the owner may retry once <paramref name="retryAfter"/> has passed.</param>
+public sealed class MonitorAdmissionException(int retryAfter, bool venueBusy = false) : Exception("This account check is running or cooling down.")
 {
     public int RetryAfter { get; } = retryAfter;
+    public bool VenueBusy { get; } = venueBusy;
 }
 
 // Credential revision is a one-way digest of encrypted storage, never credential plaintext.
