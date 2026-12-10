@@ -46,8 +46,9 @@ describe('PaperSettings', () => {
     const api = makeApi()
     const onChange = vi.fn()
     render(<PaperSettings api={api} onChange={onChange} />)
-    await waitFor(() => expect(screen.getByRole('spinbutton')).toBeEnabled())
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(defaults)
+    // onChange runs in a passive effect after the commit that enables the form; wait for the call itself (trk #195).
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(defaults))
+    expect(screen.getByRole('spinbutton')).toBeEnabled()
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '15' } })
     expect(api.savePaperSettings).not.toHaveBeenCalled()
     expect(onChange).toHaveBeenCalledTimes(1)
@@ -92,8 +93,8 @@ describe('PaperSettings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Paper settings could not be loaded.')
     expect(screen.getByRole('switch')).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Reload paper settings' }))
-    await waitFor(() => expect(screen.getByRole('switch')).toBeEnabled())
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(defaults)
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith(defaults))
+    expect(screen.getByRole('switch')).toBeEnabled()
     expect(api.paperSettings).toHaveBeenCalledTimes(3)
   })
 
