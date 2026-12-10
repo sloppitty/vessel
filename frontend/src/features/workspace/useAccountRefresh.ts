@@ -18,11 +18,12 @@ function venueBusyWait(cause: unknown): number | null {
   return Number.isFinite(wait) ? Math.min(60_000, Math.max(1_000, wait)) : 5_000
 }
 
-/** Resolves after `ms`, or at once when `signal` aborts. */
+/** Resolves after `ms`, or at once when `signal` aborts; either way it leaves no timer or listener behind. */
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, ms)
-    signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    const abort = () => { clearTimeout(timer); resolve() }
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve() }, ms)
+    signal.addEventListener('abort', abort, { once: true })
   })
 }
 
@@ -50,6 +51,8 @@ export function useAccountRefresh({ api, refreshable, reload, notify }: {
     const { signal } = session.controller
     const current = () => !signal.aborted && sessionRef.current === session
     const failures: string[] = []
+    // Accounts the venue budget still refused after every retry: not failures, so a batch lists them apart.
+    const busy: string[] = []
     let retried = false
     try {
       for (const [index, account] of accounts.entries()) {
@@ -70,7 +73,8 @@ export function useAccountRefresh({ api, refreshable, reload, notify }: {
               if (!current()) return
               continue
             }
-            failures.push(account.name)
+            if (wait !== null) busy.push(account.name)
+            else failures.push(account.name)
             if (!batch) notify(wait !== null
               ? { tone: 'warning', key: 'account-refresh', message: 'The venue is still busy. Try the refresh again shortly.' }
               : { tone: 'error', key: 'account-refresh', message: errorMessage(cause, 'The venue refresh did not complete.') })
@@ -79,9 +83,10 @@ export function useAccountRefresh({ api, refreshable, reload, notify }: {
         }
       }
       if (current()) {
-        if (batch) notify({ tone: failures.length ? 'error' : 'success', key: 'account-refresh',
-          message: `${accounts.length - failures.length} of ${accounts.length} accounts refreshed.${failures.length ? ` Failed: ${failures.join(', ')}.` : ''}` })
-        else if (!failures.length) notify({ tone: 'success', ...retried ? { key: 'account-refresh' } : {},
+        if (batch) notify({ tone: failures.length ? 'error' : busy.length ? 'warning' : 'success', key: 'account-refresh',
+          message: `${accounts.length - failures.length - busy.length} of ${accounts.length} accounts refreshed.` +
+            (failures.length ? ` Failed: ${failures.join(', ')}.` : '') + (busy.length ? ` Venue busy: ${busy.join(', ')}.` : '') })
+        else if (!failures.length && !busy.length) notify({ tone: 'success', ...retried ? { key: 'account-refresh' } : {},
           message: 'Account refreshed. Recent execution facts remain unassigned to plays.' })
       }
     } finally {

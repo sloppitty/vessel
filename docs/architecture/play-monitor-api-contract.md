@@ -105,7 +105,7 @@ interface MonitorWatch {
 }
 ```
 
-`POST /api/accounts/{id}/sync` (account Refresh) stays synchronous: 200 with the refreshed account, 429 with `Retry-After` while the account is checking or cooling down or the venue deadline applies, 429 with `Retry-After` and ProblemDetails `code: "venue-busy"` (title "The venue is busy. Retry the refresh shortly.") when Vessel's own shared venue request budget refused its account read (trk #210: no sync failure is recorded and no cooldown starts; the browser shows "The venue is busy. Retrying the refresh in N seconds." and retries up to three times), 502 when the read failed or changed settings superseded it. Its outcome never changes the monitor state, backoff or scheduled check, and a refused Refresh is never replayed later.
+`POST /api/accounts/{id}/sync` (account Refresh) stays synchronous: 200 with the refreshed account, 429 with `Retry-After` while the account is checking or cooling down or the venue deadline applies, 429 with `Retry-After` and ProblemDetails `code: "venue-busy"` (title "The venue is busy. Retry the refresh shortly.") when Vessel's own shared venue request budget refused its account read or still holds the venue (trk #210: no sync failure is recorded and no cooldown starts; the browser shows "The venue is busy. Retrying the refresh in N seconds." and retries up to three times, and a batch lists accounts still busy after that as "Venue busy: …"), 502 when the read failed or changed settings superseded it. Its outcome never changes the monitor state, backoff or scheduled check, and a refused Refresh is never replayed later.
 
 ```ts
 interface MonitorDiscrepancy {
