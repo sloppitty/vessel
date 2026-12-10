@@ -192,8 +192,15 @@ public sealed class CorePostgresTests
     {
         await using var database = await CoreDatabase.CreateAsync(); var owner = Guid.NewGuid(); var reader = new FixtureReader();
         var clock = new RefreshClock(reader.Result.Snapshot.ObservedAtUtc);
+        // trk #206: Refresh also reads orders and settled funding; without these stubs it read them from the live venue.
+        var venueFacts = new EmptyOrdersAndFunding(clock);
         await using var factory = new CoreApiFactory(owner, connection: database.ConnectionString, reader: reader,
-            configure: services => services.AddSingleton<TimeProvider>(clock)); using var client = factory.AuthorizedClient();
+            configure: services =>
+            {
+                services.AddSingleton<TimeProvider>(clock);
+                services.AddSingleton<Vessel.Application.Venues.IVenueOrderReader>(venueFacts);
+                services.AddSingleton<Vessel.Application.Venues.IVenueFundingReader>(venueFacts);
+            }); using var client = factory.AuthorizedClient();
         var portfolioResponse = await client.PostAsJsonAsync("/api/portfolios", new CreatePortfolioRequest("API")); Assert.Equal(HttpStatusCode.Created, portfolioResponse.StatusCode);
         var portfolio = (await portfolioResponse.Content.ReadFromJsonAsync<PortfolioDto>())!;
         var accountResponse = await client.PostAsJsonAsync("/api/accounts", new CreateAccountRequest(portfolio.Id, "Venue", "hyperliquid", "0x1111111111111111111111111111111111111111"));
@@ -217,12 +224,29 @@ public sealed class CorePostgresTests
         Assert.Equal(HttpStatusCode.NotFound, (await foreignClient.GetAsync($"/api/accounts/{account.Id}/fills")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await foreignClient.PostAsync($"/api/accounts/{account.Id}/sync", null)).StatusCode);
         Assert.Empty((await foreignClient.GetFromJsonAsync<OverviewDto>("/api/overview"))!.Accounts);
+        Assert.Empty(factory.RefusedVenueRequests);
+        Assert.True(venueFacts.OrderReads > 0);
     }
 
     private sealed class RefreshClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    /// <summary>No open orders and no settled funding, both complete, as the venue reported for the synthetic address.</summary>
+    private sealed class EmptyOrdersAndFunding(TimeProvider clock) : Vessel.Application.Venues.IVenueOrderReader, Vessel.Application.Venues.IVenueFundingReader
+    {
+        public int OrderReads;
+        public string VenueId => "hyperliquid";
+        public Task<Vessel.Application.Venues.VenueOrderReadResult> ReadOrdersAsync(string sourceId, CancellationToken ct)
+        {
+            Interlocked.Increment(ref OrderReads);
+            return Task.FromResult(new Vessel.Application.Venues.VenueOrderReadResult([], clock.GetUtcNow(), "Synthetic orders.", OpenOrdersComplete: true));
+        }
+        public Task<Vessel.Application.Venues.VenueFundingReadResult> ReadFundingAsync(Vessel.Domain.Accounts.Account account, DateTimeOffset fromUtc,
+            DateTimeOffset toUtc, CancellationToken ct) =>
+            Task.FromResult(new Vessel.Application.Venues.VenueFundingReadResult([], fromUtc, toUtc, true, "Synthetic settled funding."));
     }
 
     [PostgresFact]

@@ -14,6 +14,11 @@ internal sealed class CoreApiFactory(Guid owner, IWorkspaceStore? store = null, 
     Dictionary<string, string?>? settings = null, Action<IServiceCollection>? configure = null,
     string environment = "Development", bool testAuthentication = true) : WebApplicationFactory<Program>
 {
+    private readonly VenueNetworkRefusal network = new();
+
+    /// <summary>trk #206: venue requests this host refused, each as "client host"; the host never reaches a live venue.</summary>
+    public IReadOnlyCollection<string> RefusedVenueRequests => network.Refused;
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         VesselEventTestHosting.ConfigureBootstrap(builder);
@@ -46,6 +51,7 @@ internal sealed class CoreApiFactory(Guid owner, IWorkspaceStore? store = null, 
         builder.ConfigureServices(services =>
         {
             VesselEventTestHosting.ConfigureServices(services);
+            network.Install(services);
             if (testAuthentication)
             {
                 TestAuthentication.Add(services);
