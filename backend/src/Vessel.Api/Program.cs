@@ -144,7 +144,7 @@ app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken 
         if (Interlocked.Exchange(ref loggedSchemaReason, schema.Reason) != schema.Reason && schema.Reason is { } reason)
             app.Logger.Log(schema.State == SchemaState.Ahead ? LogLevel.Error : LogLevel.Warning, "Not ready: {Reason}", reason);
         var ready = schema.State == SchemaState.Current;
-        // Under Closed or Invitation the API is not ready until an active operator has a wallet (identity bind-wallet).
+        // Under Closed, Invitation or AllowList the API is not ready until an active operator has a wallet (identity bind-wallet).
         // Open admits any wallet that signs in, so a new installation needs no binding first.
         if (ready && services.GetRequiredService<IdentitySettings>().Registration != "Open" &&
             !await IdentityCommands.HasActiveOperatorWithWalletAsync(identity, null, ct))

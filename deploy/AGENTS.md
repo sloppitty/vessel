@@ -46,8 +46,8 @@ The top-level [`AGENTS.md`](../AGENTS.md) applies first. The operator guide is
 - Registration stays `Closed` until the wallet acceptance checks pass and are
   recorded in [`multi-user-state.md`](../docs/architecture/multi-user-state.md),
   except that the owner may choose `Open` for an installation reachable only from
-  a trusted private network (D62), or `AllowList` (D64). Neither has per-user
-  quotas.
+  a trusted private network (D62). `AllowList` is supported (D64) under the same
+  acceptance rule as `Invitation`. Neither `Open` nor `AllowList` has per-user quotas.
 - The paper worker is standalone and optional; never add it to the monitor or
   notifications module sets.
 

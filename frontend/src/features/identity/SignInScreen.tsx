@@ -167,7 +167,7 @@ export function SignInScreen({ api, registration, originAccepted, notice, onSign
         onSign={() => { void sign() }} onCancel={reset} onExpired={expire} />}
       {state.step === 'verifying' && <Pending wallet={state.wallet} title="Checking the signature" detail="Vessel is verifying the signed message." />}
       {state.step === 'registration' && <CreateJournal state={state} onSubmit={(name, code) => { void register(name, code) }} onCancel={reset} />}
-      {state.step === 'failed' && <Failure state={state} onReset={reset} onRetry={() => restart({ type: 'retry' })}
+      {state.step === 'failed' && <Failure state={state} registration={registration} onReset={reset} onRetry={() => restart({ type: 'retry' })}
         onUseAddress={address => restart({ type: 'use-address', address })} onReconnect={() => { if (state.wallet) void connect(state.wallet) }} />}
       {state.step === 'signed-in' && <p className="muted" role="status">Opening your journal…</p>}
     </section>
@@ -182,7 +182,7 @@ function ChooseWallet({ wallets, settled, lastRdns, registration, originAccepted
 }) {
   return <>
     <h1 id="sign-in-title">Sign in to Vessel</h1>
-    <p className="sign-in-lede">Use your wallet to prove it's you.{registration !== 'closed' && ' New wallets can create a journal.'}</p>
+    <p className="sign-in-lede">Use your wallet to prove it's you.{registration === 'allow-list' ? ' Approved wallets can create a journal.' : registration !== 'closed' && ' New wallets can create a journal.'}</p>
     <div className="sign-in-body">
       {notice && <p className="sign-in-notice" role="status">{notice}</p>}
       {!originAccepted && <div className="identity-callout is-warn" role="note"><AlertTriangle size={16} aria-hidden="true" />
@@ -328,8 +328,8 @@ function RateLimited({ retryAt, onRetry, onReset }: { retryAt: string | null; on
   ]}>Wait a moment before trying again.</StateCard>
 }
 
-function Failure({ state, onReset, onRetry, onUseAddress, onReconnect }: {
-  state: Extract<SignInState, { step: 'failed' }>; onReset: () => void; onRetry: () => void
+function Failure({ state, registration, onReset, onRetry, onUseAddress, onReconnect }: {
+  state: Extract<SignInState, { step: 'failed' }>; registration: RegistrationPolicy; onReset: () => void; onRetry: () => void
   onUseAddress: (address: string) => void; onReconnect: () => void
 }) {
   const other: StateAction = { label: 'Other wallets', onClick: onReset }
@@ -354,8 +354,11 @@ function Failure({ state, onReset, onRetry, onUseAddress, onReconnect }: {
       case 'rate-limited': return <RateLimited retryAt={error.retryAt} onRetry={state.address ? onRetry : onReset} onReset={onReset} />
       case 'suspended': return <StateCard icon={<Lock size={16} />} tone="bad" title="Journal suspended" actions={[other]}>
         The operator of this server has suspended this journal. Contact them to restore access.</StateCard>
-      case 'closed': return <StateCard icon={<Ban size={16} />} title="Not admitting new journals" actions={[other]}>
-        This server is not admitting new journals. Sign in with a wallet that already has a journal here.</StateCard>
+      case 'closed': return registration === 'allow-list'
+        ? <StateCard icon={<Ban size={16} />} title="Wallet not approved" actions={[other]}>
+          This server only admits approved wallets, and this address is not on its list. Ask its operator to add it, or sign in with a wallet that already has a journal here.</StateCard>
+        : <StateCard icon={<Ban size={16} />} title="Not admitting new journals" actions={[other]}>
+          This server is not admitting new journals. Sign in with a wallet that already has a journal here.</StateCard>
       case 'unreachable': return <StateCard icon={<Plug size={16} />} title="Vessel is unreachable" actions={[{ label: 'Retry', primary: true, onClick: state.address ? onRetry : onReset }]}>
         The server didn't answer. Check your connection and try again.</StateCard>
       case 'other': return <StateCard icon={<CircleAlert size={16} />} tone="warn" title="Sign-in did not complete" actions={[{ label: 'Start again', primary: true, onClick: onReset }]}>{error.message}</StateCard>

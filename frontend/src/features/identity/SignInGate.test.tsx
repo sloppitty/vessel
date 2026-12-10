@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { Tooltip } from 'radix-ui'
-import { createPublicAuthApi, type SessionDto } from '@/api/auth'
+import { createPublicAuthApi, type RegistrationPolicy, type SessionDto } from '@/api/auth'
 import { ApiError } from '@/api/errors'
 import { NotificationProvider } from '@/components/notifications/NotificationProvider'
 import { challengeFixture, secondWalletFixture, sessionFixture, sessionRowsFixture, walletFixture } from '@/test/identity-fixture'
@@ -67,8 +67,8 @@ beforeEach(() => {
 })
 afterEach(() => window.removeEventListener('eip6963:requestProvider', announcer))
 
-function mount(bus = channelBus(), navigate = vi.fn()) {
-  const view = render(<SignInGate registration="invitation" originAccepted channels={bus.factory} navigate={navigate}>
+function mount(bus = channelBus(), navigate = vi.fn(), registration: RegistrationPolicy = 'invitation') {
+  const view = render(<SignInGate registration={registration} originAccepted channels={bus.factory} navigate={navigate}>
     {(system, _disconnect, api, identity) => <p>Shell for {identity.session.user.displayName} · {system.owner.displayName} · {typeof api.overview}</p>}
   </SignInGate>)
   return { ...view, bus, navigate, user: userEvent.setup() }
@@ -408,6 +408,16 @@ describe('wallet sign-in', () => {
     await user.click(await screen.findByRole('button', { name: /Rabby Wallet/ }))
     await user.click(await screen.findByRole('button', { name: 'Sign with Rabby Wallet' }))
     expect(await screen.findByRole('heading', { name: title })).toBeVisible()
+  })
+
+  it('tells an unlisted wallet under an allow list that it is not approved', async () => {
+    routes['/api/auth/verify'] = () => problem(403, 'registration-closed')
+    const { user } = mount(channelBus(), vi.fn(), 'allow-list')
+    expect(await screen.findByText(/Approved wallets can create a journal\./)).toBeVisible()
+    await user.click(await screen.findByRole('button', { name: /Rabby Wallet/ }))
+    await user.click(await screen.findByRole('button', { name: 'Sign with Rabby Wallet' }))
+    expect(await screen.findByRole('heading', { name: 'Wallet not approved' })).toBeVisible()
+    expect(screen.getByText(/this address is not on its list/)).toBeVisible()
   })
 
   it('waits out a rate limit before allowing a retry', async () => {

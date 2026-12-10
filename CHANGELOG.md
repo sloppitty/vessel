@@ -4,8 +4,9 @@
 
 ### Added
 
-- `AllowList` registration is supported: only the wallets listed in `Vessel:Identity:AllowList`
-  can create a journal, and `check-config` no longer warns about it.
+- `AllowList` registration is supported: only the wallets listed in `VESSEL_IDENTITY_ALLOWLIST`
+  can create a journal, and `check-config` no longer warns about it. The sign-in screen tells
+  an unlisted wallet that it is not approved.
 - `pnpm check:docker` runs the full local check in the pinned .NET SDK and Node images with
   its own throwaway PostgreSQL, removed on exit.
 
