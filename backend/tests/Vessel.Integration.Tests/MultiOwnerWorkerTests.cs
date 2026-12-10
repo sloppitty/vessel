@@ -163,31 +163,26 @@ public sealed class MultiOwnerWorkerTests
         await KeptHistoryWithoutDueCheckAsync(fixture, fixture.Suspended);
         var scheduler = fixture.Host.Services.GetServices<IHostedService>().OfType<MonitorScheduler>().Single();
         await scheduler.TickAsync(default);
-        await fixture.EventuallyAsync(async () =>
-        {
-            await using var db = fixture.Database.Context(fixture.Second);
-            return (await db.Set<MonitorAccount>().SingleAsync(m => m.AccountId == protection)).ManualState == "running";
-        });
+        // trk #197: the tick's claims are made when it returns; the protection run is held in the venue until released.
+        await fixture.Venue.Started(fixture.Second).WaitAsync(TimeSpan.FromSeconds(30));
         var venue = (FundingGatedVenue)fixture.Venue;
+        await using (var db = fixture.Database.Context(fixture.Second))
+            Assert.Equal("running", (await db.Set<MonitorAccount>().AsNoTracking().SingleAsync(m => m.AccountId == protection)).ManualState);
         await using (var db = fixture.Database.Context(fixture.First))
             Assert.Null((await db.Set<MonitorAccount>().AsNoTracking().SingleAsync(m => m.AccountId == kept)).NextFundingAtUtc);
         Assert.Empty(venue.FundingReads);
 
+        // The run writes its idle row before its task completes and frees the slot, so the next tick waits for the task itself.
         fixture.Venue.Release.TrySetResult();
-        await fixture.EventuallyAsync(async () =>
-        {
-            await using var db = fixture.Database.Context(fixture.Second);
-            return (await db.Set<MonitorAccount>().SingleAsync(m => m.AccountId == protection)).ManualState == "idle";
-        });
+        await fixture.RunsCompletedAsync(scheduler);
+        await using (var db = fixture.Database.Context(fixture.Second))
+            Assert.Equal("idle", (await db.Set<MonitorAccount>().AsNoTracking().SingleAsync(m => m.AccountId == protection)).ManualState);
         await scheduler.TickAsync(default);
-        await fixture.EventuallyAsync(async () =>
-        {
-            await using var db = fixture.Database.Context(fixture.First);
-            return (await db.Set<MonitorAccount>().AsNoTracking().SingleAsync(m => m.AccountId == kept)) is { ManualState: "idle", NextFundingAtUtc: not null };
-        });
+        await fixture.RunsCompletedAsync(scheduler);
         await using (var db = fixture.Database.Context(fixture.First))
         {
             var row = await db.Set<MonitorAccount>().AsNoTracking().SingleAsync(m => m.AccountId == kept);
+            Assert.Equal("idle", row.ManualState);
             Assert.Equal((fixture.Clock.GetUtcNow().AddHours(6), checkDue, (DateTimeOffset?)null),
                 (row.NextFundingAtUtc!.Value, row.NextRunAtUtc!.Value, row.LastAttemptAtUtc));
             Assert.True((await db.FundingStates.AsNoTracking().SingleAsync()).LastReadComplete);
@@ -433,13 +428,11 @@ public sealed class MultiOwnerWorkerTests
         await scheduler.TickAsync(default);
         await fixture.Venue.Started(fixture.First).WaitAsync(TimeSpan.FromSeconds(20));
         fixture.Venue.Release.TrySetResult();
-        await fixture.EventuallyAsync(async () =>
-        {
-            await using var db = fixture.Database.Context(fixture.First);
-            return await db.Set<MonitorAccount>().AllAsync(m => m.ManualState == "idle");
-        });
+        // trk #197: the only worker slot is free once the run's task completes, not when its row turns idle.
+        await fixture.RunsCompletedAsync(scheduler);
         await using (var db = fixture.Database.Context(fixture.First))
         {
+            Assert.Equal("idle", (await db.Set<MonitorAccount>().SingleAsync()).ManualState);
             (await db.Set<MonitorAccount>().SingleAsync()).NextRunAtUtc = fixture.Clock.GetUtcNow().AddMinutes(-1);
             await db.SaveChangesAsync();
         }
@@ -602,6 +595,7 @@ public sealed class MultiOwnerWorkerTests
                 await using var db = fixture.Database.Context(fixture.Second);
                 return await db.Set<MonitorAccount>().AllAsync(m => m.ManualState == "idle");
             });
+            await fixture.RunsCompletedAsync(scheduler); // trk #197: the next tick finds the slot free
         }
         Assert.True(fixture.Venue.Reads.Any(o => o == fixture.First),
             $"Once-locked owner has zero runs after six minutes; other owner has {fixture.Venue.Reads.Count(o => o == fixture.Second)} runs.");
@@ -637,6 +631,7 @@ public sealed class MultiOwnerWorkerTests
                 await using var db = fixture.Database.Context(fixture.Second);
                 return await db.Set<MonitorAccount>().AllAsync(m => m.ManualState == "idle");
             });
+            await fixture.RunsCompletedAsync(scheduler); // trk #197: the next tick finds the slot free
             fixture.Clock.Advance(TimeSpan.FromSeconds(30));
         }
         Assert.True(fixture.Venue.Reads.Any(o => o == fixture.First),
@@ -726,6 +721,12 @@ public sealed class MultiOwnerWorkerTests
                     return row.ManualState == "idle" && (refresh || row.LastSuccessAtUtc is not null) && await db.Snapshots.AnyAsync();
                 });
         }
+
+        /// <summary>
+        /// trk #197: waits until every run the scheduler started has completed, so the next tick sees the worker slots free.
+        /// The bound only stops a hung test.
+        /// </summary>
+        public Task RunsCompletedAsync(MonitorScheduler scheduler) => scheduler.RunsCompletedAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
         public async Task EventuallyAsync(Func<Task<bool>> check)
         {

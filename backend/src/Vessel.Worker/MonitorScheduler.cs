@@ -114,6 +114,12 @@ public sealed class MonitorScheduler(IOwnerScopeFactory scopes, IJournalOwnerDir
         finally { await Task.WhenAll(running); }
     }
 
+    /// <summary>
+    /// Completes once every run started so far has finished, so the next <see cref="TickAsync"/> sees its worker slot free.
+    /// A run writes its idle state before its task completes; tests that tick again wait on this, not on that row (trk #197).
+    /// </summary>
+    internal Task RunsCompletedAsync() => Task.WhenAll(running.ToArray());
+
     public async Task TickAsync(CancellationToken ct)
     {
         running.RemoveAll(t => t.IsCompleted);

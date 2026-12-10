@@ -81,6 +81,16 @@ original evidence JPEG, into consumers' output directories at the same
 `Fixtures/...` paths. Never point tests at the owner's database or
 object store, and never load the repository's `.env` for test runs.
 
+Test API hosts (`Vessel.TestKit/CoreApiFactory`) make no outbound network
+calls (trk #206): every `IHttpClientFactory` client still on the real network
+handler refuses its requests at once, naming the host, and the Hyperliquid
+stream transport refuses to connect. The refused requests are listed in
+`RefusedVenueRequests`. A test that needs a venue injects a stub reader
+(`reader`, `candles`, `market`, `stream`) or a stub primary handler
+(`AddHttpClient("<venue>").ConfigurePrimaryHttpMessageHandler(...)` in
+`configure`), which is kept. Live venue reads stay in the opt-in
+`Vessel.Venues.Tests` cases.
+
 ## Migrating
 
 Schema changes and subscription registrations are applied explicitly; the API and worker never migrate at startup. With `ConnectionStrings__Vessel` set, from `backend/`:
