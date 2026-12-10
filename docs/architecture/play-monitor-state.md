@@ -75,6 +75,13 @@ Owner decision D61: RabbitMQ and Wolverine are removed; events and monitor reque
 - The monitor command framework (`CommandQueue`, `IVesselCommandHandler`, `MonitorCommandListener`, `MonitorCommandHandler`, `MonitorAccountCommand`) is replaced by an empty `pg_notify` on `monitor.wake`, staged on commit by `IMonitorWakeSignal`. Verified by `WorkerHostTests.A_monitor_wake_reaches_the_scheduler_only_when_its_pending_row_commits` (rollback sends nothing; API and worker can both wake; any payload only wakes), `VesselEventParticipationTests` (the wake is refused outside a unit and during the final save) and the monitor end-to-end tests, which still see a Check wake the worker without a tick.
 - The worker's three heartbeat-file writers share `HeartbeatFile`; API readiness uses `IdentityCommands.HasActiveOperatorWithWalletAsync`.
 
+## Event fill identity and status order, December 10, 2026 (issues #207, #208)
+
+Verified on branch `fix/207-event-fill-identity-and-order`:
+
+- `event_fills` claims a fill by account, venue-native market and trade ID, the stored fill's identity since #186 (migration `EventFillNativeIdentity`). `VesselEventFillCaptureBatchingTests.One_trade_id_on_two_venue_markets_of_one_contract_is_claimed_and_reported_per_market` failed on `main` (the second market's fill got no `execution.filled`) and passes. `Upgrade_keeps_every_claimed_trade_claimed_under_its_venue_market_and_announces_nothing_again` migrates contract-keyed claims: every stored copy of a claimed trade stays claimed (a relink announces nothing), an unclaimed fill is still announced, a new market announces once, and the rollback and reapply keep every claim.
+- Status-change events follow the order the changes happened, never the change tracker's: each Play's in its version order, across Plays by time then Play ID (`VesselEventDrafter.StatusChangeOrder`, `VesselEventDrafterTests.Status_changes_come_in_the_order_they_happened_whatever_order_the_save_reports`). `FillAllocationEventTests` now asserts `play.opened` before `play.closed` for a Play that opens and closes in one unit; it failed on `main`. Link changes of one save are ordered by change time, then link ID.
+
 ## Current work
 
 - Sol implementers completed the five layers against [the shared API contract](play-monitor-api-contract.md).

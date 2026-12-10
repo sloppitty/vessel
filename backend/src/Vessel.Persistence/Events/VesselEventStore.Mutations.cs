@@ -44,14 +44,15 @@ public sealed partial class VesselEventStore
     }
 
     /// <summary>
-    /// The status-change drafts, in capture order. The facts behind them are read once for the unit: one ledger read
+    /// The status-change drafts, in the order the changes happened (<see cref="VesselEventDrafter.StatusChangeOrder"/>),
+    /// never the change tracker's. The facts behind them are read once for the unit: one ledger read
     /// (<see cref="PlayLedgerReader"/>) for every Play whose change needs its fills, and one read of manual executions.
     /// </summary>
     private async Task<List<VesselEventDraft>> CaptureStatusChangesAsync(CaptureLookups lookups, VesselEventDraftContext context,
         CancellationToken ct)
     {
         var changes = new List<(PlayStatusChange Change, Play Play)>();
-        foreach (var change in mutations.StatusChanges)
+        foreach (var change in VesselEventDrafter.StatusChangeOrder(mutations.StatusChanges))
             if (await lookups.PlayAsync(change.PlayId, ct) is { } play && VesselEventDrafter.Drafts(play))
                 changes.Add((change, play));
         if (changes.Count == 0) return [];
@@ -144,25 +145,29 @@ public sealed partial class VesselEventStore
     /// <summary>
     /// Claims every fill identity in one statement, in sequence order, and returns the fills it newly claimed.
     /// RETURNING is unordered, so rows map back by identity; a repeated identity counts only at its first position,
-    /// as the sequential claims did.
+    /// as the sequential claims did. Issue #207: a claim is the stored fill's own identity, the trade ID on the
+    /// venue-native market within the account (<see cref="FillIdentity"/>), so one RISEx trade ID on two markets that
+    /// share a contract name is two claims, as it is two fills.
     /// </summary>
     private async Task<HashSet<ImportedFill>> ClaimFillsAsync(IEnumerable<ImportedFill> sequence, CancellationToken ct)
     {
-        var first = new Dictionary<(Guid Account, string Contract, string Fill), ImportedFill>();
-        var keys = new List<(Guid Account, string Contract, string Fill)>();
+        var first = new Dictionary<(Guid Account, string Native, string Fill), ImportedFill>();
+        var keys = new List<(Guid Account, string Native, string Fill)>();
         foreach (var fill in sequence)
-            if (first.TryAdd((fill.AccountId, fill.ContractId, fill.SourceFillId), fill))
-                keys.Add((fill.AccountId, fill.ContractId, fill.SourceFillId));
+        {
+            var key = (fill.AccountId, FillIdentity.NativeContract(fill.ContractId, fill.VenueContractId), fill.SourceFillId);
+            if (first.TryAdd(key, fill)) keys.Add(key);
+        }
         var claimed = new HashSet<ImportedFill>(ReferenceEqualityComparer.Instance);
         if (keys.Count == 0) return claimed;
         await using var command = VesselEventSql.TransactionCommand(db, """
-            INSERT INTO event_fills(owner_id,account_id,contract_id,source_fill_id)
-            SELECT @owner, t.account_id, t.contract_id, t.source_fill_id
-            FROM unnest(@accounts, @contracts, @fills) WITH ORDINALITY AS t(account_id, contract_id, source_fill_id, position)
+            INSERT INTO event_fills(owner_id,account_id,native_contract_id,source_fill_id)
+            SELECT @owner, t.account_id, t.native_contract_id, t.source_fill_id
+            FROM unnest(@accounts, @natives, @fills) WITH ORDINALITY AS t(account_id, native_contract_id, source_fill_id, position)
             ORDER BY t.position
-            ON CONFLICT DO NOTHING RETURNING account_id, contract_id, source_fill_id
+            ON CONFLICT DO NOTHING RETURNING account_id, native_contract_id, source_fill_id
             """, ("owner", db.CurrentOwnerId), ("accounts", keys.Select(k => k.Account).ToArray()),
-            ("contracts", keys.Select(k => k.Contract).ToArray()), ("fills", keys.Select(k => k.Fill).ToArray()));
+            ("natives", keys.Select(k => k.Native).ToArray()), ("fills", keys.Select(k => k.Fill).ToArray()));
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
             claimed.Add(first[(reader.GetGuid(0), reader.GetString(1), reader.GetString(2))]);

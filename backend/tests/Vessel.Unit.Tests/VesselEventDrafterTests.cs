@@ -155,6 +155,28 @@ public sealed class VesselEventDrafterTests
     }
 
     [Fact]
+    public void Status_changes_come_in_the_order_they_happened_whatever_order_the_save_reports()
+    {
+        // Issue #208: A opens and closes in one unit; B's clock reads its close a second before its open.
+        var a = Planned();
+        var b = Planned();
+        var openA = a.MarkOpen("Entry.", At.AddMinutes(1));
+        var closeA = a.MarkClosed("Exit.", At.AddMinutes(1));
+        var openB = b.MarkOpen("Entry.", At);
+        var closeB = b.MarkClosed("Exit.", At.AddSeconds(-1));
+        // Each Play follows its versions; across Plays the earlier change comes first.
+        PlayStatusChange[] expected = [openB, closeB, openA, closeA];
+        foreach (var reported in new[] { new[] { closeA, openA, closeB, openB }, [openA, closeA, openB, closeB], [closeB, closeA, openB, openA] })
+            Assert.Equal(expected, VesselEventDrafter.StatusChangeOrder(reported));
+        // Changes at one time: a Play's own versions, then the Plays by ID.
+        var c = Planned();
+        var d = Planned();
+        var changes = new[] { c.MarkOpen("Entry.", At), c.MarkClosed("Exit.", At), d.MarkOpen("Entry.", At) };
+        var ordered = VesselEventDrafter.StatusChangeOrder(changes.Reverse());
+        Assert.Equal(c.Id.CompareTo(d.Id) < 0 ? changes : [changes[2], changes[0], changes[1]], ordered);
+    }
+
+    [Fact]
     public void A_venue_open_takes_the_first_entry_fill_time_and_a_backfilled_one_is_history()
     {
         var play = Planned();

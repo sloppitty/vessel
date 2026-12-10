@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -162,6 +163,94 @@ public sealed class VesselEventFillCaptureBatchingTests
     }
 
     [VesselEventPostgresFact]
+    public async Task One_trade_id_on_two_venue_markets_of_one_contract_is_claimed_and_reported_per_market()
+    {
+        // Issue #207: RISEx trade IDs are not unique across markets, and a retired and a live market can share a contract
+        // name. Both trades are stored (FillSourceIdentity), so both are claimed and announced.
+        await using var database = await CoreDatabase.CreateAsync(Migration);
+        var owner = Guid.NewGuid();
+        var now = Fresh();
+        var (account, play, _) = await SeedAsync(database, owner, now);
+        await using var scope = new Scope(database, owner);
+        await scope.Work.ExecuteAsync(async () => { await scope.Store.EnsureMonitoringBaselineAsync(account.Id, default); return true; }, default);
+        await scope.Work.ExecuteAsync(async () =>
+        {
+            var planned = await scope.Db.Plays.SingleAsync(p => p.Id == play.Id);
+            Link(scope.Db, planned, "entry-13", OrderLinkRole.Entry);
+            Link(scope.Db, planned, "entry-14", OrderLinkRole.Entry);
+            return true;
+        }, default);
+        await scope.Work.ExecuteAsync(() => { scope.Db.Fills.Add(Fill(owner, account.Id, "entry-13", "7", now, venue: "13")); return Task.FromResult(true); }, default);
+        await scope.Work.ExecuteAsync(() =>
+        {
+            scope.Db.Fills.Add(Fill(owner, account.Id, "entry-14", "7", now, venue: "14", quantity: 0.25m));
+            return Task.FromResult(true);
+        }, default);
+
+        var filled = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Where(e => e.Type == "execution.filled").ToList();
+        Assert.Equal([("entry-13", "0.5"), ("entry-14", "0.25")], filled.Select(e =>
+            (e.Source.OrderIds!.Single(), e.Data.GetProperty("filledQuantity").GetString()!)).ToArray());
+        Assert.All(filled, e => Assert.Equal(["7"], e.Source.FillIds!));
+        Assert.Equal(["13/7", "14/7", "BTC/old"], await ClaimsAsync(database, owner));
+    }
+
+    [VesselEventPostgresFact]
+    public async Task Upgrade_keeps_every_claimed_trade_claimed_under_its_venue_market_and_announces_nothing_again()
+    {
+        const string previous = "20261209230000_ActivityOperationResults";
+        await using var database = await CoreDatabase.CreateAsync(previous);
+        var owner = Guid.NewGuid();
+        var now = Fresh();
+        var (account, play, _) = await SeedAsync(database, owner, now);
+        // Before the upgrade: claims named the contract. Trade 7 was claimed on market 13, which also covered its copy on
+        // market 14 (the bug); trade 9 was stored on an unlinked order and never claimed.
+        await using (var seed = database.Context(owner))
+        {
+            var planned = await seed.Plays.SingleAsync(p => p.Id == play.Id);
+            Link(seed, planned, "entry", OrderLinkRole.Entry);
+            seed.Fills.AddRange(Fill(owner, account.Id, "entry", "7", now, venue: "13"), Fill(owner, account.Id, "entry", "7", now, venue: "14"),
+                Fill(owner, account.Id, "later", "9", now, venue: "13"));
+            await seed.SaveChangesAsync();
+        }
+        await ExecuteAsync(database, """
+            INSERT INTO event_baselines(owner_id, account_id, started_at) VALUES (@owner, @account, now());
+            INSERT INTO event_fills(owner_id, account_id, contract_id, source_fill_id) VALUES (@owner, @account, 'BTC', 'old'), (@owner, @account, 'BTC', '7');
+            """, owner, account.Id);
+
+        await MigrateAsync(database, null);
+        // Each stored copy of a claimed trade is claimed under its market; the contract-name rows stay; trade 9 stays open.
+        Assert.Equal(["13/7", "14/7", "BTC/7", "BTC/old"], await ClaimsAsync(database, owner));
+
+        await using (var scope = new Scope(database, owner))
+        {
+            // Relinking the order re-reads its fills: no copy of trade 7 is announced again. Linking the other order
+            // announces trade 9, which was never claimed.
+            await scope.Work.ExecuteAsync(async () => { scope.Db.OrderLinks.Remove(await scope.Db.OrderLinks.SingleAsync()); return true; }, default);
+            await scope.Work.ExecuteAsync(async () =>
+            {
+                var planned = await scope.Db.Plays.SingleAsync(p => p.Id == play.Id);
+                Link(scope.Db, planned, "entry", OrderLinkRole.Entry);
+                Link(scope.Db, planned, "later", OrderLinkRole.Entry);
+                return true;
+            }, default);
+            var filled = Assert.Single((await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events, e => e.Type == "execution.filled");
+            Assert.Equal(("later", "9"), (string.Join(",", filled.Source.OrderIds!), string.Join(",", filled.Source.FillIds!)));
+            // The same trade ID on a further market is a new trade, claimed and announced once.
+            await scope.Work.ExecuteAsync(() => { scope.Db.Fills.Add(Fill(owner, account.Id, "entry", "7", now, venue: "15")); return Task.FromResult(true); }, default);
+            var later = (await EventReads.ReadAsync(scope.Db, 0, 200, default)).Events.Where(e => e.Type == "execution.filled").ToList();
+            Assert.Equal(2, later.Count);
+            Assert.Equal(("entry", "7"), (string.Join(",", later[1].Source.OrderIds!), string.Join(",", later[1].Source.FillIds!)));
+        }
+        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/old"], await ClaimsAsync(database, owner));
+
+        // Rollback names every claimed fill by its contract again, so the earlier key still covers trade 9; then it reapplies.
+        await MigrateAsync(database, previous);
+        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/9", "BTC/old"], await ClaimsAsync(database, owner, "contract_id"));
+        await MigrateAsync(database, null);
+        Assert.Equal(["13/7", "13/9", "14/7", "15/7", "BTC/7", "BTC/9", "BTC/old"], await ClaimsAsync(database, owner));
+    }
+
+    [VesselEventPostgresFact]
     public async Task Capture_for_many_unlinked_orders_uses_a_constant_number_of_commands()
     {
         var counts = new List<int>();
@@ -230,25 +319,42 @@ public sealed class VesselEventFillCaptureBatchingTests
             OrderLinkState.Linked, OrderLinkSource.Owner, DateTimeOffset.UtcNow));
 
     private static ImportedFill Fill(Guid owner, Guid account, string order, string id, DateTimeOffset occurred,
-        string contract = "BTC", decimal quantity = 0.5m, string side = "buy", string effect = "open") => new()
+        string contract = "BTC", decimal quantity = 0.5m, string side = "buy", string effect = "open", string? venue = null) => new()
     {
-        Id = Guid.NewGuid(), OwnerId = owner, AccountId = account, ContractId = contract, SourceFillId = id,
+        Id = Guid.NewGuid(), OwnerId = owner, AccountId = account, ContractId = contract, VenueContractId = venue, SourceFillId = id,
         Side = side, Direction = effect == "close" ? "Close Long" : "Open Long", PositionEffect = effect, Price = 100,
         Quantity = quantity, Fee = 0, FeeToken = "USDC", ClosedPnlUsd = 0, OccurredAtUtc = occurred, ExternalOrderId = order,
         TransactionHash = "synthetic"
     };
 
-    private static async Task<string[]> ClaimsAsync(CoreDatabase database, Guid owner)
+    /// <summary>The owner's claims as <c>market/fill</c>; <paramref name="column"/> is the market column of the schema.</summary>
+    private static async Task<string[]> ClaimsAsync(CoreDatabase database, Guid owner, string column = "native_contract_id")
     {
         await using var connection = new NpgsqlConnection(database.ConnectionString);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand(
-            "SELECT contract_id || '/' || source_fill_id FROM event_fills WHERE owner_id=@owner ORDER BY (contract_id || '/' || source_fill_id) COLLATE \"C\"", connection);
+            $"SELECT {column} || '/' || source_fill_id FROM event_fills WHERE owner_id=@owner ORDER BY ({column} || '/' || source_fill_id) COLLATE \"C\"", connection);
         command.Parameters.AddWithValue("owner", owner);
         var rows = new List<string>();
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync()) rows.Add(reader.GetString(0));
         return rows.ToArray();
+    }
+
+    private static async Task ExecuteAsync(CoreDatabase database, string sql, Guid owner, Guid account)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("owner", owner);
+        command.Parameters.AddWithValue("account", account);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task MigrateAsync(CoreDatabase database, string? target)
+    {
+        await using var db = database.Context(Guid.NewGuid());
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(target);
     }
 
     private sealed class Scope : IAsyncDisposable

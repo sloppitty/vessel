@@ -86,6 +86,15 @@ changes nothing, and leaves the repair to the owner (`deploy/README.md`,
 trade ID is stored on two native markets that share a canonical contract, which
 the earlier index cannot hold.
 
+Issue #207: event capture claims a fill under the same identity
+(`event_fills(owner_id, account_id, native_contract_id, source_fill_id)`,
+migration `EventFillNativeIdentity`), so each of two RISEx fills with one `id`
+on two markets that share a canonical contract gets its own `execution.filled`.
+Before it, claims named the canonical contract and only the first was announced.
+The migration claims every stored copy of an already claimed trade under its
+native market and keeps the earlier rows, so the upgrade announces no historical
+fill again, including a copy the earlier key left unannounced.
+
 ## API
 
 - `FillDto` (account activity) adds `positionEffect`, `feeBasis` and `pnlBasis`; `side` is `buy`/`sell`.

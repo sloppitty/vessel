@@ -111,6 +111,21 @@ public static class VesselEventDrafter
     }
 
     /// <summary>
+    /// Issue #208: a unit's status changes in the order they happened, whatever order the save reported them in. Each
+    /// Play's own changes follow its version, the strict order of its transitions (phase 1, 1.3a), so a Play that opens and
+    /// closes in one unit opens first. Across Plays the earlier change comes first, ties broken by Play ID, so the order is
+    /// deterministic. Each Play keeps the places that time order gives its changes and fills them in version order.
+    /// </summary>
+    public static List<PlayStatusChange> StatusChangeOrder(IEnumerable<PlayStatusChange> changes)
+    {
+        var byTime = changes.OrderBy(c => c.OccurredAtUtc).ThenBy(c => c.PlayId).ThenBy(c => c.PlayVersion ?? long.MinValue)
+            .ThenBy(c => c.Id).ToList();
+        var byVersion = byTime.GroupBy(c => c.PlayId).ToDictionary(g => g.Key,
+            g => new Queue<PlayStatusChange>(g.OrderBy(c => c.PlayVersion ?? long.MinValue)));
+        return byTime.Select(c => byVersion[c.PlayId].Dequeue()).ToList();
+    }
+
+    /// <summary>
     /// Whether a status change is drafted: Paper lifecycle and status history are retained, but actual-account events and
     /// notifications are not their transport.
     /// </summary>

@@ -167,7 +167,7 @@ public sealed class OwnerScopeArchitectureTests
             // History page: cursor CTE and lateral events both filter owner_id=@owner; the OR is inside an AND.
             "Vessel.Persistence/Events/VesselEventHistory.cs|b5665061b04cde94495b8ab29722016ac1f25809c2f51a7f0d664d0a128d67b2",
             // Baseline: inserts @owner, then copies fills filtered f."OwnerId"=@owner with their own owner ID.
-            "Vessel.Persistence/Events/VesselEventStore.cs|8d594c5d4c42d91b8b5b39e88510a6fbe83d2efb33e3c486d2673e6c298caa99",
+            "Vessel.Persistence/Events/VesselEventStore.cs|bbd78e67366c7700f8a49fab2a2c49dd16e4575d8df18f138c55aaa8259e5a57",
             // Catch-up scan: e.owner_id=@owner; subscription, cursor and receipts are tied to e.owner_id.
             "Vessel.Persistence/Events/Subscriptions/EventCatchUp.cs|951e3b3f0227f410c60234b5f6e650f3fde160d4782b5ed176f7e2dac488c60e",
             // Retry scan: r.owner_id=@owner; events and cursor join on r.owner_id.
