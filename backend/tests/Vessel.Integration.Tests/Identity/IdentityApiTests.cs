@@ -162,6 +162,33 @@ public sealed class IdentityApiTests
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/session")).StatusCode);
     }
 
+    [PostgresFact]
+    public async Task Allow_list_registers_a_listed_wallet_and_refuses_an_unlisted_one()
+    {
+        await using var database = await IdentityDatabase.CreateAsync();
+        var listed = EthECKey.GenerateKey();
+        var unlisted = EthECKey.GenerateKey();
+        await using var factory = IdentityHttpTest.Factory(database, Guid.NewGuid(), registration: "AllowList",
+            allowList: [WalletSignatures.NormalizeAddress(listed.GetPublicAddress())]);
+        using var client = IdentityHttpTest.Client(factory);
+        var policy = await (await client.GetAsync("/api/auth/config")).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("allow-list", policy.GetProperty("registration").GetString());
+
+        var refused = await (await client.PostAsJsonAsync("/api/auth/challenge", new { address = unlisted.GetPublicAddress() })).Content.ReadFromJsonAsync<ChallengeDto>();
+        await IdentityHttpTest.Code(await client.PostAsJsonAsync("/api/auth/verify", new { challengeId = refused!.ChallengeId,
+            signature = IdentityDatabase.Sign(unlisted, refused.Message), remember = false }), 403, "registration-closed");
+
+        var challenge = await (await client.PostAsJsonAsync("/api/auth/challenge", new { address = listed.GetPublicAddress() })).Content.ReadFromJsonAsync<ChallengeDto>();
+        var verified = await (await client.PostAsJsonAsync("/api/auth/verify", new { challengeId = challenge!.ChallengeId,
+            signature = IdentityDatabase.Sign(listed, challenge.Message), remember = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("registration-required", verified.GetProperty("status").GetString());
+        var registered = await client.PostAsJsonAsync("/api/auth/register", new { registration = verified.GetProperty("registration").GetString(),
+            displayName = "Synthetic listed user", remember = false });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        await using var db = database.CreateDbContext();
+        Assert.Single(await db.Users.Where(user => user.DisplayName == "Synthetic listed user").ToListAsync());
+    }
+
     [PostgresTheory]
     [InlineData("link")]
     [InlineData("step-up")]

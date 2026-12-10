@@ -1009,6 +1009,7 @@ class MigrationPreflightTests(unittest.TestCase):
                         self.assertEqual('https://localhost', values['Vessel__Identity__Origins__0'])
                         self.assertEqual('Closed', values['Vessel__Identity__Registration'])
                         self.assertEqual('false', values['Vessel__Identity__AllowLegacyDefaultOwner'])
+                        self.assertEqual('', values['Vessel__Identity__AllowList'])
                     self.assertEqual(['CMD', '/app/worker-health'],
                                      services['worker-notifications']['healthcheck']['test'])
                     if persisted:

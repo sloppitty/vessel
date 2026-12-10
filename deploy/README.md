@@ -80,8 +80,8 @@ does not pass it into a container.
 | `Vessel:Auth:OwnerId` | GUID | Required outside Development; used by `ensure-owner` and legacy-preference adoption. The well-known default GUID is refused outside Development unless `Vessel:Identity:AllowLegacyDefaultOwner=true` (logged at startup as a warning) |
 | `Vessel:Auth:OwnerName` | `Owner` | Display name given by `ensure-owner` |
 | `Vessel:Identity:Origins` | list | Required, at least one entry. Each entry is normalized to `scheme://host[:port]` (lower-case host, no path, no default port, no trailing slash). **Outside Development every origin must be `https://`.** In Development `http://` origins are allowed |
-| `Vessel:Identity:Registration` | `Invitation` (Compose: `Closed`) | Supported: `Closed`, `Invitation`, and `Open` on a trusted private network only (no per-user quotas; see [Registration policies](#registration-policies)). `AllowList` is parsed but **unsupported** until per-user account/evidence quotas exist (delivery contract §13). `check-config` warns on `Open` and `AllowList` |
-| `Vessel:Identity:AllowList` | empty | `0x` addresses, normalized to lower case. Used only by the unsupported `AllowList` policy |
+| `Vessel:Identity:Registration` | `Invitation` (Compose: `Closed`) | `Closed`, `Invitation`, `AllowList`, and `Open` on a trusted private network only (no per-user quotas; see [Registration policies](#registration-policies)). `check-config` warns on `Open` |
+| `Vessel:Identity:AllowList` | empty | `0x` addresses, normalized to lower case: indexed entries, or one comma-separated value (Compose: `VESSEL_IDENTITY_ALLOWLIST`). Used only by the `AllowList` policy: these new wallets may register |
 | `Vessel:Identity:Session:IdleHours` / `AbsoluteHours` | 12 / 24 | 1–720; idle ≤ absolute |
 | `Vessel:Identity:Session:RememberIdleDays` / `RememberAbsoluteDays` | 10 / 30 | 1–365; idle ≤ absolute |
 | `Vessel:Identity:MaxSessionsPerUser` | 20 | 1–200. Issuing a session above the cap atomically revokes the oldest live sessions |
@@ -125,7 +125,10 @@ VESSEL_IDENTITY_ORIGIN=https://diary.example.com
 VESSEL_IDENTITY_REGISTRATION=Closed
 # After completing the acceptance checklist, you may switch to Invitation (the
 # API default). On a trusted private network only, Open admits any wallet and
-# needs no bind-wallet step below. AllowList is unsupported.
+# needs no bind-wallet step below. AllowList admits only the addresses listed
+# in VESSEL_IDENTITY_ALLOWLIST, for example:
+# VESSEL_IDENTITY_REGISTRATION=AllowList
+# VESSEL_IDENTITY_ALLOWLIST=0x1111111111111111111111111111111111111111,0x2222222222222222222222222222222222222222
 # VESSEL_ALLOW_LEGACY_DEFAULT_OWNER=true
 ```
 
@@ -164,7 +167,7 @@ a wallet automatically.
 | `Closed` | Wallets already linked to a user | Yes (`identity bind-wallet`) |
 | `Invitation` | Linked wallets, and a new wallet with a usable invite | Yes |
 | `Open` | Any supported EOA: a new wallet signs, chooses a display name and gets its own empty journal | No |
-| `AllowList` | Linked wallets, and listed new addresses | Yes. **Unsupported**: do not configure it |
+| `AllowList` | Linked wallets, and new wallets whose address is in `Vessel:Identity:AllowList`; each gets its own empty journal | Yes |
 
 Every user has a separate journal, and the operator role grants no access to
 anyone else's: it only matters to the offline `identity` commands. Under
@@ -196,8 +199,8 @@ stops `migrate` before either bundle. Run it alone with the same overlay set:
 docker compose run --rm --no-deps --entrypoint dotnet migrate /app/Vessel.Api.dll check-config
 ```
 
-Exit codes: **0** valid (warnings, such as `Open` or the unsupported `AllowList`
-registration policy, or `AllowLegacyDefaultOwner`, are printed but do not fail), **1** invalid
+Exit codes: **0** valid (warnings, such as the `Open`
+registration policy or `AllowLegacyDefaultOwner`, are printed but do not fail), **1** invalid
 configuration, **2** usage error. Messages name the setting, never its value.
 
 ### Offline identity commands

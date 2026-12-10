@@ -426,6 +426,25 @@ frontend typecheck, lint, 4,564 tests and build, the prototype tests and 288
 script tests passed. One adversarial Codex (`gpt-6-luna`; `gpt-6.1-sol` was not
 offered) review found one minor stale-readiness doc statement, fixed.
 
+## AllowList registration supported — December 10, 2026
+
+Owner decision D64 (trk #196): `Vessel:Identity:Registration=AllowList` is
+supported as it was already enforced. Only a new wallet whose address is in
+`Vessel:Identity:AllowList` gets `registration-required`; any other new wallet
+gets 403 `registration-closed`. The readiness gate (an active operator with a
+wallet) still applies, and the acceptance rule is the same as for `Invitation`.
+`check-config` no longer warns about it (earlier entries in this file that say
+"unsupported" or "warns" describe the state before this date). The identity
+settings also read one comma-separated `Vessel:Identity:AllowList` value, which
+Compose passes from `VESSEL_IDENTITY_ALLOWLIST` to migrate, the API and every
+worker. The sign-in screen says "Approved wallets can create a journal" under
+this policy, and an unlisted wallet sees "Wallet not approved". Verified:
+`IdentityApiTests.Allow_list_registers_a_listed_wallet_and_refuses_an_unlisted_one`
+(PostgreSQL), `ConfigurationCheckCommandTests` (policy theory, comma-separated
+parsing, an invalid entry refused by name), the Compose config tests in
+`scripts/test_release.py` and `scripts/test_paper_deployment.py`, and
+`SignInGate.test.tsx`.
+
 ## Bounded candle reads and venue-budget locks — December 8, 2026
 
 Branch `review-2026-12/budget-locks`.

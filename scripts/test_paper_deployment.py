@@ -65,7 +65,8 @@ class PaperDeploymentTests(unittest.TestCase):
         services = json.loads(result.stdout)["services"]
         paper, api = services["worker-paper"]["environment"], services["api"]["environment"]
         for key in ("Vessel__Auth__OwnerId", "Vessel__Auth__OwnerName", "Vessel__Identity__Origins__0",
-                    "Vessel__Identity__Registration", "Vessel__Identity__AllowLegacyDefaultOwner"):
+                    "Vessel__Identity__Registration", "Vessel__Identity__AllowList",
+                    "Vessel__Identity__AllowLegacyDefaultOwner"):
             self.assertEqual(api[key], paper[key], key)
         self.assertEqual("https://paper.invalid", paper["Vessel__Identity__Origins__0"])
         self.assertEqual("Closed", paper["Vessel__Identity__Registration"])
