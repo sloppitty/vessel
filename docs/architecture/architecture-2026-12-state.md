@@ -176,8 +176,10 @@ followed by Overview, sizing and Review without a rebuild (build IDs unchanged);
 to the account aggregate correctly; `DatabaseIndexPlanTests` shows the period results reading
 `ix_activity_operations_results` and both reads looking orders up by `IX_imported_orders_OwnerId_AccountId_ContractId_ExternalOrderId`
 (no sequential scan of orders); parts carry `ActivityProjection.LogicVersion` in their observation key (bump on any
-projection logic change). After round 1: Release build 0 warnings; Unit 973, UseCases 738 (1 skipped), Venues 1099
-(5 skipped), Api 428, Integration 1640 (2 S3 skipped) passed with the throwaway database. Upgrade step: `migrate` applies `20261209230000_ActivityOperationResults`
+projection logic change). After round 1, merged with `main` (#191's
+`20261209223031_VenueRequestBudget` sorts first; it changes no EF model, so this migration's Designer, regenerated with
+the EF tools, equals the merged snapshot): Release build 0 warnings; Unit 973, UseCases 738 (1 skipped), Venues 1108
+(5 skipped), Api 428, Integration 1646 (2 S3 skipped) passed with the throwaway database. Upgrade step: `migrate` applies `20261209230000_ActivityOperationResults`
 (adds columns, marks every stored part out of date); the worker rebuilds them, or run `activity-rebuild --apply` ahead.
 
 ## #174 Venue import scaling
