@@ -10,14 +10,14 @@ namespace Vessel.Tests.Identity;
 internal static class IdentityHttpTest
 {
     public static CoreApiFactory Factory(IdentityDatabase database, Guid owner, string? registration = null,
-        Action<IServiceCollection>? configure = null) =>
+        Action<IServiceCollection>? configure = null, string[]? allowList = null) =>
         new(owner, connection: database.Connection, settings: database.ConfigurationValues(owner), testAuthentication: false, configure: services =>
         {
             services.AddSingleton<TimeProvider>(database.Clock);
             // Exercise registration's complete cookie/transaction path before B2 opens the production gate.
             if (registration is not null)
                 services.AddSingleton(database.Settings with { OwnerId = owner, Registration = registration, Development = true,
-                    Origins = ["https://vessel.test", "http://localhost"] });
+                    Origins = ["https://vessel.test", "http://localhost"], AllowList = allowList ?? database.Settings.AllowList });
             configure?.Invoke(services);
         });
 

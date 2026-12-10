@@ -17,6 +17,16 @@ by `scripts/check_decision_log.py`, removed in December 2026 (it is in git histo
 `d3b60715`). Paths in older entries are as they were when written; documents since moved to
 [`archive/`](archive/README.md) are listed there.
 
+## D64 · 2026-12-10 · AllowList registration is supported
+
+Bug #196: `Vessel:Identity:Registration=AllowList` was parsed and enforced (a wallet not on
+`Vessel:Identity:AllowList` gets 403 `registration-closed`) but documented as unsupported until
+per-user quotas exist, and `check-config` warned about it. The owner chose to support it as it
+is: only the listed addresses can register, each with its own journal, so the operator decides
+who can create users and the missing per-user quotas matter no more than they do for an
+invitation. `check-config` no longer warns about it. Like `Closed` and `Invitation`, it keeps the
+readiness gate (an active operator with a wallet). `Open` stays as D62 describes it.
+
 ## D63 · 2026-12-09 · December 2026 architecture plan authorized
 
 The owner reviewed five architecture reviews (backend layering, data and scalability, venue
@@ -46,6 +56,8 @@ as a `member` with its own journal; none takes over the configured owner or its 
 wallet reaches only through `identity bind-wallet`. `check-config` warns whenever `Open` is set.
 `Closed` and `Invitation` keep the readiness gate, and `AllowList` stays unsupported until the
 quotas exist. Follow `deploy/README.md` ("Registration policies").
+
+Superseded by: D64, in part: `AllowList` is supported.
 
 ## D61 · 2026-11-20 · No message broker: PostgreSQL LISTEN/NOTIFY
 

@@ -51,7 +51,10 @@ public sealed record IdentitySettings
             MaxSessionsPerUser = Number(config, "Vessel:Identity:MaxSessionsPerUser", 20, 1, 200),
             MaxPendingRegistrations = Number(config, "Vessel:Identity:MaxPendingRegistrations", 10000, 1, int.MaxValue),
             MaxEventStreams = Number(config, "Vessel:Events:MaxStreams", 64, 1, 1024),
-            LegacyOwnerOverride = config.GetValue<bool>("Vessel:Identity:AllowLegacyDefaultOwner")
+            LegacyOwnerOverride = config.GetValue<bool>("Vessel:Identity:AllowLegacyDefaultOwner"),
+            // Indexed entries (AllowList:0, :1, ...) and, for one Compose variable, a comma-separated value.
+            AllowList = [.. settings.AllowList, .. (config["Vessel:Identity:AllowList"] ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
         };
         _ = new IdentitySchema(settings.Schema);
         if (settings.Registration is not ("Closed" or "Invitation" or "AllowList" or "Open"))

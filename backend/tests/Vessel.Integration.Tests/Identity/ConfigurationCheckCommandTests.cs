@@ -52,6 +52,7 @@ public sealed class ConfigurationCheckCommandTests
         { "Vessel:Identity:Origins:0", null, "Vessel:Identity:Origins" },
         { "Vessel:Identity:Registration", "Clsoed", "Vessel:Identity:Registration" },
         { "Vessel:Identity:AllowList:0", "not-an-address", "Vessel:Identity:AllowList" },
+        { "Vessel:Identity:AllowList", "0x1111111111111111111111111111111111111111,not-an-address", "Vessel:Identity:AllowList" },
         { "Vessel:Identity:Session:IdleHours", "48", "Vessel:Identity:Session" },
         { "Vessel:Identity:MaxSessionsPerUser", "0", "Vessel:Identity:MaxSessionsPerUser" },
         { "Vessel:Identity:CookieName", "vessel", "Vessel:Identity:CookieName" },
@@ -87,16 +88,28 @@ public sealed class ConfigurationCheckCommandTests
     }
 
     [Theory]
-    [InlineData("AllowList", "AllowList is unsupported until per-user quotas exist")]
+    [InlineData("AllowList", null)]
     [InlineData("Open", "Open admits any wallet that signs in, with no per-user quotas; use it only on a trusted network")]
     [InlineData("Invitation", null)]
     [InlineData("Closed", null)]
-    public void Registration_without_quotas_is_valid_but_warned(string registration, string? warning)
+    public void Every_registration_policy_is_valid_and_only_Open_is_warned(string registration, string? warning)
     {
         var (code, output) = Check(Wallet(new() { ["Vessel:Identity:Registration"] = registration }));
         Assert.Equal(0, code);
         if (warning is null) Assert.DoesNotContain("Warning:", output);
         else Assert.Contains(warning, output);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA, 0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,")]
+    public void Allow_list_reads_one_comma_separated_value_as_Compose_passes_it(string value)
+    {
+        var configuration = Wallet(new() { ["Vessel:Identity:Registration"] = "AllowList", ["Vessel:Identity:AllowList"] = value });
+        Assert.Equal(0, Check(configuration).Code);
+        var settings = Vessel.Identity.IdentitySettings.Read(configuration, development: false);
+        string[] expected = value == "" ? [] : ["0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"];
+        Assert.Equal(expected, settings.AllowList);
     }
 
     [Fact]
